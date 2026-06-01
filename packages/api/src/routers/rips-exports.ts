@@ -8,7 +8,12 @@ import {
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requireMfaForPrivilegedAction } from "../security/mfa-policy";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  auditSuccessAfterInput,
+  permissionProcedure,
+} from "../security/procedures";
 import {
   generateRipsPayload,
   RipsGenerationError,
@@ -84,7 +89,7 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createRipsExportProcedure = protectedProcedure
+const createRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
   .input(createRipsExportSchema)
   .output(ripsExportSchema)
   .handler(async ({ context, input }) => {
@@ -113,7 +118,7 @@ const createRipsExportProcedure = protectedProcedure
     return created ?? throwCreateError("RIPS export");
   });
 
-const listRipsExportsProcedure = protectedProcedure
+const listRipsExportsProcedure = permissionProcedure(PERMISSIONS.RIPS_READ)
   .input(listRipsExportsSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
@@ -151,7 +156,7 @@ const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getRipsExportProcedure = protectedProcedure
+const getRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_READ)
   .input(getByIdSchema)
   .output(ripsExportSchema)
   .handler(async ({ context, input }) => {
@@ -213,7 +218,7 @@ function exportGenerationInputsChanged(
   );
 }
 
-const updateRipsExportProcedure = protectedProcedure
+const updateRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
   .input(updateRipsExportSchema)
   .output(ripsExportSchema)
   .handler(async ({ context, input }) => {
@@ -291,7 +296,7 @@ const updateRipsExportProcedure = protectedProcedure
     return updated ?? throwCreateError("RIPS export update");
   });
 
-const deleteRipsExportProcedure = protectedProcedure
+const deleteRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -311,10 +316,15 @@ const generatePayloadSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const generatePayloadProcedure = protectedProcedure
+const generatePayloadProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
   .input(generatePayloadSchema)
+  .use(auditSuccessAfterInput(PERMISSIONS.RIPS_EXPORT))
   .output(ripsExportSchema)
   .handler(async ({ context, input }) => {
+    await requireMfaForPrivilegedAction(context, {
+      permission: PERMISSIONS.RIPS_EXPORT,
+    });
+
     const [found] = await context.db
       .select()
       .from(ripsExport)
@@ -402,7 +412,7 @@ const validatePayloadSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const validatePayloadProcedure = protectedProcedure
+const validatePayloadProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
   .input(validatePayloadSchema)
   .output(
     z.object({

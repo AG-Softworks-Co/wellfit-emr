@@ -4,7 +4,7 @@ import {
   SYSTEM_PROMPT,
   UI_TOOLS,
 } from "@wellfit-emr/api/ai/agent";
-import { auth } from "@wellfit-emr/auth";
+import { PERMISSIONS } from "@wellfit-emr/api/security/permissions";
 import { db } from "@wellfit-emr/db";
 import {
   allergyIntolerance,
@@ -20,21 +20,37 @@ import {
   type UIMessage,
 } from "ai";
 import { and, desc, eq } from "drizzle-orm";
+import type { Context as HonoContext } from "hono";
 import { z } from "zod";
+
+import {
+  createHonoSecurityContext,
+  isHonoResponse,
+  recordHonoAuthorizationSuccess,
+  recordHonoSessionDenied,
+  requireHonoAuthenticatedContext,
+  requireHonoChatAccess,
+} from "./security/hono-security";
+
+const CHAT_REQUIRES_PATIENT_MESSAGE =
+  "Seleccione un paciente para usar el asistente clínico.";
 
 const chatRequestSchema = z.object({
   messages: z.array(z.custom<UIMessage>()),
-  selectedPatientId: z.string().min(1).nullable().optional(),
+  selectedPatientId: z.string().min(1, CHAT_REQUIRES_PATIENT_MESSAGE),
 });
 
-export async function chatHandler(request: Request): Promise<Response> {
+export async function chatHandler(c: HonoContext): Promise<Response> {
+  const request = c.req.raw;
   if (request.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
   }
 
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) {
-    return new Response("Unauthorized", { status: 401 });
+  const preAuthContext = await createHonoSecurityContext(c, "ai-chat");
+  const authContext = await requireHonoAuthenticatedContext(c, "ai-chat");
+  if (isHonoResponse(authContext)) {
+    recordHonoSessionDenied(preAuthContext, PERMISSIONS.PATIENTS_READ);
+    return authContext;
   }
 
   const requestBody = await request.json().catch((error) => {
@@ -44,27 +60,41 @@ export async function chatHandler(request: Request): Promise<Response> {
   const parsedBody = chatRequestSchema.safeParse(requestBody);
   if (!parsedBody.success) {
     console.error("[ai-chat] invalid chat request", parsedBody.error);
-    return new Response("Invalid chat request", { status: 400 });
+    const patientIssue = parsedBody.error.issues.find(
+      (issue) => issue.path[0] === "selectedPatientId"
+    );
+    const message =
+      patientIssue?.message === CHAT_REQUIRES_PATIENT_MESSAGE
+        ? CHAT_REQUIRES_PATIENT_MESSAGE
+        : "Invalid chat request";
+    return c.json({ error: message }, 400);
   }
 
   const { messages, selectedPatientId } = parsedBody.data;
 
+  const access = await requireHonoChatAccess(c, authContext, selectedPatientId);
+  if (isHonoResponse(access)) {
+    return access;
+  }
+
+  recordHonoAuthorizationSuccess(authContext, access.permission, {
+    entityType: "patient",
+    entityId: selectedPatientId,
+    patientId: selectedPatientId,
+  });
+
   console.info("[ai-chat] request received", {
     messageCount: messages.length,
     selectedPatientId,
-    userId: session.user.id,
+    userId: authContext.session.user.id,
   });
 
-  const patientContext = selectedPatientId
-    ? await buildPatientContext(selectedPatientId)
-    : null;
-  const systemMessage = patientContext
-    ? `${SYSTEM_PROMPT}\n\nCONTEXTO DEL PACIENTE SELECCIONADO:\n${patientContext}`
-    : SYSTEM_PROMPT;
+  const patientContext = await buildPatientContext(selectedPatientId);
+  const systemMessage = `${SYSTEM_PROMPT}\n\nCONTEXTO DEL PACIENTE SELECCIONADO:\n${patientContext}`;
 
   const medicalTools = createMedicalTools(db, {
-    selectedPatientId: selectedPatientId ?? null,
-    userId: session.user.id,
+    selectedPatientId,
+    userId: authContext.session.user.id,
   });
 
   const allTools = { ...medicalTools, ...UI_TOOLS };
@@ -86,17 +116,14 @@ export async function chatHandler(request: Request): Promise<Response> {
       console.info("[ai-chat] step finished", {
         finishReason,
         stepNumber,
-        toolCalls: toolCalls.map((c) => c.toolName),
+        toolCalls: toolCalls.map((toolCall) => toolCall.toolName),
         toolResults: toolResults.length,
       });
     },
   });
 
   return result.toUIMessageStreamResponse({
-    onError: (error) => {
-      console.error("[ai-chat] stream error", error);
-      return formatStreamError(error);
-    },
+    onError: formatStreamError,
     headers: {
       "Cache-Control": "no-cache",
       "Content-Encoding": "none",
@@ -106,10 +133,7 @@ export async function chatHandler(request: Request): Promise<Response> {
 }
 
 function formatStreamError(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
+  console.error("[ai-chat] stream error detail", error);
   return "Error generando la respuesta del asistente.";
 }
 

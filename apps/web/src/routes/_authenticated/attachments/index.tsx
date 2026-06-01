@@ -29,7 +29,8 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 function getEntityOptions(
   linkedEntityType: string,
@@ -164,6 +165,7 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/attachments/")({
+  beforeLoad: routeAccessBeforeLoad("/attachments"),
   component: AttachmentsListPage,
   validateSearch: searchSchema,
 });
@@ -499,15 +501,17 @@ function AttachmentsListPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.attachments.listLinks.queryOptions({
-      input: {
-        limit,
-        offset,
-        linkedEntityId: linkedEntityId || "none",
-        linkedEntityType,
-      },
-      enabled: !!linkedEntityId,
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.attachments.listLinks.queryOptions({
+        input: {
+          limit,
+          offset,
+          linkedEntityId: linkedEntityId || "none",
+          linkedEntityType,
+        },
+        enabled: !!linkedEntityId,
+      })
+    )
   );
 
   const deleteMutation = useMutation({

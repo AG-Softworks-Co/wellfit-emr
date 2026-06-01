@@ -4,11 +4,21 @@ import {
   clinicalDocument,
   clinicalDocumentVersion,
   documentSection,
+  encounter,
 } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  requireEncounterAccess,
+  requirePatientOrEncounterListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -126,11 +136,38 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createDocumentProcedure = protectedProcedure
+const createDocumentProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_WRITE
+)
   .input(createDocumentSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_DOCUMENTS_WRITE,
+      (input) => (input as z.infer<typeof createDocumentSchema>).encounterId
+    )
+  )
   .output(documentSchema)
   .handler(async ({ context, input }) => {
     const { sections, ...documentInput } = input;
+
+    const [foundEncounter] = await context.db
+      .select({ patientId: encounter.patientId })
+      .from(encounter)
+      .where(eq(encounter.id, documentInput.encounterId))
+      .limit(1);
+
+    if (!foundEncounter) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Encounter not found.",
+      });
+    }
+
+    if (foundEncounter.patientId !== documentInput.patientId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "patientId does not match encounter.",
+      });
+    }
+
     const userId = context.session.user.id;
     const payloadString = JSON.stringify(documentInput.payloadJson);
     const hash = await computeSha256(payloadString);
@@ -194,7 +231,9 @@ const createDocumentProcedure = protectedProcedure
     return created;
   });
 
-const getDocumentProcedure = protectedProcedure
+const getDocumentProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_READ
+)
   .input(getDocumentSchema)
   .output(documentWithVersionSchema)
   .handler(async ({ context, input }) => {
@@ -209,6 +248,15 @@ const getDocumentProcedure = protectedProcedure
         message: "Clinical document not found.",
       });
     }
+
+    await requireEncounterAccess(context, doc.encounterId, "read");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_READ, {
+      entityType: "clinical_document",
+      entityId: doc.id,
+      patientId: doc.patientId,
+      encounterId: doc.encounterId,
+    });
 
     let version: z.infer<typeof documentVersionSchema> | null = null;
     let sections: z.infer<typeof sectionSchema>[] = [];
@@ -233,10 +281,14 @@ const getDocumentProcedure = protectedProcedure
     return { document: doc, version, sections };
   });
 
-const listDocumentsProcedure = protectedProcedure
+const listDocumentsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_READ
+)
   .input(listDocumentsSchema)
   .output(listDocumentsResponseSchema)
   .handler(async ({ context, input }) => {
+    await requirePatientOrEncounterListScope(context, input, "read");
+
     const filters = [
       input.patientId
         ? eq(clinicalDocument.patientId, input.patientId)
@@ -267,15 +319,26 @@ const listDocumentsProcedure = protectedProcedure
       context.db.select({ value: count() }).from(clinicalDocument).where(where),
     ]);
 
-    return {
+    const result = {
       documents,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_READ, {
+      entityType: "clinical_document",
+      entityId: input.encounterId ?? input.patientId ?? null,
+      patientId: input.patientId ?? null,
+      encounterId: input.encounterId ?? null,
+    });
+
+    return result;
   });
 
-const signDocumentProcedure = protectedProcedure
+const signDocumentProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_SIGN
+)
   .input(signDocumentSchema)
   .output(documentVersionSchema)
   .handler(async ({ context, input }) => {
@@ -290,6 +353,8 @@ const signDocumentProcedure = protectedProcedure
         message: "Clinical document not found.",
       });
     }
+
+    await requireEncounterAccess(context, doc.encounterId, "sign");
 
     if (!doc.currentVersionId) {
       throw new ORPCError("BAD_REQUEST", {
@@ -325,7 +390,9 @@ const signDocumentProcedure = protectedProcedure
     return version;
   });
 
-const correctDocumentProcedure = protectedProcedure
+const correctDocumentProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_WRITE
+)
   .input(correctDocumentSchema)
   .output(documentVersionSchema)
   .handler(async ({ context, input }) => {
@@ -340,6 +407,8 @@ const correctDocumentProcedure = protectedProcedure
         message: "Clinical document not found.",
       });
     }
+
+    await requireEncounterAccess(context, doc.encounterId, "write");
 
     if (!doc.currentVersionId) {
       throw new ORPCError("BAD_REQUEST", {
@@ -420,7 +489,9 @@ const deleteDocumentSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const deleteDocumentProcedure = protectedProcedure
+const deleteDocumentProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_WRITE
+)
   .input(deleteDocumentSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -435,6 +506,8 @@ const deleteDocumentProcedure = protectedProcedure
         message: "Clinical document not found.",
       });
     }
+
+    await requireEncounterAccess(context, doc.encounterId, "write");
 
     await context.db
       .delete(clinicalDocument)

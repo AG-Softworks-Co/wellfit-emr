@@ -7,7 +7,15 @@ import {
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import {
+  requireEncounterAccess,
+  requirePatientOrEncounterListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -98,8 +106,17 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createServiceRequestProcedure = protectedProcedure
+const createServiceRequestProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createServiceRequestSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createServiceRequestSchema>).encounterId
+    )
+  )
   .output(serviceRequestSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -113,10 +130,14 @@ const createServiceRequestProcedure = protectedProcedure
     return created ?? throwCreateError("service request");
   });
 
-const listServiceRequestsProcedure = protectedProcedure
+const listServiceRequestsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(listServiceRequestsSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    await requirePatientOrEncounterListScope(context, input, "read");
+
     const filters = [
       input.patientId
         ? eq(serviceRequest.patientId, input.patientId)
@@ -152,8 +173,17 @@ const listServiceRequestsProcedure = protectedProcedure
     };
   });
 
-const createDiagnosticReportProcedure = protectedProcedure
+const createDiagnosticReportProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createDiagnosticReportSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createDiagnosticReportSchema>).encounterId
+    )
+  )
   .output(diagnosticReportSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -167,7 +197,9 @@ const createDiagnosticReportProcedure = protectedProcedure
     return created ?? throwCreateError("diagnostic report");
   });
 
-const getDiagnosticReportProcedure = protectedProcedure
+const getDiagnosticReportProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(getDiagnosticReportSchema)
   .output(diagnosticReportSchema)
   .handler(async ({ context, input }) => {
@@ -183,6 +215,8 @@ const getDiagnosticReportProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, found.encounterId, "read");
+
     return found;
   });
 
@@ -190,7 +224,9 @@ const deleteByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getServiceRequestProcedure = protectedProcedure
+const getServiceRequestProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(deleteByIdSchema)
   .output(serviceRequestSchema)
   .handler(async ({ context, input }) => {
@@ -206,10 +242,14 @@ const getServiceRequestProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, found.encounterId, "read");
+
     return found;
   });
 
-const deleteServiceRequestProcedure = protectedProcedure
+const deleteServiceRequestProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -223,13 +263,18 @@ const deleteServiceRequestProcedure = protectedProcedure
         message: "Service request not found.",
       });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db
       .delete(serviceRequest)
       .where(eq(serviceRequest.id, input.id));
     return true;
   });
 
-const deleteDiagnosticReportProcedure = protectedProcedure
+const deleteDiagnosticReportProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -243,16 +288,45 @@ const deleteDiagnosticReportProcedure = protectedProcedure
         message: "Diagnostic report not found.",
       });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db
       .delete(diagnosticReport)
       .where(eq(diagnosticReport.id, input.id));
     return true;
   });
 
-const listReportsProcedure = protectedProcedure
+const listReportsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(listReportsSchema)
   .output(listReportsResponseSchema)
   .handler(async ({ context, input }) => {
+    if (!(input.encounterId || input.requestId)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Provide encounterId or requestId.",
+      });
+    }
+
+    if (input.encounterId) {
+      await requireEncounterAccess(context, input.encounterId, "read");
+    } else if (input.requestId) {
+      const [request] = await context.db
+        .select({ encounterId: serviceRequest.encounterId })
+        .from(serviceRequest)
+        .where(eq(serviceRequest.id, input.requestId))
+        .limit(1);
+
+      if (!request) {
+        throw new ORPCError("NOT_FOUND", {
+          message: "Service request not found.",
+        });
+      }
+
+      await requireEncounterAccess(context, request.encounterId, "read");
+    }
+
     const filters = [
       input.encounterId
         ? eq(diagnosticReport.encounterId, input.encounterId)

@@ -30,14 +30,20 @@ import {
   Plus,
   Trash2,
   UserCheck,
+  UserRoundSearch,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc } from "@/utils/orpc";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { isAccessDeniedError } from "@/lib/orpc-errors";
+import { orpc, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
+  beforeLoad: routeAccessBeforeLoad("/admin/users"),
   component: UsersPage,
 });
 
@@ -53,6 +59,8 @@ interface UserItem {
 }
 
 function UsersPage() {
+  const { hasPermission } = useMyAccess();
+  const canImpersonate = hasPermission(PERMISSIONS.SUPPORT_IMPERSONATE);
   const [offset, setOffset] = useState(0);
   const [searchValue, setSearchValue] = useState("");
   const [querySearch, setQuerySearch] = useState("");
@@ -79,13 +87,15 @@ function UsersPage() {
   }, [searchValue]);
 
   const { data, isLoading, error, refetch } = useQuery(
-    orpc.admin.listUsers.queryOptions({
-      input: {
-        limit: LIMIT,
-        offset,
-        searchValue: querySearch || undefined,
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.admin.listUsers.queryOptions({
+        input: {
+          limit: LIMIT,
+          offset,
+          searchValue: querySearch || undefined,
+        },
+      })
+    )
   );
 
   const isForbidden =
@@ -144,6 +154,20 @@ function UsersPage() {
     },
     onError: (error: Error) => {
       toast.error(`Error: ${error.message}`);
+    },
+  });
+
+  const impersonateMutation = useMutation({
+    ...orpc.admin.impersonateUser.mutationOptions(),
+    onSuccess: () => {
+      toast.success("Sesión de soporte iniciada. Recargando...");
+      window.location.href = "/";
+    },
+    onError: (error: Error) => {
+      if (isAccessDeniedError(error)) {
+        return;
+      }
+      toast.error(error.message || "No se pudo impersonar al usuario.");
     },
   });
 
@@ -445,6 +469,23 @@ function UsersPage() {
                         <DropdownMenuItem onClick={() => startEdit(row)}>
                           Editar perfil
                         </DropdownMenuItem>
+                        {canImpersonate ? (
+                          <DropdownMenuItem
+                            disabled={impersonateMutation.isPending}
+                            onClick={() => {
+                              if (
+                                confirm(
+                                  `¿Iniciar sesión de soporte como ${row.name}? Requiere 2FA activo.`
+                                )
+                              ) {
+                                impersonateMutation.mutate({ userId: row.id });
+                              }
+                            }}
+                          >
+                            <UserRoundSearch className="mr-2" size={14} />
+                            Impersonar (soporte)
+                          </DropdownMenuItem>
+                        ) : null}
                         <DropdownMenuItem
                           onClick={() =>
                             setRoleMutation.mutate({

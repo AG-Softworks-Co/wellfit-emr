@@ -10,7 +10,16 @@ import type { AnyColumn } from "drizzle-orm";
 import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import {
+  requireEncounterAccess,
+  requirePatientAccess,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
@@ -139,8 +148,16 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createDiagnosisProcedure = protectedProcedure
+const createDiagnosisProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createDiagnosisSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) => (input as z.infer<typeof createDiagnosisSchema>).encounterId
+    )
+  )
   .output(diagnosisSchema)
   .handler(async ({ context, input }) => {
     await validateRipsCode(
@@ -173,8 +190,16 @@ const createDiagnosisProcedure = protectedProcedure
     return createdDiagnosis ?? throwCreateError("diagnosis");
   });
 
-const listDiagnosesProcedure = protectedProcedure
+const listDiagnosesProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(encounterListSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_READ,
+      (input) => (input as z.infer<typeof encounterListSchema>).encounterId
+    )
+  )
   .output(z.array(diagnosisSchema))
   .handler(({ context, input }) =>
     context.db
@@ -184,8 +209,16 @@ const listDiagnosesProcedure = protectedProcedure
       .orderBy(orderByDirection(diagnosis.rank, input.sortDirection))
   );
 
-const createAllergyProcedure = protectedProcedure
+const createAllergyProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createAllergySchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) => (input as z.infer<typeof createAllergySchema>).patientId
+    )
+  )
   .output(allergySchema)
   .handler(async ({ context, input }) => {
     const [createdAllergy] = await context.db
@@ -199,8 +232,16 @@ const createAllergyProcedure = protectedProcedure
     return createdAllergy ?? throwCreateError("allergy");
   });
 
-const listAllergiesProcedure = protectedProcedure
+const listAllergiesProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(patientListSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_READ,
+      (input) => (input as z.infer<typeof patientListSchema>).patientId
+    )
+  )
   .output(z.array(allergySchema))
   .handler(({ context, input }) =>
     context.db
@@ -212,8 +253,16 @@ const listAllergiesProcedure = protectedProcedure
       )
   );
 
-const createObservationProcedure = protectedProcedure
+const createObservationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createObservationSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) => (input as z.infer<typeof createObservationSchema>).encounterId
+    )
+  )
   .output(observationSchema)
   .handler(async ({ context, input }) => {
     const [createdObservation] = await context.db
@@ -227,8 +276,16 @@ const createObservationProcedure = protectedProcedure
     return createdObservation ?? throwCreateError("observation");
   });
 
-const listObservationsProcedure = protectedProcedure
+const listObservationsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(encounterListSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_READ,
+      (input) => (input as z.infer<typeof encounterListSchema>).encounterId
+    )
+  )
   .output(z.array(observationSchema))
   .handler(({ context, input }) =>
     context.db
@@ -238,8 +295,16 @@ const listObservationsProcedure = protectedProcedure
       .orderBy(orderByDirection(observation.observedAt, input.sortDirection))
   );
 
-const createProcedureProcedure = protectedProcedure
+const createProcedureProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createProcedureSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) => (input as z.infer<typeof createProcedureSchema>).encounterId
+    )
+  )
   .output(procedureSchema)
   .handler(async ({ context, input }) => {
     const cupsEntry = await validateRipsCode(
@@ -261,8 +326,16 @@ const createProcedureProcedure = protectedProcedure
     return createdProcedure ?? throwCreateError("procedure");
   });
 
-const listProceduresProcedure = protectedProcedure
+const listProceduresProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(encounterListSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_READ,
+      (input) => (input as z.infer<typeof encounterListSchema>).encounterId
+    )
+  )
   .output(z.array(procedureSchema))
   .handler(({ context, input }) =>
     context.db
@@ -285,7 +358,9 @@ const updateDiagnosisSchema = z.object({
   rank: z.number().int().nullable().optional(),
 });
 
-const updateDiagnosisProcedure = protectedProcedure
+const updateDiagnosisProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(updateDiagnosisSchema)
   .output(diagnosisSchema)
   .handler(async ({ context, input }) => {
@@ -298,6 +373,8 @@ const updateDiagnosisProcedure = protectedProcedure
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "Diagnosis not found." });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
 
     let ripsReferenceName: string | null = existing.ripsReferenceName;
     if (
@@ -330,7 +407,9 @@ const updateAllergySchema = z.object({
   substanceCode: nonEmptyStringSchema,
 });
 
-const updateAllergyProcedure = protectedProcedure
+const updateAllergyProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(updateAllergySchema)
   .output(allergySchema)
   .handler(async ({ context, input }) => {
@@ -343,6 +422,8 @@ const updateAllergyProcedure = protectedProcedure
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "Allergy not found." });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
     const [updated] = await context.db
       .update(allergyIntolerance)
       .set(updates)
@@ -362,7 +443,9 @@ const updateObservationSchema = z.object({
   valueUnit: optionalNullableStringSchema,
 });
 
-const updateObservationProcedure = protectedProcedure
+const updateObservationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(updateObservationSchema)
   .output(observationSchema)
   .handler(async ({ context, input }) => {
@@ -375,6 +458,8 @@ const updateObservationProcedure = protectedProcedure
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "Observation not found." });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
     const [updated] = await context.db
       .update(observation)
       .set(updates)
@@ -392,7 +477,9 @@ const updateProcedureSchema = z.object({
   status: nonEmptyStringSchema,
 });
 
-const updateProcedureProcedure = protectedProcedure
+const updateProcedureProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(updateProcedureSchema)
   .output(procedureSchema)
   .handler(async ({ context, input }) => {
@@ -405,6 +492,8 @@ const updateProcedureProcedure = protectedProcedure
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "Procedure not found." });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
 
     let ripsReferenceName: string | null = existing.ripsReferenceName;
     if (updates.cupsCode !== existing.cupsCode) {

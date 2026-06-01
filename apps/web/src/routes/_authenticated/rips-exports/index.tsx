@@ -23,7 +23,10 @@ import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 import {
   extractRipsGenerationIssues,
   handleRipsGenerateSuccess,
@@ -33,11 +36,14 @@ import {
 import { RipsExportForm } from "./-components/rips-export-form";
 
 export const Route = createFileRoute("/_authenticated/rips-exports/")({
+  beforeLoad: routeAccessBeforeLoad("/rips-exports"),
   component: RipsExportsListPage,
 });
 
 function RipsExportsListPage() {
   const navigate = useNavigate();
+  const { hasPermission } = useMyAccess();
+  const canExportRips = hasPermission(PERMISSIONS.RIPS_EXPORT);
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [limit] = useState(25);
@@ -54,14 +60,16 @@ function RipsExportsListPage() {
   }, []);
 
   const { data, isLoading } = useQuery(
-    orpc.ripsExports.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        status: status || undefined,
-        sortDirection: "desc",
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.ripsExports.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          status: status || undefined,
+          sortDirection: "desc",
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({
@@ -162,33 +170,39 @@ function RipsExportsListPage() {
       header: "Acciones",
       accessor: (row: NonNullable<typeof data>["items"][0]) => (
         <div className="flex items-center gap-1">
-          <Button
-            aria-label="Generar payload"
-            disabled={generateMutation.isPending}
-            onClick={() => generateMutation.mutate({ id: row.id })}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Play size={12} />
-          </Button>
-          <Button
-            aria-label="Validar payload"
-            disabled={!row.payloadJson || validateMutation.isPending}
-            onClick={() => validateMutation.mutate({ id: row.id })}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <ShieldCheck size={12} />
-          </Button>
-          <Link
-            aria-label="Editar exportación"
-            className="inline-flex text-muted-foreground hover:text-foreground"
-            params={{ exportId: row.id }}
-            search={{ edit: true }}
-            to="/rips-exports/$exportId"
-          >
-            <Pencil size={14} />
-          </Link>
+          {canExportRips ? (
+            <Button
+              aria-label="Generar payload"
+              disabled={generateMutation.isPending}
+              onClick={() => generateMutation.mutate({ id: row.id })}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Play size={12} />
+            </Button>
+          ) : null}
+          {canExportRips ? (
+            <Button
+              aria-label="Validar payload"
+              disabled={!row.payloadJson || validateMutation.isPending}
+              onClick={() => validateMutation.mutate({ id: row.id })}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <ShieldCheck size={12} />
+            </Button>
+          ) : null}
+          {canExportRips ? (
+            <Link
+              aria-label="Editar exportación"
+              className="inline-flex text-muted-foreground hover:text-foreground"
+              params={{ exportId: row.id }}
+              search={{ edit: true }}
+              to="/rips-exports/$exportId"
+            >
+              <Pencil size={14} />
+            </Link>
+          ) : null}
           <Link
             aria-label="Ver exportación"
             className="inline-flex text-muted-foreground hover:text-foreground"
@@ -197,19 +211,21 @@ function RipsExportsListPage() {
           >
             <Eye size={14} />
           </Link>
-          <Button
-            aria-label="Eliminar exportación"
-            disabled={deleteMutation.isPending}
-            onClick={() => {
-              if (confirm("¿Eliminar esta exportación permanentemente?")) {
-                deleteMutation.mutate({ id: row.id });
-              }
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Trash2 size={12} />
-          </Button>
+          {canExportRips ? (
+            <Button
+              aria-label="Eliminar exportación"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (confirm("¿Eliminar esta exportación permanentemente?")) {
+                  deleteMutation.mutate({ id: row.id });
+                }
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Trash2 size={12} />
+            </Button>
+          ) : null}
         </div>
       ),
       className: "w-36",
@@ -220,10 +236,12 @@ function RipsExportsListPage() {
     <div className="space-y-4">
       <PageHeader
         actions={
-          <Button onClick={() => setShowForm((s) => !s)} size="sm">
-            <Plus size={14} />
-            {showForm ? "Cancelar" : "Nueva exportación"}
-          </Button>
+          canExportRips ? (
+            <Button onClick={() => setShowForm((s) => !s)} size="sm">
+              <Plus size={14} />
+              {showForm ? "Cancelar" : "Nueva exportación"}
+            </Button>
+          ) : undefined
         }
         description="Generación y seguimiento de lotes RIPS"
         icon={FileOutput}

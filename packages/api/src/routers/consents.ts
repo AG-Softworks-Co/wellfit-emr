@@ -7,7 +7,12 @@ import {
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requirePatientAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -108,8 +113,14 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createConsentProcedure = protectedProcedure
+const createConsentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(createConsentSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createConsentSchema>).patientId
+    )
+  )
   .output(consentSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -123,8 +134,14 @@ const createConsentProcedure = protectedProcedure
     return created ?? throwCreateError("consent record");
   });
 
-const listConsentsProcedure = protectedProcedure
+const listConsentsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listConsentsSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof listConsentsSchema>).patientId
+    )
+  )
   .output(listConsentsResponseSchema)
   .handler(async ({ context, input }) => {
     const filters = [
@@ -159,27 +176,41 @@ const listConsentsProcedure = protectedProcedure
     };
   });
 
-const revokeConsentProcedure = protectedProcedure
+const revokeConsentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(revokeConsentSchema)
   .output(consentSchema)
   .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(consentRecord)
+      .where(eq(consentRecord.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Consent record not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     const [updated] = await context.db
       .update(consentRecord)
       .set({ revokedAt: input.revokedAt })
       .where(eq(consentRecord.id, input.id))
       .returning();
 
-    if (!updated) {
-      throw new ORPCError("NOT_FOUND", {
-        message: "Consent record not found.",
-      });
-    }
-
-    return updated;
+    return updated ?? throwCreateError("consent record");
   });
 
-const createDataDisclosureProcedure = protectedProcedure
+const createDataDisclosureProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(createDataDisclosureSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createDataDisclosureSchema>).patientId
+    )
+  )
   .output(dataDisclosureSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -193,8 +224,14 @@ const createDataDisclosureProcedure = protectedProcedure
     return created ?? throwCreateError("data disclosure authorization");
   });
 
-const listDataDisclosuresProcedure = protectedProcedure
+const listDataDisclosuresProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listDataDisclosuresSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof listDataDisclosuresSchema>).patientId
+    )
+  )
   .output(listDataDisclosuresResponseSchema)
   .handler(async ({ context, input }) => {
     const where = eq(dataDisclosureAuthorization.patientId, input.patientId);
@@ -225,30 +262,40 @@ const listDataDisclosuresProcedure = protectedProcedure
     };
   });
 
-const revokeDataDisclosureProcedure = protectedProcedure
+const revokeDataDisclosureProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(revokeDataDisclosureSchema)
   .output(dataDisclosureSchema)
   .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(dataDisclosureAuthorization)
+      .where(eq(dataDisclosureAuthorization.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Data disclosure authorization not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     const [updated] = await context.db
       .update(dataDisclosureAuthorization)
       .set({ revokedAt: input.revokedAt })
       .where(eq(dataDisclosureAuthorization.id, input.id))
       .returning();
 
-    if (!updated) {
-      throw new ORPCError("NOT_FOUND", {
-        message: "Data disclosure authorization not found.",
-      });
-    }
-
-    return updated;
+    return updated ?? throwCreateError("data disclosure authorization");
   });
 
 const deleteByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getConsentProcedure = protectedProcedure
+const getConsentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(deleteByIdSchema)
   .output(consentSchema)
   .handler(async ({ context, input }) => {
@@ -262,10 +309,13 @@ const getConsentProcedure = protectedProcedure
         message: "Consent record not found.",
       });
     }
+
+    await requirePatientAccess(context, found.patientId, "read");
+
     return found;
   });
 
-const getDataDisclosureProcedure = protectedProcedure
+const getDataDisclosureProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(deleteByIdSchema)
   .output(dataDisclosureSchema)
   .handler(async ({ context, input }) => {
@@ -279,10 +329,13 @@ const getDataDisclosureProcedure = protectedProcedure
         message: "Data disclosure authorization not found.",
       });
     }
+
+    await requirePatientAccess(context, found.patientId, "read");
+
     return found;
   });
 
-const deleteConsentProcedure = protectedProcedure
+const deleteConsentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -296,13 +349,18 @@ const deleteConsentProcedure = protectedProcedure
         message: "Consent record not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     await context.db
       .delete(consentRecord)
       .where(eq(consentRecord.id, input.id));
     return true;
   });
 
-const deleteDataDisclosureProcedure = protectedProcedure
+const deleteDataDisclosureProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -316,6 +374,9 @@ const deleteDataDisclosureProcedure = protectedProcedure
         message: "Data disclosure authorization not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     await context.db
       .delete(dataDisclosureAuthorization)
       .where(eq(dataDisclosureAuthorization.id, input.id));

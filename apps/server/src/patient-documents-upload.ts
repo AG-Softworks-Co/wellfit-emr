@@ -1,14 +1,24 @@
+import { PERMISSIONS } from "@wellfit-emr/api/security/permissions";
 import { generatePatientDocumentSummary } from "@wellfit-emr/api/services/patient-document-summary";
 import {
   createStorageService,
   isAllowedMimeType,
   isAllowedSize,
 } from "@wellfit-emr/api/services/storage";
-import { auth } from "@wellfit-emr/auth";
 import { db } from "@wellfit-emr/db";
 import { patient, patientDocument } from "@wellfit-emr/db/schema/clinical";
 import { eq } from "drizzle-orm";
 import type { Context } from "hono";
+
+import {
+  createHonoSecurityContext,
+  isHonoResponse,
+  recordHonoAudit,
+  recordHonoAuthorizationSuccess,
+  recordHonoSessionDenied,
+  requireHonoAuthenticatedContext,
+  requireHonoPatientAccess,
+} from "./security/hono-security";
 
 function sanitizeFileName(name: string): string {
   return name
@@ -18,9 +28,11 @@ function sanitizeFileName(name: string): string {
 }
 
 export async function patientDocumentsUploadHandler(c: Context) {
-  const session = await auth.api.getSession({ headers: c.req.raw.headers });
-  if (!session?.user) {
-    return c.json({ error: "Unauthorized" }, 401);
+  const preAuthContext = await createHonoSecurityContext(c, "upload");
+  const authContext = await requireHonoAuthenticatedContext(c, "upload");
+  if (isHonoResponse(authContext)) {
+    recordHonoSessionDenied(preAuthContext, PERMISSIONS.PATIENTS_WRITE);
+    return authContext;
   }
 
   let formData: FormData;
@@ -38,6 +50,16 @@ export async function patientDocumentsUploadHandler(c: Context) {
   }
   if (!(file instanceof File)) {
     return c.json({ error: "Missing or invalid file" }, 400);
+  }
+
+  const access = await requireHonoPatientAccess(
+    c,
+    authContext,
+    patientId,
+    "write"
+  );
+  if (isHonoResponse(access)) {
+    return access;
   }
 
   if (!isAllowedMimeType(file.type)) {
@@ -66,6 +88,13 @@ export async function patientDocumentsUploadHandler(c: Context) {
     await storage.upload(storageKey, bytes, file.type);
   } catch (error) {
     console.error("[patient-documents-upload] storage upload failed", error);
+    recordHonoAudit(authContext, {
+      actionCode: PERMISSIONS.PATIENTS_WRITE,
+      entityType: "patient_document",
+      patientId,
+      resultCode: "failed",
+      reasonCode: "storage_upload_failed",
+    });
     return c.json({ error: "Failed to upload file to storage" }, 500);
   }
 
@@ -80,7 +109,7 @@ export async function patientDocumentsUploadHandler(c: Context) {
         mimeType: file.type,
         sizeBytes: file.size,
         storageKey,
-        uploadedByUserId: session.user.id,
+        uploadedByUserId: authContext.session.user.id,
         status: "pending",
         summaryText: null,
         summaryJson: null,
@@ -101,8 +130,21 @@ export async function patientDocumentsUploadHandler(c: Context) {
         deleteError
       );
     });
+    recordHonoAudit(authContext, {
+      actionCode: PERMISSIONS.PATIENTS_WRITE,
+      entityType: "patient_document",
+      patientId,
+      resultCode: "failed",
+      reasonCode: "db_insert_failed",
+    });
     return c.json({ error: "Failed to persist document metadata" }, 500);
   }
+
+  recordHonoAuthorizationSuccess(authContext, PERMISSIONS.PATIENTS_WRITE, {
+    entityType: "patient_document",
+    entityId: created.id,
+    patientId,
+  });
 
   queueMicrotask(() => {
     generatePatientDocumentSummary(db, storage, created.id).catch(

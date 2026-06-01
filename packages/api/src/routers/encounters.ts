@@ -4,7 +4,17 @@ import { encounter } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  requirePatientAccess,
+  requireSiteOrPatientListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+  siteScopedProcedure,
+} from "../security/procedures";
 import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
@@ -158,10 +168,20 @@ async function validateEncounterRipsFields(
   }
 }
 
-const createEncounterProcedure = protectedProcedure
+const createEncounterProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(createEncounterSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_WRITE,
+      (input) => (input as z.infer<typeof createEncounterSchema>).siteId
+    )
+  )
   .output(encounterSchema)
   .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "write");
+
     if (input.encounterType === "clinical") {
       await validateEncounterRipsFields(context.db, input);
     }
@@ -183,8 +203,14 @@ const createEncounterProcedure = protectedProcedure
     return createdEncounter;
   });
 
-const getEncounterProcedure = protectedProcedure
+const getEncounterProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
   .input(getEncounterSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_READ,
+      (input) => (input as z.infer<typeof getEncounterSchema>).id
+    )
+  )
   .output(encounterSchema)
   .handler(async ({ context, input }) => {
     const [foundEncounter] = await context.db
@@ -202,10 +228,12 @@ const getEncounterProcedure = protectedProcedure
     return foundEncounter;
   });
 
-const listEncountersProcedure = protectedProcedure
+const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
   .input(listEncountersSchema)
   .output(listEncountersResponseSchema)
   .handler(async ({ context, input }) => {
+    await requireSiteOrPatientListScope(context, input, "read");
+
     const filters = [
       input.encounterType
         ? eq(encounter.encounterType, input.encounterType)
@@ -236,16 +264,33 @@ const listEncountersProcedure = protectedProcedure
       context.db.select({ value: count() }).from(encounter).where(where),
     ]);
 
-    return {
+    const result = {
       encounters,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.ENCOUNTERS_READ, {
+      entityType: "encounter",
+      entityId: input.siteId ?? input.patientId ?? null,
+      patientId: input.patientId ?? null,
+      encounterId: null,
+    });
+
+    return result;
   });
 
-const updateEncounterProcedure = protectedProcedure
+const updateEncounterProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(updateEncounterSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_WRITE,
+      (input) => (input as z.infer<typeof updateEncounterSchema>).id
+    )
+  )
   .output(encounterSchema)
   .handler(async ({ context, input }) => {
     const { id, ...data } = input;
@@ -289,8 +334,16 @@ const updateEncounterProcedure = protectedProcedure
     return updatedEncounter;
   });
 
-const closeEncounterProcedure = protectedProcedure
+const closeEncounterProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(closeEncounterSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_WRITE,
+      (input) => (input as z.infer<typeof closeEncounterSchema>).id
+    )
+  )
   .output(encounterSchema)
   .handler(async ({ context, input }) => {
     const [closedEncounter] = await context.db
@@ -311,8 +364,16 @@ const closeEncounterProcedure = protectedProcedure
     return closedEncounter;
   });
 
-const deleteEncounterProcedure = protectedProcedure
+const deleteEncounterProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(deleteEncounterSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_WRITE,
+      (input) => (input as z.infer<typeof deleteEncounterSchema>).id
+    )
+  )
   .output(z.boolean())
   .handler(async ({ context, input }) => {
     const [existing] = await context.db

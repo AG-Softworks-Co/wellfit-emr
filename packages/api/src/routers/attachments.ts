@@ -4,7 +4,14 @@ import { attachmentLink, binaryObject } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  enforceAttachmentEntityAccess,
+  enforceBinaryObjectAccess,
+  resolveAttachmentAuditScope,
+} from "../security/attachment-scope";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -68,7 +75,9 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createBinaryObjectProcedure = protectedProcedure
+const createBinaryObjectProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_WRITE
+)
   .input(createBinaryObjectSchema)
   .output(binaryObjectSchema)
   .handler(async ({ context, input }) => {
@@ -83,10 +92,19 @@ const createBinaryObjectProcedure = protectedProcedure
     return created ?? throwCreateError("binary object");
   });
 
-const createAttachmentLinkProcedure = protectedProcedure
+const createAttachmentLinkProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_WRITE
+)
   .input(createAttachmentLinkSchema)
   .output(attachmentLinkSchema)
   .handler(async ({ context, input }) => {
+    await enforceAttachmentEntityAccess(
+      context,
+      input.linkedEntityType,
+      input.linkedEntityId,
+      "write"
+    );
+
     const [created] = await context.db
       .insert(attachmentLink)
       .values({
@@ -98,10 +116,19 @@ const createAttachmentLinkProcedure = protectedProcedure
     return created ?? throwCreateError("attachment link");
   });
 
-const listAttachmentLinksProcedure = protectedProcedure
+const listAttachmentLinksProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_READ
+)
   .input(listAttachmentLinksSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    await enforceAttachmentEntityAccess(
+      context,
+      input.linkedEntityType,
+      input.linkedEntityId,
+      "read"
+    );
+
     const where = and(
       eq(attachmentLink.linkedEntityType, input.linkedEntityType),
       eq(attachmentLink.linkedEntityId, input.linkedEntityId)
@@ -122,6 +149,17 @@ const listAttachmentLinksProcedure = protectedProcedure
       context.db.select({ value: count() }).from(attachmentLink).where(where),
     ]);
 
+    const auditScope = await resolveAttachmentAuditScope(
+      context,
+      input.linkedEntityType,
+      input.linkedEntityId
+    );
+    recordAuthorizationSuccess(context, PERMISSIONS.ATTACHMENTS_READ, {
+      ...auditScope,
+      entityType: "attachment_link",
+      entityId: input.linkedEntityId,
+    });
+
     return {
       items,
       limit: input.limit,
@@ -134,7 +172,9 @@ const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getBinaryObjectProcedure = protectedProcedure
+const getBinaryObjectProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_READ
+)
   .input(getByIdSchema)
   .output(binaryObjectSchema)
   .handler(async ({ context, input }) => {
@@ -150,10 +190,37 @@ const getBinaryObjectProcedure = protectedProcedure
       });
     }
 
+    await enforceBinaryObjectAccess(context, input.id, "read");
+
+    const [link] = await context.db
+      .select({
+        linkedEntityId: attachmentLink.linkedEntityId,
+        linkedEntityType: attachmentLink.linkedEntityType,
+      })
+      .from(attachmentLink)
+      .where(eq(attachmentLink.binaryId, input.id))
+      .limit(1);
+
+    const auditScope = link
+      ? await resolveAttachmentAuditScope(
+          context,
+          link.linkedEntityType,
+          link.linkedEntityId
+        )
+      : {};
+
+    recordAuthorizationSuccess(context, PERMISSIONS.ATTACHMENTS_READ, {
+      ...auditScope,
+      entityType: "binary_object",
+      entityId: input.id,
+    });
+
     return found;
   });
 
-const getAttachmentLinkProcedure = protectedProcedure
+const getAttachmentLinkProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_READ
+)
   .input(getByIdSchema)
   .output(attachmentLinkSchema)
   .handler(async ({ context, input }) => {
@@ -169,10 +236,30 @@ const getAttachmentLinkProcedure = protectedProcedure
       });
     }
 
+    await enforceAttachmentEntityAccess(
+      context,
+      found.linkedEntityType,
+      found.linkedEntityId,
+      "read"
+    );
+
+    const auditScope = await resolveAttachmentAuditScope(
+      context,
+      found.linkedEntityType,
+      found.linkedEntityId
+    );
+    recordAuthorizationSuccess(context, PERMISSIONS.ATTACHMENTS_READ, {
+      ...auditScope,
+      entityType: "attachment_link",
+      entityId: found.id,
+    });
+
     return found;
   });
 
-const deleteBinaryObjectProcedure = protectedProcedure
+const deleteBinaryObjectProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -184,11 +271,16 @@ const deleteBinaryObjectProcedure = protectedProcedure
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "Binary object not found." });
     }
+
+    await enforceBinaryObjectAccess(context, input.id, "write");
+
     await context.db.delete(binaryObject).where(eq(binaryObject.id, input.id));
     return true;
   });
 
-const deleteAttachmentLinkProcedure = protectedProcedure
+const deleteAttachmentLinkProcedure = permissionProcedure(
+  PERMISSIONS.ATTACHMENTS_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -202,6 +294,14 @@ const deleteAttachmentLinkProcedure = protectedProcedure
         message: "Attachment link not found.",
       });
     }
+
+    await enforceAttachmentEntityAccess(
+      context,
+      existing.linkedEntityType,
+      existing.linkedEntityId,
+      "write"
+    );
+
     await context.db
       .delete(attachmentLink)
       .where(eq(attachmentLink.id, input.id));

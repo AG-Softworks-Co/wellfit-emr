@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useMyAccess } from "@/hooks/use-my-access";
+import { canAccessRoute } from "@/lib/nav-permissions";
 import { orpc } from "@/utils/orpc";
 
 interface QuickAction {
@@ -122,8 +124,15 @@ export function CommandPalette() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const { hasPermission, isLoading: accessLoading } = useMyAccess();
 
   const trimmedQuery = query.trim();
+
+  const allowedQuickActions = useMemo(
+    () =>
+      quickActions.filter((action) => canAccessRoute(action.to, hasPermission)),
+    [hasPermission]
+  );
 
   const { data: patientsData, isLoading: patientsLoading } = useQuery(
     orpc.patients.list.queryOptions({
@@ -148,12 +157,12 @@ export function CommandPalette() {
 
   const filteredActions =
     trimmedQuery.length > 0
-      ? quickActions.filter(
+      ? allowedQuickActions.filter(
           (a) =>
             a.label.toLowerCase().includes(trimmedQuery.toLowerCase()) ||
             a.description.toLowerCase().includes(trimmedQuery.toLowerCase())
         )
-      : quickActions;
+      : allowedQuickActions;
 
   const allResults = useMemo(
     () => [...filteredActions, ...patientResults],
@@ -309,15 +318,24 @@ export function CommandPalette() {
         </div>
 
         <div className="max-h-[60vh] overflow-auto">
-          {patientsLoading && (
+          {accessLoading ? (
             <div className="space-y-2 p-3">
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-9 w-full" />
             </div>
-          )}
+          ) : null}
 
-          {allResults.length === 0 &&
+          {!accessLoading && patientsLoading ? (
+            <div className="space-y-2 p-3">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+            </div>
+          ) : null}
+
+          {!accessLoading &&
+            allResults.length === 0 &&
             trimmedQuery.length >= 2 &&
             !patientsLoading && (
               <div className="flex flex-col items-center gap-2 py-8">
@@ -328,15 +346,17 @@ export function CommandPalette() {
               </div>
             )}
 
-          {allResults.length === 0 && trimmedQuery.length < 2 && (
-            <div className="flex flex-col items-center gap-2 py-8">
-              <p className="text-muted-foreground text-sm">
-                Escribe para buscar pacientes o selecciona una acción rápida
-              </p>
-            </div>
-          )}
+          {!accessLoading &&
+            allResults.length === 0 &&
+            trimmedQuery.length < 2 && (
+              <div className="flex flex-col items-center gap-2 py-8">
+                <p className="text-muted-foreground text-sm">
+                  Escribe para buscar pacientes o selecciona una acción rápida
+                </p>
+              </div>
+            )}
 
-          {allResults.length > 0 && (
+          {!accessLoading && allResults.length > 0 && (
             <div className="py-2">
               {filteredActions.length > 0 && patientResults.length > 0 && (
                 <div className="px-3 pt-1 pb-1">

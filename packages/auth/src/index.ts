@@ -4,18 +4,28 @@ import * as schema from "@wellfit-emr/db/schema/auth";
 import { env } from "@wellfit-emr/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { admin } from "better-auth/plugins/admin";
+import { admin } from "better-auth/plugins";
+import { twoFactor } from "better-auth/plugins";
+
+const APP_NAME = "WellFit EMR";
 
 export function createAuth() {
   const db = createDb();
 
   return betterAuth({
+    appName: APP_NAME,
     database: drizzleAdapter(db, {
       provider: "sqlite",
 
       schema,
     }),
     trustedOrigins: [env.CORS_ORIGIN],
+    rateLimit: {
+      enabled: env.AUTH_RATE_LIMIT_ENABLED,
+      window: env.AUTH_RATE_LIMIT_WINDOW,
+      max: env.AUTH_RATE_LIMIT_MAX,
+      storage: "memory",
+    },
     emailAndPassword: {
       enabled: true,
       customSyntheticUser: ({ coreFields, additionalFields, id }) => ({
@@ -24,6 +34,7 @@ export function createAuth() {
         banned: false,
         banReason: null,
         banExpires: null,
+        twoFactorEnabled: false,
         ...additionalFields,
         id,
       }),
@@ -37,7 +48,12 @@ export function createAuth() {
         httpOnly: true,
       },
     },
-    plugins: [admin()],
+    plugins: [
+      admin(),
+      twoFactor({
+        issuer: APP_NAME,
+      }),
+    ],
   });
 }
 

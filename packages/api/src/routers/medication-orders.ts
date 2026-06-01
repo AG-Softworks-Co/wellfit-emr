@@ -7,7 +7,15 @@ import {
 import { and, asc, count, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import {
+  requireEncounterAccess,
+  requirePatientOrEncounterListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -116,8 +124,17 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createMedicationOrderProcedure = protectedProcedure
+const createMedicationOrderProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createMedicationOrderSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createMedicationOrderSchema>).encounterId
+    )
+  )
   .output(medicationOrderSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -131,7 +148,9 @@ const createMedicationOrderProcedure = protectedProcedure
     return created ?? throwCreateError("medication order");
   });
 
-const getMedicationOrderProcedure = protectedProcedure
+const getMedicationOrderProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(getMedicationOrderSchema)
   .output(medicationOrderSchema)
   .handler(async ({ context, input }) => {
@@ -147,13 +166,19 @@ const getMedicationOrderProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, found.encounterId, "read");
+
     return found;
   });
 
-const listMedicationOrdersProcedure = protectedProcedure
+const listMedicationOrdersProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(listMedicationOrdersSchema)
   .output(listMedicationOrdersResponseSchema)
   .handler(async ({ context, input }) => {
+    await requirePatientOrEncounterListScope(context, input, "read");
+
     const filters = [
       input.patientId
         ? eq(medicationOrder.patientId, input.patientId)
@@ -188,10 +213,26 @@ const listMedicationOrdersProcedure = protectedProcedure
     };
   });
 
-const createAdministrationProcedure = protectedProcedure
+const createAdministrationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createAdministrationSchema)
   .output(medicationAdministrationSchema)
   .handler(async ({ context, input }) => {
+    const [order] = await context.db
+      .select({ encounterId: medicationOrder.encounterId })
+      .from(medicationOrder)
+      .where(eq(medicationOrder.id, input.medicationOrderId))
+      .limit(1);
+
+    if (!order) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Medication order not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, order.encounterId, "write");
+
     const [created] = await context.db
       .insert(medicationAdministration)
       .values({
@@ -203,10 +244,34 @@ const createAdministrationProcedure = protectedProcedure
     return created ?? throwCreateError("medication administration");
   });
 
-const listAdministrationsProcedure = protectedProcedure
+const listAdministrationsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(listAdministrationsSchema)
   .output(listAdministrationsResponseSchema)
   .handler(async ({ context, input }) => {
+    if (input.medicationOrderId) {
+      const [order] = await context.db
+        .select({ encounterId: medicationOrder.encounterId })
+        .from(medicationOrder)
+        .where(eq(medicationOrder.id, input.medicationOrderId))
+        .limit(1);
+
+      if (!order) {
+        throw new ORPCError("NOT_FOUND", {
+          message: "Medication order not found.",
+        });
+      }
+
+      await requireEncounterAccess(context, order.encounterId, "read");
+    } else if (input.encounterId) {
+      await requireEncounterAccess(context, input.encounterId, "read");
+    } else {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Provide either medicationOrderId or encounterId.",
+      });
+    }
+
     let where: SQL<unknown>;
     if (input.medicationOrderId) {
       where = eq(
@@ -229,8 +294,8 @@ const listAdministrationsProcedure = protectedProcedure
       }
       where = inArray(medicationAdministration.medicationOrderId, ids);
     } else {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Provide either medicationOrderId or encounterId.",
+      throw new ORPCError("INTERNAL_SERVER_ERROR", {
+        message: "Unexpected list administrations scope.",
       });
     }
 
@@ -265,7 +330,9 @@ const deleteByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const deleteMedicationOrderProcedure = protectedProcedure
+const deleteMedicationOrderProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -279,13 +346,18 @@ const deleteMedicationOrderProcedure = protectedProcedure
         message: "Medication order not found.",
       });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db
       .delete(medicationOrder)
       .where(eq(medicationOrder.id, input.id));
     return true;
   });
 
-const deleteAdministrationProcedure = protectedProcedure
+const deleteAdministrationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -299,6 +371,21 @@ const deleteAdministrationProcedure = protectedProcedure
         message: "Administration not found.",
       });
     }
+
+    const [order] = await context.db
+      .select({ encounterId: medicationOrder.encounterId })
+      .from(medicationOrder)
+      .where(eq(medicationOrder.id, existing.medicationOrderId))
+      .limit(1);
+
+    if (!order) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Medication order not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, order.encounterId, "write");
+
     await context.db
       .delete(medicationAdministration)
       .where(eq(medicationAdministration.id, input.id));

@@ -29,7 +29,8 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const searchSchema = z.object({
   encounterId: z.string().optional(),
@@ -80,6 +81,7 @@ function getStatusBadge(status: string): React.ReactNode {
 }
 
 export const Route = createFileRoute("/_authenticated/clinical-documents/")({
+  beforeLoad: routeAccessBeforeLoad("/clinical-documents"),
   component: ClinicalDocumentsListPage,
   validateSearch: searchSchema,
 });
@@ -455,15 +457,17 @@ function ClinicalDocumentsListPage() {
   }, []);
 
   const { data, isLoading } = useQuery(
-    orpc.clinicalDocuments.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        sortDirection: "desc",
-        status: statusFilter || undefined,
-        documentType: typeFilter || undefined,
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.clinicalDocuments.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          sortDirection: "desc",
+          status: statusFilter || undefined,
+          documentType: typeFilter || undefined,
+        },
+      })
+    )
   );
 
   const signMutation = useMutation({

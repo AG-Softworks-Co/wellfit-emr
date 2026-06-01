@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
+import { actorFromRoleMatrix } from "../security/authorize";
+import { CLINICAL_ROLES } from "../security/permissions";
 import { appRouter } from "./index";
 
 interface AuditEventsClient {
@@ -46,6 +48,9 @@ function createMockContext(db: MockDb): Context {
     db,
     headers: new Headers(),
     session,
+    actor: actorFromRoleMatrix(CLINICAL_ROLES.AUDITOR, {
+      userId: session.user.id,
+    }),
   } as unknown as Context;
 }
 
@@ -69,18 +74,17 @@ describe("auditEventsRouter", () => {
 
     const result = await client.auditEvents.create({
       actionCode: "read",
-      channel: "web",
       entityId: "patient-id",
       entityType: "patient",
-      ipHash: "abc123",
-      occurredAt: "2026-04-23T00:00:00.000Z",
       patientId: "patient-id",
       resultCode: "success",
-      userId: "clinician-id",
     });
 
     expect(result).toEqual(auditEventRecord);
     expect(insert).toHaveBeenCalled();
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "clinician-id" })
+    );
   });
 
   test("lists audit events with pagination", async () => {

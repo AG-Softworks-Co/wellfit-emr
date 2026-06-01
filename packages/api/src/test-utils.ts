@@ -4,6 +4,9 @@ import { user } from "@wellfit-emr/db/schema/auth";
 import { eq } from "drizzle-orm";
 
 import type { Context } from "./context";
+import type { ActorAccessContext } from "./security/access-context";
+import { actorFromRoleMatrix } from "./security/authorize";
+import { CLINICAL_ROLES } from "./security/permissions";
 
 export interface SeedUser {
   email: string;
@@ -46,6 +49,7 @@ export async function ensureSeedUserExists(
     banned: false,
     banReason: null,
     banExpires: null,
+    twoFactorEnabled: false,
     image: null,
   });
 
@@ -70,13 +74,23 @@ export function createSeedContext(database: typeof db = db): Context {
         banned: false,
         banReason: null,
         banExpires: null,
+        twoFactorEnabled: false,
       },
     },
   } as unknown as Context;
 }
 
+/** Actor with physician matrix grants for router unit tests. */
+export function physicianActorForTests(userId = "test-user-id") {
+  return actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
+    siteId: null,
+    userId,
+  });
+}
+
 export function createTestContext(
   overrides?: Partial<Omit<Context, "session">> & {
+    actor?: ActorAccessContext;
     sessionUser?: Partial<{
       id: string;
       email: string;
@@ -94,13 +108,16 @@ export function createTestContext(
 ): Context {
   const database = overrides?.db ?? createDb();
 
+  const userId = overrides?.sessionUser?.id ?? "test-user-id";
+
   return {
     auth,
     db: database,
     headers: overrides?.headers ?? new Headers(),
+    actor: overrides?.actor ?? physicianActorForTests(userId),
     session: {
       user: {
-        id: "test-user-id",
+        id: userId,
         email: "test@wellfit.local",
         name: "Test User",
         image: null,

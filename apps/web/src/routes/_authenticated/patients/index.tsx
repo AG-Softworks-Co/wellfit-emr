@@ -37,10 +37,14 @@ import { toast } from "sonner";
 import z from "zod";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { calculateAge } from "@/utils/age";
-import { orpc, queryClient } from "@/utils/orpc";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/patients/")({
+  beforeLoad: routeAccessBeforeLoad("/patients"),
   component: PatientsListPage,
 });
 
@@ -807,6 +811,8 @@ function PatientForm({
 
 function PatientsListPage() {
   const navigate = useNavigate({ from: "/patients/" });
+  const { hasPermission } = useMyAccess();
+  const canCreatePatient = hasPermission(PERMISSIONS.PATIENTS_WRITE);
   const [search, setSearch] = useState("");
   const [querySearch, setQuerySearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -834,15 +840,17 @@ function PatientsListPage() {
   }, [search]);
 
   const { data, isLoading } = useQuery(
-    orpc.patients.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        search: querySearch || undefined,
-        sortBy,
-        sortDirection,
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.patients.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          search: querySearch || undefined,
+          sortBy,
+          sortDirection,
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({
@@ -965,20 +973,22 @@ function PatientsListPage() {
     <div className="space-y-4">
       <PageHeader
         actions={
-          <Button
-            className="gap-1.5 shadow-md"
-            onClick={() => {
-              if (showForm) {
-                handleCancelForm();
-              } else {
-                setShowForm(true);
-              }
-            }}
-            size="sm"
-          >
-            <Plus size={15} />
-            {showForm ? "Cancelar" : "Nuevo paciente"}
-          </Button>
+          canCreatePatient ? (
+            <Button
+              className="gap-1.5 shadow-md"
+              onClick={() => {
+                if (showForm) {
+                  handleCancelForm();
+                } else {
+                  setShowForm(true);
+                }
+              }}
+              size="sm"
+            >
+              <Plus size={15} />
+              {showForm ? "Cancelar" : "Nuevo paciente"}
+            </Button>
+          ) : undefined
         }
         description="Gestión de pacientes del sistema"
         icon={Users}

@@ -1,4 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
+import { Skeleton } from "@wellfit-emr/ui/components/skeleton";
 import { cn } from "@wellfit-emr/ui/lib/utils";
 import {
   Archive,
@@ -31,7 +32,10 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+
+import { useMyAccess } from "@/hooks/use-my-access";
+import { canAccessRoute } from "@/lib/nav-permissions";
 
 interface NavItem {
   icon: React.ElementType;
@@ -141,13 +145,30 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Sistema",
-    items: [{ icon: Settings, label: "Administración", to: "/admin/users" }],
+    items: [
+      { icon: Settings, label: "Administración", to: "/admin/users" },
+      { icon: ShieldCheck, label: "Seguridad (2FA)", to: "/settings/security" },
+    ],
   },
 ];
 
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const { pathname } = useLocation();
+  const { hasPermission, isLoading: accessLoading } = useMyAccess();
+
+  const visibleNavGroups = useMemo(
+    () =>
+      navGroups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((item) =>
+            canAccessRoute(item.to, hasPermission)
+          ),
+        }))
+        .filter((group) => group.items.length > 0),
+    [hasPermission]
+  );
 
   return (
     <aside
@@ -194,55 +215,71 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 space-y-6 overflow-auto py-5">
-        {navGroups.map((group) => (
-          <div key={group.label}>
-            {!collapsed && (
-              <div className="mb-2 px-4">
-                <span className="inline-block rounded-sm border border-sidebar-border bg-sidebar-accent/60 px-2 py-0.5 font-bold text-[10px] text-sidebar-foreground/60 uppercase tracking-widest">
-                  {group.label}
-                </span>
+        {accessLoading ? (
+          <div className="space-y-6 px-2">
+            {Array.from({ length: 4 }, (_, groupIndex) => (
+              <div className="space-y-2" key={`nav-skeleton-${groupIndex}`}>
+                {collapsed ? null : <Skeleton className="mx-2 h-4 w-24" />}
+                {Array.from({ length: 3 }, (_, itemIndex) => (
+                  <Skeleton
+                    className={cn("h-9", collapsed ? "mx-auto w-10" : "w-full")}
+                    key={`nav-item-skeleton-${groupIndex}-${itemIndex}`}
+                  />
+                ))}
               </div>
-            )}
-            <ul className="space-y-0.5 px-2">
-              {group.items.map((item) => {
-                const isActive =
-                  pathname === item.to || pathname.startsWith(`${item.to}/`);
-                return (
-                  <li key={item.to}>
-                    <Link
-                      className={cn(
-                        "group relative flex items-center gap-3 rounded-sm px-3 py-2 text-sm transition-all duration-150",
-                        collapsed && "justify-center px-2",
-                        isActive
-                          ? "bg-sidebar-primary/20 font-medium text-sidebar-primary shadow-md"
-                          : "text-sidebar-foreground/70 hover:bg-primary/10 hover:text-sidebar-primary hover:shadow-sm"
-                      )}
-                      to={item.to}
-                    >
-                      {isActive && (
-                        <span className="absolute top-1/2 left-0 h-5 w-1.5 -translate-y-1/2 rounded-full bg-sidebar-primary" />
-                      )}
-                      <div
-                        className={cn(
-                          "flex items-center justify-center transition-colors",
-                          isActive
-                            ? "text-sidebar-primary"
-                            : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground/80"
-                        )}
-                      >
-                        <item.icon size={18} />
-                      </div>
-                      {!collapsed && <span>{item.label}</span>}
-                      {isActive && !collapsed && (
-                        <div className="ml-auto size-2.5 rounded-full bg-sidebar-primary" />
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            ))}
           </div>
-        ))}
+        ) : (
+          visibleNavGroups.map((group) => (
+            <div key={group.label}>
+              {!collapsed && (
+                <div className="mb-2 px-4">
+                  <span className="inline-block rounded-sm border border-sidebar-border bg-sidebar-accent/60 px-2 py-0.5 font-bold text-[10px] text-sidebar-foreground/60 uppercase tracking-widest">
+                    {group.label}
+                  </span>
+                </div>
+              )}
+              <ul className="space-y-0.5 px-2">
+                {group.items.map((item) => {
+                  const isActive =
+                    pathname === item.to || pathname.startsWith(`${item.to}/`);
+                  return (
+                    <li key={item.to}>
+                      <Link
+                        className={cn(
+                          "group relative flex items-center gap-3 rounded-sm px-3 py-2 text-sm transition-all duration-150",
+                          collapsed && "justify-center px-2",
+                          isActive
+                            ? "bg-sidebar-primary/20 font-medium text-sidebar-primary shadow-md"
+                            : "text-sidebar-foreground/70 hover:bg-primary/10 hover:text-sidebar-primary hover:shadow-sm"
+                        )}
+                        to={item.to}
+                      >
+                        {isActive && (
+                          <span className="absolute top-1/2 left-0 h-5 w-1.5 -translate-y-1/2 rounded-full bg-sidebar-primary" />
+                        )}
+                        <div
+                          className={cn(
+                            "flex items-center justify-center transition-colors",
+                            isActive
+                              ? "text-sidebar-primary"
+                              : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground/80"
+                          )}
+                        >
+                          <item.icon size={18} />
+                        </div>
+                        {!collapsed && <span>{item.label}</span>}
+                        {isActive && !collapsed && (
+                          <div className="ml-auto size-2.5 rounded-full bg-sidebar-primary" />
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))
+        )}
       </nav>
 
       <div className="border-sidebar-border border-t p-4">

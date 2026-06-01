@@ -27,6 +27,7 @@ import { practitionerRolesRouter } from "./practitioner-roles";
 import { retentionRecordsRouter } from "./retention-records";
 import { ripsExportsRouter } from "./rips-exports";
 import { ripsReferenceRouter } from "./rips-reference";
+import { securityRouter } from "./security";
 import { serviceRequestsRouter } from "./service-requests";
 
 const healthCheckProcedure = publicProcedure.handler(() => "OK");
@@ -65,6 +66,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   retentionRecords: typeof retentionRecordsRouter;
   ripsExports: typeof ripsExportsRouter;
   ripsReference: typeof ripsReferenceRouter;
+  security: typeof securityRouter;
   serviceRequests: typeof serviceRequestsRouter;
 }
 
@@ -97,6 +99,7 @@ export const appRouter: AppRouter = {
   retentionRecords: retentionRecordsRouter,
   ripsExports: ripsExportsRouter,
   ripsReference: ripsReferenceRouter,
+  security: securityRouter,
   serviceRequests: serviceRequestsRouter,
 };
 export type AppRouterClient = RouterClient<typeof appRouter>;

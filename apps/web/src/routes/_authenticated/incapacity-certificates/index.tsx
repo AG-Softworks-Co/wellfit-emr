@@ -30,7 +30,8 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const searchSchema = z.object({
   encounterId: z.string().optional(),
@@ -40,6 +41,7 @@ const searchSchema = z.object({
 export const Route = createFileRoute(
   "/_authenticated/incapacity-certificates/"
 )({
+  beforeLoad: routeAccessBeforeLoad("/incapacity-certificates"),
   component: IncapacityCertificatesListPage,
   validateSearch: searchSchema,
 });
@@ -511,15 +513,17 @@ function IncapacityCertificatesListPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.incapacityCertificates.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        patientId: patientId || undefined,
-        encounterId: encounterId || undefined,
-        sortDirection: "desc",
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.incapacityCertificates.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          patientId: patientId || undefined,
+          encounterId: encounterId || undefined,
+          sortDirection: "desc",
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({

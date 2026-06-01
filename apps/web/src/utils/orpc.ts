@@ -1,10 +1,12 @@
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import type { AppRouterClient } from "@wellfit-emr/api/routers/index";
 import { env } from "@wellfit-emr/env/web";
 import { toast } from "sonner";
+
+import { ACCESS_DENIED_TOAST, isAccessDeniedError } from "@/lib/orpc-errors";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -14,12 +16,26 @@ export const queryClient = new QueryClient({
   },
   queryCache: new QueryCache({
     onError: (error, query) => {
+      if (isAccessDeniedError(error)) {
+        if (query.meta?.suppressAccessDeniedToast) {
+          return;
+        }
+        toast.error(ACCESS_DENIED_TOAST);
+        return;
+      }
       toast.error(`Error: ${error.message}`, {
         action: {
-          label: "retry",
+          label: "Reintentar",
           onClick: query.invalidate,
         },
       });
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (error) => {
+      if (isAccessDeniedError(error)) {
+        toast.error(ACCESS_DENIED_TOAST);
+      }
     },
   }),
 });
@@ -37,3 +53,23 @@ export const link = new RPCLink({
 export const client: AppRouterClient = createORPCClient(link);
 
 export const orpc = createTanstackQueryUtils(client);
+
+/** Avoid duplicate FORBIDDEN toasts when route guards already redirect. */
+export function withSuppressedAccessDeniedToast<T>(options: T): T {
+  const currentMeta =
+    typeof options === "object" &&
+    options !== null &&
+    "meta" in options &&
+    options.meta &&
+    typeof options.meta === "object"
+      ? (options.meta as Record<string, unknown>)
+      : {};
+
+  return {
+    ...(options as object),
+    meta: {
+      ...currentMeta,
+      suppressAccessDeniedToast: true,
+    },
+  } as T;
+}

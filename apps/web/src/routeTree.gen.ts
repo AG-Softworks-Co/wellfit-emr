@@ -11,7 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
+import { Route as R2faRouteImport } from './routes/2fa'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedForbiddenRouteImport } from './routes/_authenticated/forbidden'
 import { Route as AuthenticatedServiceRequestsIndexRouteImport } from './routes/_authenticated/service-requests/index'
 import { Route as AuthenticatedRipsExportsIndexRouteImport } from './routes/_authenticated/rips-exports/index'
 import { Route as AuthenticatedRetentionRecordsIndexRouteImport } from './routes/_authenticated/retention-records/index'
@@ -31,6 +33,7 @@ import { Route as AuthenticatedCatalogsIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedAuditEventsIndexRouteImport } from './routes/_authenticated/audit-events/index'
 import { Route as AuthenticatedAttachmentsIndexRouteImport } from './routes/_authenticated/attachments/index'
 import { Route as AuthenticatedAppointmentsIndexRouteImport } from './routes/_authenticated/appointments/index'
+import { Route as AuthenticatedSettingsSecurityRouteImport } from './routes/_authenticated/settings/security'
 import { Route as AuthenticatedServiceRequestsRequestIdRouteImport } from './routes/_authenticated/service-requests/$requestId'
 import { Route as AuthenticatedRipsExportsExportIdRouteImport } from './routes/_authenticated/rips-exports/$exportId'
 import { Route as AuthenticatedRetentionRecordsRecordIdRouteImport } from './routes/_authenticated/retention-records/$recordId'
@@ -69,9 +72,19 @@ const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
+const R2faRoute = R2faRouteImport.update({
+  id: '/2fa',
+  path: '/2fa',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedForbiddenRoute = AuthenticatedForbiddenRouteImport.update({
+  id: '/forbidden',
+  path: '/forbidden',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedServiceRequestsIndexRoute =
@@ -185,6 +198,12 @@ const AuthenticatedAppointmentsIndexRoute =
   AuthenticatedAppointmentsIndexRouteImport.update({
     id: '/appointments/',
     path: '/appointments/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedSettingsSecurityRoute =
+  AuthenticatedSettingsSecurityRouteImport.update({
+    id: '/settings/security',
+    path: '/settings/security',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedServiceRequestsRequestIdRoute =
@@ -356,8 +375,10 @@ const AuthenticatedFacilitiesOrganizationsOrganizationIdRoute =
   } as any)
 
 export interface FileRoutesByFullPath {
+  '/2fa': typeof R2faRoute
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
+  '/forbidden': typeof AuthenticatedForbiddenRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
@@ -381,6 +402,7 @@ export interface FileRoutesByFullPath {
   '/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
   '/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
+  '/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/appointments/': typeof AuthenticatedAppointmentsIndexRoute
   '/attachments/': typeof AuthenticatedAttachmentsIndexRoute
   '/audit-events/': typeof AuthenticatedAuditEventsIndexRoute
@@ -407,7 +429,9 @@ export interface FileRoutesByFullPath {
   '/facilities/sites/$siteId': typeof AuthenticatedFacilitiesSitesSiteIdRoute
 }
 export interface FileRoutesByTo {
+  '/2fa': typeof R2faRoute
   '/login': typeof LoginRoute
+  '/forbidden': typeof AuthenticatedForbiddenRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
@@ -432,6 +456,7 @@ export interface FileRoutesByTo {
   '/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
   '/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
+  '/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/appointments': typeof AuthenticatedAppointmentsIndexRoute
   '/attachments': typeof AuthenticatedAttachmentsIndexRoute
   '/audit-events': typeof AuthenticatedAuditEventsIndexRoute
@@ -459,8 +484,10 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/2fa': typeof R2faRoute
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
+  '/_authenticated/forbidden': typeof AuthenticatedForbiddenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
@@ -485,6 +512,7 @@ export interface FileRoutesById {
   '/_authenticated/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
   '/_authenticated/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/_authenticated/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
+  '/_authenticated/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/_authenticated/appointments/': typeof AuthenticatedAppointmentsIndexRoute
   '/_authenticated/attachments/': typeof AuthenticatedAttachmentsIndexRoute
   '/_authenticated/audit-events/': typeof AuthenticatedAuditEventsIndexRoute
@@ -513,8 +541,10 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/2fa'
     | '/'
     | '/login'
+    | '/forbidden'
     | '/admin/users'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
@@ -538,6 +568,7 @@ export interface FileRouteTypes {
     | '/retention-records/$recordId'
     | '/rips-exports/$exportId'
     | '/service-requests/$requestId'
+    | '/settings/security'
     | '/appointments/'
     | '/attachments/'
     | '/audit-events/'
@@ -564,7 +595,9 @@ export interface FileRouteTypes {
     | '/facilities/sites/$siteId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/2fa'
     | '/login'
+    | '/forbidden'
     | '/'
     | '/admin/users'
     | '/appointments/$appointmentId'
@@ -589,6 +622,7 @@ export interface FileRouteTypes {
     | '/retention-records/$recordId'
     | '/rips-exports/$exportId'
     | '/service-requests/$requestId'
+    | '/settings/security'
     | '/appointments'
     | '/attachments'
     | '/audit-events'
@@ -615,8 +649,10 @@ export interface FileRouteTypes {
     | '/facilities/sites/$siteId'
   id:
     | '__root__'
+    | '/2fa'
     | '/_authenticated'
     | '/login'
+    | '/_authenticated/forbidden'
     | '/_authenticated/'
     | '/_authenticated/admin/users'
     | '/_authenticated/appointments/$appointmentId'
@@ -641,6 +677,7 @@ export interface FileRouteTypes {
     | '/_authenticated/retention-records/$recordId'
     | '/_authenticated/rips-exports/$exportId'
     | '/_authenticated/service-requests/$requestId'
+    | '/_authenticated/settings/security'
     | '/_authenticated/appointments/'
     | '/_authenticated/attachments/'
     | '/_authenticated/audit-events/'
@@ -668,6 +705,7 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  R2faRoute: typeof R2faRoute
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   LoginRoute: typeof LoginRoute
 }
@@ -688,11 +726,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/2fa': {
+      id: '/2fa'
+      path: '/2fa'
+      fullPath: '/2fa'
+      preLoaderRoute: typeof R2faRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/': {
       id: '/_authenticated/'
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/forbidden': {
+      id: '/_authenticated/forbidden'
+      path: '/forbidden'
+      fullPath: '/forbidden'
+      preLoaderRoute: typeof AuthenticatedForbiddenRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/service-requests/': {
@@ -826,6 +878,13 @@ declare module '@tanstack/react-router' {
       path: '/appointments'
       fullPath: '/appointments/'
       preLoaderRoute: typeof AuthenticatedAppointmentsIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/settings/security': {
+      id: '/_authenticated/settings/security'
+      path: '/settings/security'
+      fullPath: '/settings/security'
+      preLoaderRoute: typeof AuthenticatedSettingsSecurityRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/service-requests/$requestId': {
@@ -1103,6 +1162,7 @@ const AuthenticatedFacilitiesSitesRouteWithChildren =
   )
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedForbiddenRoute: typeof AuthenticatedForbiddenRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedAppointmentsAppointmentIdRoute: typeof AuthenticatedAppointmentsAppointmentIdRoute
@@ -1127,6 +1187,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedRetentionRecordsRecordIdRoute: typeof AuthenticatedRetentionRecordsRecordIdRoute
   AuthenticatedRipsExportsExportIdRoute: typeof AuthenticatedRipsExportsExportIdRoute
   AuthenticatedServiceRequestsRequestIdRoute: typeof AuthenticatedServiceRequestsRequestIdRoute
+  AuthenticatedSettingsSecurityRoute: typeof AuthenticatedSettingsSecurityRoute
   AuthenticatedAppointmentsIndexRoute: typeof AuthenticatedAppointmentsIndexRoute
   AuthenticatedAttachmentsIndexRoute: typeof AuthenticatedAttachmentsIndexRoute
   AuthenticatedAuditEventsIndexRoute: typeof AuthenticatedAuditEventsIndexRoute
@@ -1149,6 +1210,7 @@ interface AuthenticatedRouteChildren {
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedForbiddenRoute: AuthenticatedForbiddenRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedAppointmentsAppointmentIdRoute:
@@ -1190,6 +1252,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedRipsExportsExportIdRoute: AuthenticatedRipsExportsExportIdRoute,
   AuthenticatedServiceRequestsRequestIdRoute:
     AuthenticatedServiceRequestsRequestIdRoute,
+  AuthenticatedSettingsSecurityRoute: AuthenticatedSettingsSecurityRoute,
   AuthenticatedAppointmentsIndexRoute: AuthenticatedAppointmentsIndexRoute,
   AuthenticatedAttachmentsIndexRoute: AuthenticatedAttachmentsIndexRoute,
   AuthenticatedAuditEventsIndexRoute: AuthenticatedAuditEventsIndexRoute,
@@ -1225,6 +1288,7 @@ const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
+  R2faRoute: R2faRoute,
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   LoginRoute: LoginRoute,
 }

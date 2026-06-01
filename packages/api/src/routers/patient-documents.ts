@@ -4,7 +4,13 @@ import { patientDocument } from "@wellfit-emr/db/schema/clinical";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import { requirePatientAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 import { generatePatientDocumentSummary } from "../services/patient-document-summary";
 import {
   createStorageService,
@@ -80,8 +86,16 @@ export function setPatientDocumentSummaryServiceForTests(
   summaryServiceRunner = runner;
 }
 
-const createPatientDocumentProcedure = protectedProcedure
+const createPatientDocumentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(createPatientDocumentSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createPatientDocumentSchema>).patientId
+    )
+  )
   .output(patientDocumentSchema)
   .handler(async ({ context, input }) => {
     if (!isAllowedMimeType(input.mimeType)) {
@@ -114,8 +128,14 @@ const createPatientDocumentProcedure = protectedProcedure
     return created ?? throwCreateError("patient document");
   });
 
-const listPatientDocumentsProcedure = protectedProcedure
+const listPatientDocumentsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listPatientDocumentsSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof listPatientDocumentsSchema>).patientId
+    )
+  )
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     const where = eq(patientDocument.patientId, input.patientId);
@@ -143,7 +163,7 @@ const listPatientDocumentsProcedure = protectedProcedure
     };
   });
 
-const getPatientDocumentProcedure = protectedProcedure
+const getPatientDocumentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(getByIdSchema)
   .output(patientDocumentSchema)
   .handler(async ({ context, input }) => {
@@ -159,6 +179,14 @@ const getPatientDocumentProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, found.patientId, "read");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.PATIENTS_READ, {
+      entityType: "patient_document",
+      entityId: found.id,
+      patientId: found.patientId,
+    });
+
     return found;
   });
 
@@ -166,7 +194,7 @@ const generateSummarySchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const generateSummaryProcedure = protectedProcedure
+const generateSummaryProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(generateSummarySchema)
   .output(patientDocumentSchema)
   .handler(async ({ context, input }) => {
@@ -181,6 +209,8 @@ const generateSummaryProcedure = protectedProcedure
         message: "Patient document not found.",
       });
     }
+
+    await requirePatientAccess(context, found.patientId, "write");
 
     await context.db
       .update(patientDocument)
@@ -214,7 +244,9 @@ const generateSummaryProcedure = protectedProcedure
     return updated;
   });
 
-const deletePatientDocumentProcedure = protectedProcedure
+const deletePatientDocumentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -229,6 +261,8 @@ const deletePatientDocumentProcedure = protectedProcedure
         message: "Patient document not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
 
     await context.db
       .delete(patientDocument)

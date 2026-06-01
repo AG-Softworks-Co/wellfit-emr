@@ -40,7 +40,8 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const searchSchema = z.object({
   documentary: z.boolean().optional(),
@@ -53,6 +54,7 @@ const DOCUMENTARY_DEFAULT_REASON =
   "Adición o actualización de datos del paciente";
 
 export const Route = createFileRoute("/_authenticated/encounters/")({
+  beforeLoad: routeAccessBeforeLoad("/encounters"),
   component: EncountersPage,
   validateSearch: searchSchema,
 });
@@ -866,17 +868,19 @@ function EncountersPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.encounters.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        search: querySearch || undefined,
-        status: status || undefined,
-        encounterType: documentary ? DOCUMENTARY_ENCOUNTER_TYPE : undefined,
-        patientId: patientId || undefined,
-        siteId: siteId || undefined,
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.encounters.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          search: querySearch || undefined,
+          status: status || undefined,
+          encounterType: documentary ? DOCUMENTARY_ENCOUNTER_TYPE : undefined,
+          patientId: patientId || undefined,
+          siteId: siteId || undefined,
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({

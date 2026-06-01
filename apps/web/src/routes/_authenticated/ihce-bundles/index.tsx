@@ -23,9 +23,11 @@ import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/ihce-bundles/")({
+  beforeLoad: routeAccessBeforeLoad("/ihce-bundles"),
   component: IhceBundlesListPage,
 });
 
@@ -201,15 +203,17 @@ function IhceBundlesListPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.ihceBundles.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        encounterId: encounterId || undefined,
-        status: filterStatus || undefined,
-        sortDirection: "desc",
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.ihceBundles.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          encounterId: encounterId || undefined,
+          status: filterStatus || undefined,
+          sortDirection: "desc",
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({

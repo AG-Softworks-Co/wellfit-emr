@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import { physicianActorForTests } from "../test-utils";
 import { appRouter } from "./index";
 
 interface PatientsClient {
@@ -60,6 +61,7 @@ function createMockContext(db: MockDb): Context {
     db,
     headers: new Headers(),
     session,
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -177,9 +179,13 @@ describe("patientsRouter", () => {
   });
 
   test("rejects empty updates", async () => {
+    const patientLookupLimit = mock(async () => [{ id: "patient-id" }]);
+    const patientLookupWhere = mock(() => ({ limit: patientLookupLimit }));
+    const patientLookupFrom = mock(() => ({ where: patientLookupWhere }));
+    const select = mock(() => ({ from: patientLookupFrom }));
     const db = {
       insert: mock(),
-      select: mock(),
+      select,
       update: mock(),
     };
     const client = createPatientsClient(db);

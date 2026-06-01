@@ -30,7 +30,9 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { canAccessRoute, QUICK_ACTION_PERMISSIONS } from "@/lib/nav-permissions";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -234,6 +236,7 @@ function DashboardPage() {
   }, []);
 
   const { session } = Route.useRouteContext();
+  const { hasPermission, isLoading: accessLoading } = useMyAccess();
   const { data: patientsData, isLoading: patientsLoading } = useQuery(
     orpc.patients.list.queryOptions({ input: { limit: 5, offset: 0 } })
   );
@@ -394,44 +397,62 @@ function DashboardPage() {
     return "bg-amber-500";
   }
 
-  const quickAccess = [
-    {
-      label: "Nuevo paciente",
-      to: "/patients",
-      icon: UserPlus,
-      description: "Registrar un paciente en el sistema",
-    },
-    {
-      label: "Nueva atención",
-      to: "/encounters",
-      icon: ClipboardPlus,
-      description: "Crear una atención clínica",
-    },
-    {
-      label: "Tareas regulatorias",
-      to: "/regulatory-tasks",
-      icon: Gavel,
-      description: "Panel de pendientes de cumplimiento",
-    },
-    {
-      label: "Solicitudes del paciente",
-      to: "/patient-requests",
-      icon: Copy,
-      description: "Solicitudes de copia de historia clínica",
-    },
-    {
-      label: "Catálogos RIPS",
-      to: "/catalogs",
-      icon: BookOpen,
-      description: "Consultar tablas y códigos SISPRO",
-    },
-    {
-      label: "Administración",
-      to: "/admin/users",
-      icon: ShieldUser,
-      description: "Gestionar usuarios y permisos",
-    },
-  ];
+  const quickAccess = useMemo(() => {
+    const items = [
+      {
+        label: "Nuevo paciente",
+        to: "/patients",
+        icon: UserPlus,
+        description: "Registrar un paciente en el sistema",
+      },
+      {
+        label: "Nueva atención",
+        to: "/encounters",
+        icon: ClipboardPlus,
+        description: "Crear una atención clínica",
+      },
+      {
+        label: "Tareas regulatorias",
+        to: "/regulatory-tasks",
+        icon: Gavel,
+        description: "Panel de pendientes de cumplimiento",
+      },
+      {
+        label: "Solicitudes del paciente",
+        to: "/patient-requests",
+        icon: Copy,
+        description: "Solicitudes de copia de historia clínica",
+      },
+      {
+        label: "Catálogos RIPS",
+        to: "/catalogs",
+        icon: BookOpen,
+        description: "Consultar tablas y códigos SISPRO",
+      },
+      {
+        label: "Administración",
+        to: "/admin/users",
+        icon: ShieldUser,
+        description: "Gestionar usuarios y permisos",
+      },
+    ];
+    if (accessLoading) {
+      return items;
+    }
+    return items.filter((item) => {
+      const rule = QUICK_ACTION_PERMISSIONS[item.to];
+      if (rule === undefined) {
+        return canAccessRoute(item.to, hasPermission);
+      }
+      if (rule === null) {
+        return true;
+      }
+      if (typeof rule === "string") {
+        return hasPermission(rule);
+      }
+      return rule.any.some((code) => hasPermission(code));
+    });
+  }, [accessLoading, hasPermission]);
 
   return (
     <div className="space-y-8 p-6">

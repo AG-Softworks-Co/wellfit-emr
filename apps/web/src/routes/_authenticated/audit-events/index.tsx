@@ -8,9 +8,11 @@ import { useEffect, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/audit-events/")({
+  beforeLoad: routeAccessBeforeLoad("/audit-events"),
   component: AuditEventsListPage,
 });
 
@@ -95,17 +97,19 @@ function AuditEventsListPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.auditEvents.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        patientId: patientId || undefined,
-        userId: userId || undefined,
-        actionCode: queryActionCode || undefined,
-        encounterId: queryEncounterId || undefined,
-        sortDirection: "desc",
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.auditEvents.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          patientId: patientId || undefined,
+          userId: userId || undefined,
+          actionCode: queryActionCode || undefined,
+          encounterId: queryEncounterId || undefined,
+          sortDirection: "desc",
+        },
+      })
+    )
   );
 
   const columns = [

@@ -39,7 +39,8 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const TRAILING_ZERO_DECIMALS_REGEX = /\.?0+$/;
 
@@ -49,6 +50,7 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/medication-orders/")({
+  beforeLoad: routeAccessBeforeLoad("/medication-orders"),
   component: MedicationOrdersListPage,
   validateSearch: searchSchema,
 });
@@ -1126,15 +1128,17 @@ function MedicationOrdersListPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.medicationOrders.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        encounterId: encounterId || undefined,
-        patientId: patientId || undefined,
-        sortDirection: "desc",
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.medicationOrders.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          encounterId: encounterId || undefined,
+          patientId: patientId || undefined,
+          sortDirection: "desc",
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({

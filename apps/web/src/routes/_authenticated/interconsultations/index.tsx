@@ -38,13 +38,15 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const searchSchema = z.object({
   encounterId: z.string().optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/interconsultations/")({
+  beforeLoad: routeAccessBeforeLoad("/interconsultations"),
   component: InterconsultationsListPage,
   validateSearch: searchSchema,
 });
@@ -357,15 +359,17 @@ function InterconsultationsListPage() {
   );
 
   const { data, isLoading } = useQuery(
-    orpc.interconsultations.list.queryOptions({
-      input: {
-        limit,
-        offset,
-        encounterId: encounterId || undefined,
-        status: filterStatus || undefined,
-        sortDirection: "desc",
-      },
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.interconsultations.list.queryOptions({
+        input: {
+          limit,
+          offset,
+          encounterId: encounterId || undefined,
+          status: filterStatus || undefined,
+          sortDirection: "desc",
+        },
+      })
+    )
   );
 
   const deleteMutation = useMutation({

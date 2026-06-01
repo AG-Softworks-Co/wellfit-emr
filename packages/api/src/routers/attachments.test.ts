@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
+import { actorFromRoleMatrix } from "../security/authorize";
+import { CLINICAL_ROLES } from "../security/permissions";
 import { appRouter } from "./index";
 
 interface AttachmentsClient {
@@ -47,12 +49,24 @@ const attachmentLinkRecord = {
   title: "Lab results",
 };
 
+function createEncounterLookupSelect() {
+  const limit = mock(async () => [
+    { patientId: "patient-id", siteId: "site-id" },
+  ]);
+  const where = mock(() => ({ limit }));
+  const from = mock(() => ({ where }));
+  return { from };
+}
+
 function createMockContext(db: MockDb): Context {
   return {
     auth: { api: {} },
     db,
     headers: new Headers(),
     session,
+    actor: actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
+      userId: session.user.id,
+    }),
   } as unknown as Context;
 }
 
@@ -87,13 +101,13 @@ describe("attachmentsRouter", () => {
     expect(insert).toHaveBeenCalled();
   });
 
-  test("creates an attachment link", async () => {
+  test("creates an attachment link scoped to encounter", async () => {
     const returning = mock(async () => [attachmentLinkRecord]);
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
     const db = {
       insert,
-      select: mock(),
+      select: mock(() => createEncounterLookupSelect()),
       update: mock(),
     };
     const client = createAttachmentsClient(db);
@@ -110,7 +124,7 @@ describe("attachmentsRouter", () => {
     expect(result).toEqual(attachmentLinkRecord);
   });
 
-  test("lists attachment links with pagination", async () => {
+  test("lists attachment links with pagination after encounter scope check", async () => {
     const offset = mock(async () => [attachmentLinkRecord]);
     const limit = mock(() => ({ offset }));
     const orderBy = mock(() => ({ limit }));
@@ -127,9 +141,37 @@ describe("attachmentsRouter", () => {
       return { from };
     });
 
+    let callCount = 0;
+    const scopedSelect = mock((projection?: unknown) => {
+      callCount += 1;
+      if (callCount === 1) {
+        return createEncounterLookupSelect();
+      }
+      return select(projection);
+    });
+
+    const auditReturning = mock(async () => [
+      {
+        actionCode: "attachments.read",
+        channel: "orpc",
+        encounterId: "encounter-id",
+        entityId: "encounter-id",
+        entityType: "attachment_link",
+        id: 1,
+        ipHash: null,
+        occurredAt: new Date(),
+        patientId: null,
+        reasonCode: null,
+        resultCode: "success",
+        userId: session.user.id,
+      },
+    ]);
+    const auditValues = mock(() => ({ returning: auditReturning }));
+    const insert = mock(() => ({ values: auditValues }));
+
     const db = {
-      insert: mock(),
-      select,
+      insert,
+      select: scopedSelect,
       update: mock(),
     };
     const client = createAttachmentsClient(db);
@@ -147,5 +189,19 @@ describe("attachmentsRouter", () => {
       offset: 0,
       total: 1,
     });
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(insert).toHaveBeenCalled();
+    expect(auditValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionCode: "attachments.read",
+        encounterId: "encounter-id",
+        resultCode: "success",
+        userId: session.user.id,
+      })
+    );
   });
 });

@@ -67,8 +67,11 @@ import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PatientTimeline } from "@/components/patient-timeline";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
-import { orpc, queryClient } from "@/utils/orpc";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const PATIENT_TABS = [
   { id: "timeline", label: "Línea de tiempo", icon: Activity },
@@ -130,6 +133,7 @@ const patientDetailSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/patients/$patientId")({
+  beforeLoad: routeAccessBeforeLoad("/patients"),
   component: PatientDetailPage,
   validateSearch: patientDetailSearchSchema,
 });
@@ -2218,6 +2222,24 @@ function PatientDocumentsSection({ patientId }: { patientId: string }) {
 }
 
 function PatientCreateActions({ patientId }: { patientId: string }) {
+  const { hasPermission } = useMyAccess();
+
+  const showEncounterActions = hasPermission(PERMISSIONS.ENCOUNTERS_WRITE);
+  const showClinicalOrders = hasPermission(PERMISSIONS.CLINICAL_RECORDS_WRITE);
+  const showDocuments = hasPermission(PERMISSIONS.CLINICAL_DOCUMENTS_WRITE);
+  const showConsents = hasPermission(PERMISSIONS.PATIENTS_WRITE);
+
+  if (
+    !(
+      showEncounterActions ||
+      showClinicalOrders ||
+      showDocuments ||
+      showConsents
+    )
+  ) {
+    return null;
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -2230,81 +2252,96 @@ function PatientCreateActions({ patientId }: { patientId: string }) {
         }
       />
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Atención clínica</DropdownMenuLabel>
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/encounters">
-                <ClipboardPlus size={14} />
-                Atención
-              </Link>
-            }
-          />
-          <DropdownMenuItem
-            render={
-              <Link search={{ documentary: true, patientId }} to="/encounters">
-                <ClipboardList size={14} />
-                Actualización documental
-              </Link>
-            }
-          />
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/appointments">
-                <Calendar size={14} />
-                Cita
-              </Link>
-            }
-          />
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Órdenes y prescripciones</DropdownMenuLabel>
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/medication-orders">
-                <Pill size={14} />
-                Prescripción
-              </Link>
-            }
-          />
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/service-requests">
-                <FlaskConical size={14} />
-                Orden de servicio
-              </Link>
-            }
-          />
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/incapacity-certificates">
-                <FileCheck size={14} />
-                Incapacidad
-              </Link>
-            }
-          />
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Documentación</DropdownMenuLabel>
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/clinical-documents">
-                <FileText size={14} />
-                Documento clínico
-              </Link>
-            }
-          />
-          <DropdownMenuItem
-            render={
-              <Link search={{ patientId }} to="/consents">
-                <ShieldCheck size={14} />
-                Consentimiento
-              </Link>
-            }
-          />
-        </DropdownMenuGroup>
+        {showEncounterActions ? (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Atención clínica</DropdownMenuLabel>
+            <DropdownMenuItem
+              render={
+                <Link search={{ patientId }} to="/encounters">
+                  <ClipboardPlus size={14} />
+                  Atención
+                </Link>
+              }
+            />
+            <DropdownMenuItem
+              render={
+                <Link search={{ documentary: true, patientId }} to="/encounters">
+                  <ClipboardList size={14} />
+                  Actualización documental
+                </Link>
+              }
+            />
+            <DropdownMenuItem
+              render={
+                <Link search={{ patientId }} to="/appointments">
+                  <Calendar size={14} />
+                  Cita
+                </Link>
+              }
+            />
+          </DropdownMenuGroup>
+        ) : null}
+        {showEncounterActions && showClinicalOrders ? (
+          <DropdownMenuSeparator />
+        ) : null}
+        {showClinicalOrders ? (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Órdenes y prescripciones</DropdownMenuLabel>
+            <DropdownMenuItem
+              render={
+                <Link search={{ patientId }} to="/medication-orders">
+                  <Pill size={14} />
+                  Prescripción
+                </Link>
+              }
+            />
+            <DropdownMenuItem
+              render={
+                <Link search={{ patientId }} to="/service-requests">
+                  <FlaskConical size={14} />
+                  Orden de servicio
+                </Link>
+              }
+            />
+            <DropdownMenuItem
+              render={
+                <Link search={{ patientId }} to="/incapacity-certificates">
+                  <FileCheck size={14} />
+                  Incapacidad
+                </Link>
+              }
+            />
+          </DropdownMenuGroup>
+        ) : null}
+        {(showEncounterActions || showClinicalOrders) &&
+        (showDocuments || showConsents) ? (
+          <DropdownMenuSeparator />
+        ) : null}
+        {showDocuments || showConsents ? (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Documentación</DropdownMenuLabel>
+            {showDocuments ? (
+              <DropdownMenuItem
+                render={
+                  <Link search={{ patientId }} to="/clinical-documents">
+                    <FileText size={14} />
+                    Documento clínico
+                  </Link>
+                }
+              />
+            ) : null}
+            {showConsents ? (
+              <DropdownMenuItem
+                render={
+                  <Link search={{ patientId }} to="/consents">
+                    <ShieldCheck size={14} />
+                    Consentimiento
+                  </Link>
+                }
+              />
+            ) : null}
+          </DropdownMenuGroup>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -2324,6 +2361,8 @@ function PatientDetailPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/patients/$patientId" });
   const [editing, setEditing] = useState(false);
+  const { hasPermission } = useMyAccess();
+  const canEditPatient = hasPermission(PERMISSIONS.PATIENTS_WRITE);
 
   const activeTab: PatientTabId = search.tab ?? DEFAULT_TAB;
 
@@ -2340,7 +2379,11 @@ function PatientDetailPage() {
     data: patient,
     isLoading: patientLoading,
     isError: patientError,
-  } = useQuery(orpc.patients.get.queryOptions({ input: { id: patientId } }));
+  } = useQuery(
+    withSuppressedAccessDeniedToast(
+      orpc.patients.get.queryOptions({ input: { id: patientId } })
+    )
+  );
 
   const fullName = patient
     ? `${patient.firstName} ${patient.lastName1}`
@@ -2362,14 +2405,16 @@ function PatientDetailPage() {
           !editing && patient ? (
             <div className="flex items-center gap-2">
               <PatientCreateActions patientId={patient.id} />
-              <Button
-                onClick={() => setEditing(true)}
-                size="sm"
-                variant="outline"
-              >
-                <Pencil size={14} />
-                Editar
-              </Button>
+              {canEditPatient ? (
+                <Button
+                  onClick={() => setEditing(true)}
+                  size="sm"
+                  variant="outline"
+                >
+                  <Pencil size={14} />
+                  Editar
+                </Button>
+              ) : null}
             </div>
           ) : undefined
         }

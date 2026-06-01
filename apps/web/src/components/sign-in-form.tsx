@@ -32,7 +32,11 @@ export default function SignInForm({
           password: value.password,
         },
         {
-          onSuccess: () => {
+          onSuccess: (context) => {
+            if (context.data.twoFactorRedirect) {
+              navigate({ to: "/2fa" });
+              return;
+            }
             navigate({
               to: "/",
             });

@@ -36,7 +36,8 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 const searchSchema = z.object({
   patientId: z.string().optional(),
@@ -44,6 +45,7 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/consents/")({
+  beforeLoad: routeAccessBeforeLoad("/consents"),
   component: ConsentsListPage,
   validateSearch: searchSchema,
 });
@@ -763,16 +765,18 @@ function ConsentsTab({
   const [showForm, setShowForm] = useState(!!patientId);
 
   const { data, isLoading } = useQuery(
-    orpc.consents.listConsents.queryOptions({
-      input: {
-        limit,
-        offset,
-        patientId: patientId || "patient-id",
-        encounterId: encounterId || undefined,
-        sortDirection: "desc",
-      },
-      enabled: !!patientId,
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.consents.listConsents.queryOptions({
+        input: {
+          limit,
+          offset,
+          patientId: patientId || "patient-id",
+          encounterId: encounterId || undefined,
+          sortDirection: "desc",
+        },
+        enabled: !!patientId,
+      })
+    )
   );
 
   const revokeMutation = useMutation({
@@ -916,15 +920,17 @@ function DataDisclosuresTab({ patientId }: { patientId: string }) {
   const [showForm, setShowForm] = useState(!!patientId);
 
   const { data, isLoading } = useQuery(
-    orpc.consents.listDataDisclosures.queryOptions({
-      input: {
-        limit,
-        offset,
-        patientId: patientId || "patient-id",
-        sortDirection: "desc",
-      },
-      enabled: !!patientId,
-    })
+    withSuppressedAccessDeniedToast(
+      orpc.consents.listDataDisclosures.queryOptions({
+        input: {
+          limit,
+          offset,
+          patientId: patientId || "patient-id",
+          sortDirection: "desc",
+        },
+        enabled: !!patientId,
+      })
+    )
   );
 
   const revokeMutation = useMutation({

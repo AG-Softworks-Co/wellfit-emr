@@ -1,7 +1,13 @@
 import type { AnyRouter } from "@orpc/server";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requireMfaForPrivilegedAction } from "../security/mfa-policy";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  adminProcedure,
+  auditSuccessAfterInput,
+  permissionProcedure,
+} from "../security/procedures";
 
 const roleValueSchema = z.enum(["admin", "user"]);
 const roleSchema = z.union([roleValueSchema, z.array(roleValueSchema)]);
@@ -150,7 +156,7 @@ type SuccessResponse = z.infer<typeof successResponseSchema>;
 type StatusResponse = z.infer<typeof statusResponseSchema>;
 type PermissionResponse = z.infer<typeof permissionResponseSchema>;
 
-const createUserProcedure = protectedProcedure
+const createUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(createUserSchema)
   .output(userResponseSchema)
   .handler(async ({ context, input }): Promise<UserResponse> => {
@@ -161,7 +167,7 @@ const createUserProcedure = protectedProcedure
     return result;
   });
 
-const listUsersProcedure = protectedProcedure
+const listUsersProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_READ)
   .input(listUsersSchema.optional().default({}))
   .output(listUsersResponseSchema)
   .handler(async ({ context, input }): Promise<ListUsersResponse> => {
@@ -172,7 +178,7 @@ const listUsersProcedure = protectedProcedure
     return result;
   });
 
-const getUserProcedure = protectedProcedure
+const getUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_READ)
   .input(getUserSchema)
   .output(z.unknown())
   .handler(({ context, input }) =>
@@ -182,7 +188,7 @@ const getUserProcedure = protectedProcedure
     })
   );
 
-const setRoleProcedure = protectedProcedure
+const setRoleProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(setRoleSchema)
   .output(userResponseSchema)
   .handler(async ({ context, input }): Promise<UserResponse> => {
@@ -193,7 +199,7 @@ const setRoleProcedure = protectedProcedure
     return result;
   });
 
-const setUserPasswordProcedure = protectedProcedure
+const setUserPasswordProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(setUserPasswordSchema)
   .output(statusResponseSchema)
   .handler(async ({ context, input }): Promise<StatusResponse> => {
@@ -204,7 +210,7 @@ const setUserPasswordProcedure = protectedProcedure
     return result;
   });
 
-const updateUserProcedure = protectedProcedure
+const updateUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(updateUserSchema)
   .output(z.unknown())
   .handler(({ context, input }) =>
@@ -214,7 +220,7 @@ const updateUserProcedure = protectedProcedure
     })
   );
 
-const banUserProcedure = protectedProcedure
+const banUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(banUserSchema)
   .output(userResponseSchema)
   .handler(async ({ context, input }): Promise<UserResponse> => {
@@ -225,7 +231,7 @@ const banUserProcedure = protectedProcedure
     return result;
   });
 
-const unbanUserProcedure = protectedProcedure
+const unbanUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(userIdSchema)
   .output(userResponseSchema)
   .handler(async ({ context, input }): Promise<UserResponse> => {
@@ -236,7 +242,7 @@ const unbanUserProcedure = protectedProcedure
     return result;
   });
 
-const listUserSessionsProcedure = protectedProcedure
+const listUserSessionsProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(userIdSchema)
   .output(sessionsResponseSchema)
   .handler(async ({ context, input }): Promise<SessionsResponse> => {
@@ -247,7 +253,9 @@ const listUserSessionsProcedure = protectedProcedure
     return result;
   });
 
-const revokeUserSessionProcedure = protectedProcedure
+const revokeUserSessionProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_MANAGE
+)
   .input(revokeUserSessionSchema)
   .output(successResponseSchema)
   .handler(async ({ context, input }): Promise<SuccessResponse> => {
@@ -258,7 +266,9 @@ const revokeUserSessionProcedure = protectedProcedure
     return result;
   });
 
-const revokeUserSessionsProcedure = protectedProcedure
+const revokeUserSessionsProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_MANAGE
+)
   .input(userIdSchema)
   .output(successResponseSchema)
   .handler(async ({ context, input }): Promise<SuccessResponse> => {
@@ -269,10 +279,17 @@ const revokeUserSessionsProcedure = protectedProcedure
     return result;
   });
 
-const impersonateUserProcedure = protectedProcedure
+const impersonateUserProcedure = permissionProcedure(
+  PERMISSIONS.SUPPORT_IMPERSONATE
+)
   .input(userIdSchema)
+  .use(auditSuccessAfterInput(PERMISSIONS.SUPPORT_IMPERSONATE))
   .output(sessionResponseSchema)
   .handler(async ({ context, input }): Promise<SessionResponse> => {
+    await requireMfaForPrivilegedAction(context, {
+      permission: PERMISSIONS.SUPPORT_IMPERSONATE,
+    });
+
     const result = await context.auth.api.impersonateUser({
       body: input,
       headers: context.headers,
@@ -280,7 +297,9 @@ const impersonateUserProcedure = protectedProcedure
     return result;
   });
 
-const stopImpersonatingProcedure = protectedProcedure
+const stopImpersonatingProcedure = permissionProcedure(
+  PERMISSIONS.SUPPORT_IMPERSONATE
+)
   .output(sessionResponseSchema)
   .handler(async ({ context }): Promise<SessionResponse> => {
     const result = await context.auth.api.stopImpersonating({
@@ -289,7 +308,7 @@ const stopImpersonatingProcedure = protectedProcedure
     return result;
   });
 
-const removeUserProcedure = protectedProcedure
+const removeUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(userIdSchema)
   .output(successResponseSchema)
   .handler(async ({ context, input }): Promise<SuccessResponse> => {
@@ -300,7 +319,7 @@ const removeUserProcedure = protectedProcedure
     return result;
   });
 
-const hasPermissionProcedure = protectedProcedure
+const hasPermissionProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_READ)
   .input(hasPermissionSchema)
   .output(permissionResponseSchema)
   .handler(async ({ context, input }): Promise<PermissionResponse> => {

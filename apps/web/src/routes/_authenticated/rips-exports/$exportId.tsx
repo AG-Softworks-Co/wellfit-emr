@@ -31,7 +31,10 @@ import { z } from "zod";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { orpc, queryClient } from "@/utils/orpc";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 import {
   extractRipsGenerationIssues,
   handleRipsGenerateSuccess,
@@ -48,6 +51,7 @@ const ripsExportDetailSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/rips-exports/$exportId")({
+  beforeLoad: routeAccessBeforeLoad("/rips-exports"),
   component: RipsExportDetailPage,
   validateSearch: (search) =>
     ripsExportDetailSearchSchema.parse({
@@ -359,6 +363,8 @@ function ValidationPanel({
 
 function RipsExportDetailPage() {
   const { exportId } = Route.useParams();
+  const { hasPermission } = useMyAccess();
+  const canExportRips = hasPermission(PERMISSIONS.RIPS_EXPORT);
   const { edit: openEditFromSearch } = Route.useSearch();
   const navigate = useNavigate();
   const [showRawJson, setShowRawJson] = useState(false);
@@ -435,7 +441,9 @@ function RipsExportDetailPage() {
   });
 
   const { data: exportData, isLoading } = useQuery(
-    orpc.ripsExports.get.queryOptions({ input: { id: exportId } })
+    withSuppressedAccessDeniedToast(
+      orpc.ripsExports.get.queryOptions({ input: { id: exportId } })
+    )
   );
 
   const { data: payerData } = useQuery({
@@ -450,7 +458,7 @@ function RipsExportDetailPage() {
     [exportData]
   );
 
-  const canEdit = exportData?.status !== "sent";
+  const canEdit = exportData?.status !== "sent" && canExportRips;
 
   const closeEditForm = () => {
     setShowEditForm(false);
@@ -494,43 +502,49 @@ function RipsExportDetailPage() {
                   <span className="ml-1.5">Editar</span>
                 </Button>
               ) : null}
-              <Button
-                disabled={generateMutation.isPending}
-                onClick={() => generateMutation.mutate({ id: exportId })}
-                size="sm"
-                variant="outline"
-              >
-                <Play size={14} />
-                <span className="ml-1.5">
-                  {generateMutation.isPending ? "Generando..." : "Generar"}
-                </span>
-              </Button>
-              <Button
-                disabled={!exportData.payloadJson || validateMutation.isPending}
-                onClick={() => validateMutation.mutate({ id: exportId })}
-                size="sm"
-                variant="outline"
-              >
-                <ShieldCheck size={14} />
-                <span className="ml-1.5">
-                  {validateMutation.isPending ? "Validando..." : "Validar"}
-                </span>
-              </Button>
-              <Button
-                disabled={deleteMutation.isPending}
-                onClick={() => {
-                  if (confirm("¿Eliminar esta exportación permanentemente?")) {
-                    deleteMutation.mutate({ id: exportId });
-                  }
-                }}
-                size="sm"
-                variant="outline"
-              >
-                <Trash2 size={14} />
-                <span className="ml-1.5">
-                  {deleteMutation.isPending ? "Eliminando..." : "Eliminar"}
-                </span>
-              </Button>
+              {canExportRips ? (
+                <Button
+                  disabled={generateMutation.isPending}
+                  onClick={() => generateMutation.mutate({ id: exportId })}
+                  size="sm"
+                  variant="outline"
+                >
+                  <Play size={14} />
+                  <span className="ml-1.5">
+                    {generateMutation.isPending ? "Generando..." : "Generar"}
+                  </span>
+                </Button>
+              ) : null}
+              {canExportRips ? (
+                <Button
+                  disabled={!exportData.payloadJson || validateMutation.isPending}
+                  onClick={() => validateMutation.mutate({ id: exportId })}
+                  size="sm"
+                  variant="outline"
+                >
+                  <ShieldCheck size={14} />
+                  <span className="ml-1.5">
+                    {validateMutation.isPending ? "Validando..." : "Validar"}
+                  </span>
+                </Button>
+              ) : null}
+              {canExportRips ? (
+                <Button
+                  disabled={deleteMutation.isPending}
+                  onClick={() => {
+                    if (confirm("¿Eliminar esta exportación permanentemente?")) {
+                      deleteMutation.mutate({ id: exportId });
+                    }
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  <Trash2 size={14} />
+                  <span className="ml-1.5">
+                    {deleteMutation.isPending ? "Eliminando..." : "Eliminar"}
+                  </span>
+                </Button>
+              ) : null}
             </div>
           ) : undefined
         }

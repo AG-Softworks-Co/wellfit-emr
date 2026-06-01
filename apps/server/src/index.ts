@@ -30,14 +30,7 @@ app.use(
 
 app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
-app.post("/api/chat", async (c) => {
-  const response = await chatHandler(c.req.raw);
-  return c.newResponse(
-    response.body,
-    response.status as 200,
-    Object.fromEntries(response.headers.entries())
-  );
-});
+app.post("/api/chat", chatHandler);
 
 app.post("/api/patient-documents/upload", patientDocumentsUploadHandler);
 app.post("/api/patients/extract-from-pdf", patientsPdfAutofillHandler);

@@ -4,7 +4,12 @@ import { patient } from "@wellfit-emr/db/schema/clinical";
 import { asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
@@ -73,7 +78,7 @@ const listPatientsResponseSchema = z.object({
   total: z.number(),
 });
 
-const createPatientProcedure = protectedProcedure
+const createPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(createPatientSchema)
   .output(patientSchema)
   .handler(async ({ context, input }) => {
@@ -136,8 +141,14 @@ const createPatientProcedure = protectedProcedure
     return createdPatient;
   });
 
-const getPatientProcedure = protectedProcedure
+const getPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(getPatientSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof getPatientSchema>).id
+    )
+  )
   .output(patientSchema)
   .handler(async ({ context, input }) => {
     const [foundPatient] = await context.db
@@ -155,7 +166,7 @@ const getPatientProcedure = protectedProcedure
     return foundPatient;
   });
 
-const listPatientsProcedure = protectedProcedure
+const listPatientsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listPatientsSchema)
   .output(listPatientsResponseSchema)
   .handler(async ({ context, input }) => {
@@ -182,20 +193,30 @@ const listPatientsProcedure = protectedProcedure
       context.db.select({ value: count() }).from(patient).where(where),
     ]);
 
-    return {
+    const result = {
       limit: input.limit,
       offset: input.offset,
       patients,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.PATIENTS_READ, input);
+
+    return result;
   });
 
 const deletePatientSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const deletePatientProcedure = protectedProcedure
+const deletePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(deletePatientSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof deletePatientSchema>).id
+    )
+  )
   .output(z.boolean())
   .handler(async ({ context, input }) => {
     const [existing] = await context.db
@@ -214,8 +235,14 @@ const deletePatientProcedure = protectedProcedure
     return true;
   });
 
-const updatePatientProcedure = protectedProcedure
+const updatePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(updatePatientSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof updatePatientSchema>).id
+    )
+  )
   .output(patientSchema)
   .handler(async ({ context, input }) => {
     const { id, ...data } = input;

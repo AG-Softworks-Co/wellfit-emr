@@ -4,7 +4,13 @@ import { encounter, ihceBundle } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requireEncounterAccess } from "../security/authorize";
+import { requireMfaForPrivilegedAction } from "../security/mfa-policy";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  auditSuccessAfterInput,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -55,10 +61,16 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createIhceBundleProcedure = protectedProcedure
+const createIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_EXPORT)
   .input(createIhceBundleSchema)
+  .use(auditSuccessAfterInput(PERMISSIONS.IHCE_EXPORT))
   .output(ihceBundleSchema)
   .handler(async ({ context, input }) => {
+    await requireMfaForPrivilegedAction(context, {
+      permission: PERMISSIONS.IHCE_EXPORT,
+    });
+    await requireEncounterAccess(context, input.encounterId, "write");
+
     const [foundEncounter] = await context.db
       .select({ encounterType: encounter.encounterType })
       .from(encounter)
@@ -88,18 +100,24 @@ const createIhceBundleProcedure = protectedProcedure
     return created ?? throwCreateError("IHCE bundle");
   });
 
-const listIhceBundlesProcedure = protectedProcedure
+const listIhceBundlesProcedure = permissionProcedure(PERMISSIONS.IHCE_READ)
   .input(listIhceBundlesSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    if (!input.encounterId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Provide encounterId.",
+      });
+    }
+
+    await requireEncounterAccess(context, input.encounterId, "read");
+
     const filters = [
-      input.encounterId
-        ? eq(ihceBundle.encounterId, input.encounterId)
-        : undefined,
+      eq(ihceBundle.encounterId, input.encounterId),
       input.status ? eq(ihceBundle.status, input.status) : undefined,
     ].filter((filter) => filter !== undefined);
 
-    const where = filters.length > 0 ? and(...filters) : undefined;
+    const where = and(...filters);
     const orderBy =
       input.sortDirection === "asc"
         ? asc(ihceBundle.generatedAt)
@@ -128,7 +146,7 @@ const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getIhceBundleProcedure = protectedProcedure
+const getIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_READ)
   .input(getByIdSchema)
   .output(ihceBundleSchema)
   .handler(async ({ context, input }) => {
@@ -144,10 +162,12 @@ const getIhceBundleProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, found.encounterId, "read");
+
     return found;
   });
 
-const deleteIhceBundleProcedure = protectedProcedure
+const deleteIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_EXPORT)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -159,6 +179,9 @@ const deleteIhceBundleProcedure = protectedProcedure
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "IHCE bundle not found." });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db.delete(ihceBundle).where(eq(ihceBundle.id, input.id));
     return true;
   });

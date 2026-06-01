@@ -1,24 +1,60 @@
 import { auth } from "@wellfit-emr/auth";
 import { db } from "@wellfit-emr/db";
+import { env } from "@wellfit-emr/env/server";
 import type { Context as HonoContext } from "hono";
+
+import {
+  resolveClientIpFromHeaders,
+  type AccessChannel,
+  type ActorAccessContext,
+} from "./security/access-context";
+
+export type { AccessChannel };
 
 export type Auth = typeof auth;
 export type Db = typeof db;
 
 export interface CreateContextOptions {
   context: HonoContext;
+  accessChannel?: AccessChannel;
+  clientIp?: string;
+  userAgent?: string;
+  trustProxy?: boolean;
 }
 
-export async function createContext({ context }: CreateContextOptions) {
+export async function createContext({
+  context,
+  accessChannel = "orpc",
+  clientIp,
+  userAgent,
+  trustProxy = env.TRUST_PROXY,
+}: CreateContextOptions) {
+  const headers = context.req.raw.headers;
   const session = await auth.api.getSession({
-    headers: context.req.raw.headers,
+    headers,
   });
+
   return {
     auth,
     db,
-    headers: context.req.raw.headers,
+    headers,
     session,
+    accessChannel,
+    clientIp:
+      clientIp ??
+      resolveClientIpFromHeaders(headers, { trustProxy }) ??
+      undefined,
+    userAgent: userAgent ?? headers.get("user-agent") ?? undefined,
+    trustProxy,
   };
 }
 
-export type Context = Awaited<ReturnType<typeof createContext>>;
+export type Context = Awaited<ReturnType<typeof createContext>> & {
+  /** Injected in tests; production resolves via `getActorAccessContext`. */
+  actor?: ActorAccessContext;
+};
+
+/** Context after `protectedProcedure` auth middleware (session guaranteed). */
+export type AuthenticatedContext = Context & {
+  session: NonNullable<Context["session"]>;
+};

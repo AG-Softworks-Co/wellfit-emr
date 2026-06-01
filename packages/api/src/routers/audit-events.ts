@@ -4,7 +4,9 @@ import { auditEvent } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuditEvent } from "../security/audit";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -24,18 +26,21 @@ const auditEventSchema = z.object({
   userId: z.string(),
 });
 
+const auditResultCodeSchema = z.enum(["success", "denied", "failed"]);
+
+/**
+ * Legacy oRPC ingestion for `audit.write_internal`.
+ * Prefer `recordAuditEvent` from `../security/audit` for server-side writes.
+ * Server always sets `userId`, `channel`, `ipHash`, and `occurredAt`.
+ */
 const createAuditEventSchema = z.object({
   actionCode: nonEmptyStringSchema,
-  channel: nonEmptyStringSchema,
   encounterId: optionalNullableStringSchema,
   entityId: optionalNullableStringSchema,
   entityType: nonEmptyStringSchema,
-  ipHash: optionalNullableStringSchema,
-  occurredAt: z.coerce.date(),
   patientId: optionalNullableStringSchema,
   reasonCode: optionalNullableStringSchema,
-  resultCode: nonEmptyStringSchema,
-  userId: nonEmptyStringSchema,
+  resultCode: auditResultCodeSchema,
 });
 
 const listAuditEventsSchema = z.object({
@@ -56,25 +61,30 @@ const listResponseSchema = z.object({
   total: z.number(),
 });
 
-function throwCreateError(recordName: string): never {
-  throw new ORPCError("INTERNAL_SERVER_ERROR", {
-    message: `Failed to create ${recordName}.`,
-  });
-}
-
-const createAuditEventProcedure = protectedProcedure
+const createAuditEventProcedure = permissionProcedure(
+  PERMISSIONS.AUDIT_WRITE_INTERNAL
+)
   .input(createAuditEventSchema)
   .output(auditEventSchema)
   .handler(async ({ context, input }) => {
-    const [created] = await context.db
-      .insert(auditEvent)
-      .values(input)
-      .returning();
+    const created = await recordAuditEvent(context, {
+      actionCode: input.actionCode,
+      encounterId: input.encounterId ?? null,
+      entityId: input.entityId ?? null,
+      entityType: input.entityType,
+      patientId: input.patientId ?? null,
+      reasonCode: input.reasonCode ?? null,
+      resultCode: input.resultCode,
+    });
 
-    return created ?? throwCreateError("audit event");
+    if (!created) {
+      throw new ORPCError("UNAUTHORIZED");
+    }
+
+    return created;
   });
 
-const listAuditEventsProcedure = protectedProcedure
+const listAuditEventsProcedure = permissionProcedure(PERMISSIONS.AUDIT_READ)
   .input(listAuditEventsSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
