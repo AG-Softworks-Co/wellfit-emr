@@ -59,3 +59,5 @@ packages/env/.pi-lens
 packages/api/.pi-lens/cache/
 
 packages/api/.pi-lens/
+
+packages/db/.pi-lens/

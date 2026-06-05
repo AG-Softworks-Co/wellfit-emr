@@ -3,7 +3,10 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
 import {
+  createAuditAwareInsert,
+  createAuditChainSelect,
   createPatientCareSiteLinksSelectDistinct,
+  isAuditChainProjection,
   physicianActorForTests,
 } from "../test-utils";
 import { appRouter } from "./index";
@@ -101,6 +104,9 @@ function isSiteLookupProjection(projection: unknown): boolean {
 function withAuthorizationLookups(db: MockDb): MockDb {
   const businessSelect = db.select;
   const select = mock((projection?: unknown) => {
+    if (isAuditChainProjection(projection)) {
+      return createAuditChainSelect();
+    }
     if (isPatientLookupProjection(projection)) {
       return createPatientLookupSelect();
     }
@@ -112,6 +118,7 @@ function withAuthorizationLookups(db: MockDb): MockDb {
 
   return {
     ...db,
+    insert: createAuditAwareInsert(db.insert),
     select,
     selectDistinct: createPatientCareSiteLinksSelectDistinct([
       { organizationId: testOrganizationId, siteId: "site-id" },
@@ -168,7 +175,7 @@ describe("appointmentsRouter", () => {
     const insert = mock(() => ({ values }));
     const select = mock();
     const db = withAuthorizationLookups({
-      insert,
+      insert: createAuditAwareInsert(insert),
       select,
       update: mock(),
     });
@@ -209,7 +216,7 @@ describe("appointmentsRouter", () => {
     const from = mock(() => ({ where }));
     const select = mock(() => ({ from }));
     const db = withAuthorizationLookups({
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update: mock(),
     });
@@ -242,7 +249,7 @@ describe("appointmentsRouter", () => {
       return { from: appointmentFrom };
     });
     const db = withAuthorizationLookups({
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update: mock(),
     });

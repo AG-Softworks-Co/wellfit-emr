@@ -1,7 +1,11 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
 
 import type { Context } from "../../context";
+import {
+  createAuditChainSelect,
+  createAuditInsertCapture,
+} from "../../test-utils";
 import { buildActorAccessContext } from "../access-context";
 import * as audit from "../audit";
 import {
@@ -40,23 +44,20 @@ async function expectForbiddenAsync(fn: () => Promise<unknown>): Promise<void> {
 }
 
 function createAuditDb(returningRow: unknown = { id: 1 }) {
-  let capturedValues: unknown;
-  const returning = mock(async () => [returningRow]);
-  const values = mock((payload: unknown) => {
-    capturedValues = payload;
-    return { returning };
-  });
-  const insert = mock(() => ({ values }));
+  const { captured, insert } = createAuditInsertCapture(returningRow);
+  const select = mock(() => createAuditChainSelect());
   return {
-    db: { insert } as unknown as Context["db"],
-    getCapturedValues: () => capturedValues,
+    db: { insert, select } as unknown as Context["db"],
+    getCapturedValues: () => captured.at(-1),
   };
 }
 
 async function flushAsyncAudit(): Promise<void> {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+  for (let tick = 0; tick < 3; tick++) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
 }
 
 function createAuthorizeContext(
@@ -84,9 +85,23 @@ function createPatientLookupDb(
 ): Context["db"] {
   const limit = mock(async () => (exists ? [{ id: patientId }] : []));
   const where = mock(() => ({ limit }));
-  const from = mock(() => ({ where }));
-  const select = mock(() => ({ from }));
-  return { select } as unknown as Context["db"];
+  const orderBy = mock(() => ({ limit }));
+  const from = mock(() => ({ where, orderBy }));
+  const select = mock((projection?: unknown) => {
+    if (
+      projection &&
+      typeof projection === "object" &&
+      "chainHash" in projection &&
+      "seq" in projection
+    ) {
+      return createAuditChainSelect();
+    }
+    return { from };
+  });
+  const returning = mock(async () => [{ id: 1 }]);
+  const values = mock(() => ({ returning }));
+  const insert = mock(() => ({ values }));
+  return { insert, select } as unknown as Context["db"];
 }
 
 const at = new Date("2026-06-01T12:00:00.000Z");
@@ -108,6 +123,10 @@ function actorWithoutClinicalRoles(userId: string) {
 }
 
 describe("authorization integration", () => {
+  beforeEach(() => {
+    mock.restore();
+  });
+
   test("user without clinical role cannot read PHI (requirePatientAccess gate)", async () => {
     const patientId = "patient-phi-gate";
     const userId = "user-no-clinical-roles";

@@ -6,9 +6,17 @@ import {
   documentSection,
   encounter,
 } from "@wellfit-emr/db/schema/clinical";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  canPhysicallyDelete,
+  DOCUMENT_STATUS,
+  documentStatusSchema,
+  requireCorrectable,
+  requireSignable,
+  requireVoidable,
+} from "../clinical-document-policy";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
   requireEncounterAccess,
@@ -43,6 +51,10 @@ const documentVersionSchema = z.object({
   payloadJson: z.record(z.string(), z.any()),
   signedAt: z.date().nullable(),
   signedByUserId: z.string().nullable(),
+  signedIpHash: z.string().nullable(),
+  signedUserAgent: z.string().nullable(),
+  signatureHashSha256: z.string().nullable(),
+  signatureMetadataJson: z.record(z.string(), z.any()).nullable(),
   supersedesVersionId: z.string().nullable(),
   textRendered: z.string().nullable(),
   versionNo: z.number(),
@@ -56,7 +68,10 @@ const documentSchema = z.object({
   encounterId: z.string(),
   id: z.string(),
   patientId: z.string(),
-  status: z.string(),
+  status: documentStatusSchema,
+  voidedAt: z.date().nullable(),
+  voidedByUserId: z.string().nullable(),
+  voidReason: z.string().nullable(),
 });
 
 const documentWithVersionSchema = z.object({
@@ -93,7 +108,7 @@ const listDocumentsSchema = z.object({
   patientId: z.string().min(1).optional(),
   sortBy: z.enum(["createdAt"]).default("createdAt"),
   sortDirection: z.enum(["asc", "desc"]).default("desc"),
-  status: z.string().min(1).optional(),
+  status: documentStatusSchema.optional(),
 });
 
 const signDocumentSchema = z.object({
@@ -180,7 +195,7 @@ const createDocumentProcedure = permissionProcedure(
           patientId: documentInput.patientId,
           encounterId: documentInput.encounterId,
           documentType: documentInput.documentType,
-          status: "draft",
+          status: DOCUMENT_STATUS.DRAFT,
           currentVersionId: null,
           createdBy: userId,
         })
@@ -355,6 +370,7 @@ const signDocumentProcedure = permissionProcedure(
     }
 
     await requireEncounterAccess(context, doc.encounterId, "sign");
+    requireSignable(doc.status);
 
     if (!doc.currentVersionId) {
       throw new ORPCError("BAD_REQUEST", {
@@ -362,30 +378,77 @@ const signDocumentProcedure = permissionProcedure(
       });
     }
 
-    const [version] = await context.db
-      .update(clinicalDocumentVersion)
-      .set({
-        signedByUserId: context.session.user.id,
-        signedAt: new Date(),
-      })
+    const currentVersionId = doc.currentVersionId;
+
+    const [currentVersion] = await context.db
+      .select()
+      .from(clinicalDocumentVersion)
       .where(
         and(
-          eq(clinicalDocumentVersion.id, doc.currentVersionId),
+          eq(clinicalDocumentVersion.id, currentVersionId),
           eq(clinicalDocumentVersion.isCurrent, true)
         )
       )
-      .returning();
+      .limit(1);
 
-    if (!version) {
-      throw new ORPCError("INTERNAL_SERVER_ERROR", {
-        message: "Failed to sign document.",
+    if (!currentVersion) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Current document version not found.",
       });
     }
 
-    await context.db
-      .update(clinicalDocument)
-      .set({ status: "signed" })
-      .where(eq(clinicalDocument.id, doc.id));
+    const payloadString = JSON.stringify(currentVersion.payloadJson);
+    const computedHash = await computeSha256(payloadString);
+    if (computedHash !== currentVersion.hashSha256) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Document hash mismatch. Cannot sign.",
+      });
+    }
+
+    const signedAt = new Date();
+    const signatureMetadataJson = {
+      documentId: doc.id,
+      hashSha256: currentVersion.hashSha256,
+      signedAt: signedAt.toISOString(),
+      signedByUserId: context.session.user.id,
+      versionId: currentVersion.id,
+      versionNo: currentVersion.versionNo,
+    };
+    const signaturePayload = JSON.stringify(signatureMetadataJson);
+    const signatureHash = await computeSha256(signaturePayload);
+
+    const signed = await context.db.transaction(async (tx) => {
+      const [version] = await tx
+        .update(clinicalDocumentVersion)
+        .set({
+          signedByUserId: context.session.user.id,
+          signedAt,
+          signedIpHash: context.actor?.hashedIp ?? null,
+          signedUserAgent: context.headers.get("user-agent") ?? null,
+          signatureHashSha256: signatureHash,
+          signatureMetadataJson,
+        })
+        .where(
+          and(
+            eq(clinicalDocumentVersion.id, currentVersionId),
+            eq(clinicalDocumentVersion.isCurrent, true)
+          )
+        )
+        .returning();
+
+      if (!version) {
+        throw new ORPCError("INTERNAL_SERVER_ERROR", {
+          message: "Failed to sign document.",
+        });
+      }
+
+      await tx
+        .update(clinicalDocument)
+        .set({ status: DOCUMENT_STATUS.SIGNED })
+        .where(eq(clinicalDocument.id, doc.id));
+
+      return version;
+    });
 
     recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_SIGN, {
       entityType: "clinical_document",
@@ -394,7 +457,7 @@ const signDocumentProcedure = permissionProcedure(
       encounterId: doc.encounterId,
     });
 
-    return version;
+    return signed;
   });
 
 const correctDocumentProcedure = permissionProcedure(
@@ -416,6 +479,7 @@ const correctDocumentProcedure = permissionProcedure(
     }
 
     await requireEncounterAccess(context, doc.encounterId, "write");
+    requireCorrectable(doc.status);
 
     if (!doc.currentVersionId) {
       throw new ORPCError("BAD_REQUEST", {
@@ -483,7 +547,10 @@ const correctDocumentProcedure = permissionProcedure(
 
       await tx
         .update(clinicalDocument)
-        .set({ currentVersionId: newVersion.id })
+        .set({
+          currentVersionId: newVersion.id,
+          status: DOCUMENT_STATUS.CORRECTED,
+        })
         .where(eq(clinicalDocument.id, doc.id));
 
       return newVersion;
@@ -523,9 +590,33 @@ const deleteDocumentProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, doc.encounterId, "write");
 
-    await context.db
-      .delete(clinicalDocument)
-      .where(eq(clinicalDocument.id, input.id));
+    if (!canPhysicallyDelete(doc.status)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Cannot physically delete document with status ${doc.status}. Use void instead.`,
+      });
+    }
+
+    await context.db.transaction(async (tx) => {
+      const versions = await tx
+        .select({ id: clinicalDocumentVersion.id })
+        .from(clinicalDocumentVersion)
+        .where(eq(clinicalDocumentVersion.documentId, input.id));
+      const versionIds = versions.map((v) => v.id);
+
+      if (versionIds.length > 0) {
+        await tx
+          .delete(documentSection)
+          .where(inArray(documentSection.documentVersionId, versionIds));
+      }
+
+      await tx
+        .delete(clinicalDocumentVersion)
+        .where(eq(clinicalDocumentVersion.documentId, input.id));
+
+      await tx
+        .delete(clinicalDocument)
+        .where(eq(clinicalDocument.id, input.id));
+    });
 
     recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_WRITE, {
       entityType: "clinical_document",
@@ -537,13 +628,109 @@ const deleteDocumentProcedure = permissionProcedure(
     return true;
   });
 
+const listVersionsSchema = z.object({
+  id: nonEmptyStringSchema,
+});
+
+const listVersionsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_READ
+)
+  .input(listVersionsSchema)
+  .output(z.array(documentVersionSchema))
+  .handler(async ({ context, input }) => {
+    const [doc] = await context.db
+      .select()
+      .from(clinicalDocument)
+      .where(eq(clinicalDocument.id, input.id))
+      .limit(1);
+
+    if (!doc) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Clinical document not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, doc.encounterId, "read");
+
+    const versions = await context.db
+      .select()
+      .from(clinicalDocumentVersion)
+      .where(eq(clinicalDocumentVersion.documentId, input.id))
+      .orderBy(asc(clinicalDocumentVersion.versionNo));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_READ, {
+      entityType: "clinical_document_version",
+      entityId: doc.id,
+      patientId: doc.patientId,
+      encounterId: doc.encounterId,
+    });
+
+    return versions;
+  });
+
+const voidDocumentSchema = z.object({
+  id: nonEmptyStringSchema,
+  voidReason: nonEmptyStringSchema,
+});
+
+const voidDocumentProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_WRITE
+)
+  .input(voidDocumentSchema)
+  .output(documentSchema)
+  .handler(async ({ context, input }) => {
+    const [doc] = await context.db
+      .select()
+      .from(clinicalDocument)
+      .where(eq(clinicalDocument.id, input.id))
+      .limit(1);
+
+    if (!doc) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Clinical document not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, doc.encounterId, "write");
+    requireVoidable(doc.status);
+
+    const userId = context.session.user.id;
+    const [updated] = await context.db
+      .update(clinicalDocument)
+      .set({
+        status: DOCUMENT_STATUS.VOIDED,
+        voidedAt: new Date(),
+        voidedByUserId: userId,
+        voidReason: input.voidReason,
+      })
+      .where(eq(clinicalDocument.id, input.id))
+      .returning();
+
+    if (!updated) {
+      throw new ORPCError("INTERNAL_SERVER_ERROR", {
+        message: "Failed to void document.",
+      });
+    }
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_WRITE, {
+      entityType: "clinical_document",
+      entityId: doc.id,
+      patientId: doc.patientId,
+      encounterId: doc.encounterId,
+    });
+
+    return updated;
+  });
+
 export interface ClinicalDocumentsRouter extends Record<string, AnyRouter> {
   correct: typeof correctDocumentProcedure;
   create: typeof createDocumentProcedure;
   delete: typeof deleteDocumentProcedure;
   get: typeof getDocumentProcedure;
   list: typeof listDocumentsProcedure;
+  listVersions: typeof listVersionsProcedure;
   sign: typeof signDocumentProcedure;
+  void: typeof voidDocumentProcedure;
 }
 
 export const clinicalDocumentsRouter: ClinicalDocumentsRouter = {
@@ -552,5 +739,7 @@ export const clinicalDocumentsRouter: ClinicalDocumentsRouter = {
   delete: deleteDocumentProcedure,
   get: getDocumentProcedure,
   list: listDocumentsProcedure,
+  listVersions: listVersionsProcedure,
   sign: signDocumentProcedure,
+  void: voidDocumentProcedure,
 };

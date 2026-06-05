@@ -68,6 +68,18 @@ const documentStatusMap: Record<string, { label: string; colorClass: string }> =
       label: "Firmado",
       colorClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
     },
+    corrected: {
+      label: "Corregido",
+      colorClass: "border-sky-200 bg-sky-50 text-sky-700",
+    },
+    voided: {
+      label: "Anulado",
+      colorClass: "border-red-200 bg-red-50 text-red-700",
+    },
+    archived: {
+      label: "Archivado",
+      colorClass: "border-slate-200 bg-slate-50 text-slate-700",
+    },
   };
 
 function getStatusBadge(status: string): React.ReactNode {
@@ -450,7 +462,9 @@ function ClinicalDocumentsListPage() {
   const [showForm, setShowForm] = useState(
     !!(defaultEncounterId || defaultPatientId)
   );
-  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<
+    "" | "draft" | "signed" | "corrected" | "voided" | "archived"
+  >("");
   const [typeFilter, setTypeFilter] = useState<string>("");
 
   useEffect(() => {
@@ -620,7 +634,15 @@ function ClinicalDocumentsListPage() {
         <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2.5 shadow-md">
           <Select
             onValueChange={(v) => {
-              setStatusFilter(v as string);
+              setStatusFilter(
+                v as
+                  | ""
+                  | "draft"
+                  | "signed"
+                  | "corrected"
+                  | "voided"
+                  | "archived"
+              );
               setOffset(0);
             }}
             value={statusFilter}
@@ -632,6 +654,9 @@ function ClinicalDocumentsListPage() {
               <SelectItem value="">Todos los estados</SelectItem>
               <SelectItem value="draft">Borrador</SelectItem>
               <SelectItem value="signed">Firmado</SelectItem>
+              <SelectItem value="corrected">Corregido</SelectItem>
+              <SelectItem value="voided">Anulado</SelectItem>
+              <SelectItem value="archived">Archivado</SelectItem>
             </SelectContent>
           </Select>
           <Select

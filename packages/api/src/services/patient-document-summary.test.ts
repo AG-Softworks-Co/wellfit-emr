@@ -1,8 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
+import { createClient } from "@libsql/client";
 import { patient, patientDocument } from "@wellfit-emr/db/schema/clinical";
+import * as schema from "@wellfit-emr/db/schema/index";
 import type { generateText } from "ai";
 import { eq } from "drizzle-orm";
-import { createTestContext } from "../test-utils";
+import { drizzle } from "drizzle-orm/libsql";
 import {
   extractTextFromDocument,
   generatePatientDocumentSummary,
@@ -39,6 +41,55 @@ function createMinimalPdf(text: string): Uint8Array {
   return new TextEncoder().encode(pdf);
 }
 
+async function createSummaryTestContext() {
+  const client = createClient({ url: "file::memory:" });
+  await client.execute(`
+    CREATE TABLE "user" (
+      "id" text PRIMARY KEY NOT NULL
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE "patient" (
+      "id" text PRIMARY KEY NOT NULL,
+      "primary_document_type" text NOT NULL,
+      "primary_document_number" text NOT NULL,
+      "first_name" text NOT NULL,
+      "middle_name" text,
+      "last_name_1" text NOT NULL,
+      "last_name_2" text,
+      "birth_date" integer NOT NULL,
+      "sex_at_birth" text NOT NULL,
+      "gender_identity" text,
+      "country_code" text,
+      "municipality_code" text,
+      "zone_code" text,
+      "deceased_at" integer,
+      "created_at" integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+      "updated_at" integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE "patient_document" (
+      "id" text PRIMARY KEY NOT NULL,
+      "patient_id" text NOT NULL REFERENCES "patient"("id") ON DELETE cascade,
+      "original_file_name" text NOT NULL,
+      "mime_type" text NOT NULL,
+      "size_bytes" integer NOT NULL,
+      "storage_key" text NOT NULL,
+      "uploaded_by_user_id" text REFERENCES "user"("id"),
+      "status" text DEFAULT 'pending' NOT NULL,
+      "summary_text" text,
+      "summary_json" text,
+      "extracted_text" text,
+      "error_message" text,
+      "created_at" integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+      "updated_at" integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL
+    )
+  `);
+
+  return { db: drizzle({ client, schema }) };
+}
+
 describe("extractTextFromDocument", () => {
   test("extracts text and page count from a real PDF using unpdf", async () => {
     const extracted = await extractTextFromDocument(
@@ -64,7 +115,7 @@ describe("extractTextFromDocument", () => {
 
 describe("generatePatientDocumentSummary", () => {
   test("extracts text from plain text and generates summary", async () => {
-    const ctx = createTestContext();
+    const ctx = await createSummaryTestContext();
     const storage = {
       get: mock(async () =>
         new TextEncoder().encode("Paciente con diabetes tipo 2.")
@@ -139,7 +190,7 @@ describe("generatePatientDocumentSummary", () => {
   });
 
   test("extracts text from PDF and generates summary", async () => {
-    const ctx = createTestContext();
+    const ctx = await createSummaryTestContext();
     const storage = {
       get: mock(async () => new Uint8Array([1, 2, 3])),
       delete: mock(async () => undefined),
@@ -219,7 +270,7 @@ describe("generatePatientDocumentSummary", () => {
   });
 
   test("normalizes array fields returned by the model", async () => {
-    const ctx = createTestContext();
+    const ctx = await createSummaryTestContext();
     const storage = {
       get: mock(async () => new Uint8Array([1, 2, 3])),
       delete: mock(async () => undefined),
@@ -307,7 +358,7 @@ describe("generatePatientDocumentSummary", () => {
   });
 
   test("marks PDF with empty extracted text as failed", async () => {
-    const ctx = createTestContext();
+    const ctx = await createSummaryTestContext();
     const storage = {
       get: mock(async () => new Uint8Array([1, 2, 3])),
       delete: mock(async () => undefined),
@@ -370,7 +421,7 @@ describe("generatePatientDocumentSummary", () => {
   });
 
   test("marks unsupported mime type as failed with limitation summary", async () => {
-    const ctx = createTestContext();
+    const ctx = await createSummaryTestContext();
     const storage = {
       get: mock(async () => new Uint8Array([1, 2, 3])),
       delete: mock(async () => undefined),

@@ -8,7 +8,11 @@ import * as authorizeModule from "../security/authorize";
 import { actorFromRoleMatrix } from "../security/authorize";
 import * as patientHorizontalScope from "../security/patient-horizontal-scope";
 import { CLINICAL_ROLES, PERMISSIONS } from "../security/permissions";
-import { mockPatientCareSiteLinks } from "../test-utils";
+import {
+  createAuditAwareInsert,
+  createAuditAwareSelect,
+  mockPatientCareSiteLinks,
+} from "../test-utils";
 import { createMedicalTools, UI_TOOLS } from "./agent";
 import {
   assertChatToolAuthorized,
@@ -58,11 +62,20 @@ function createChatContext(
   actor: ReturnType<typeof actorFromRoleMatrix>,
   db: Context["db"]
 ): Context {
+  const dbMock = db as Context["db"] & {
+    insert?: ReturnType<typeof createAuditAwareInsert>;
+    select?: (projection?: unknown) => unknown;
+  };
+
   return {
     accessChannel: "ai-chat",
     actor,
     auth: { api: {} },
-    db,
+    db: {
+      ...db,
+      insert: createAuditAwareInsert(dbMock.insert),
+      select: createAuditAwareSelect(dbMock.select ?? (() => undefined)),
+    } as unknown as Context["db"],
     headers: new Headers(),
     session: {
       user: {
@@ -99,14 +112,23 @@ describe("formatAuthFailure", () => {
 });
 
 const listScopeSpies: ReturnType<typeof spyOn>[] = [];
+const auditSpies: ReturnType<typeof spyOn>[] = [];
 
 function trackListScopeSpy<T extends ReturnType<typeof spyOn>>(spy: T): T {
   listScopeSpies.push(spy);
   return spy;
 }
 
+function trackAuditSpy<T extends ReturnType<typeof spyOn>>(spy: T): T {
+  auditSpies.push(spy);
+  return spy;
+}
+
 afterEach(() => {
   for (const restore of listScopeSpies.splice(0)) {
+    restore.mockRestore();
+  }
+  for (const restore of auditSpies.splice(0)) {
     restore.mockRestore();
   }
 });
@@ -229,10 +251,11 @@ describe("search_patients — horizontal list scope", () => {
       userId: "physician-no-org",
     });
     const context = createChatContext(physician, createPatientSearchDb([]));
-    const recordSpy = spyOn(
-      auditModule,
-      "recordAuditEventSafe"
-    ).mockImplementation(() => undefined);
+    const recordSpy = trackAuditSpy(
+      spyOn(auditModule, "recordAuditEventSafe").mockImplementation(
+        () => undefined
+      )
+    );
 
     trackListScopeSpy(
       spyOn(authorizeModule, "requirePatientListScope").mockRejectedValue(
@@ -271,8 +294,6 @@ describe("search_patients — horizontal list scope", () => {
     expect(
       patientHorizontalScope.patientInListScopeCondition
     ).not.toHaveBeenCalled();
-
-    recordSpy.mockRestore();
   });
 });
 
@@ -282,10 +303,11 @@ describe("assertChatToolAuthorized — audit on deny", () => {
   });
 
   test("records audit when encounter does not belong to selected patient", async () => {
-    const recordSpy = spyOn(
-      auditModule,
-      "recordAuditEventSafe"
-    ).mockImplementation(() => undefined);
+    const recordSpy = trackAuditSpy(
+      spyOn(auditModule, "recordAuditEventSafe").mockImplementation(
+        () => undefined
+      )
+    );
     const context = createChatContext(physician, createEncounterBolaDb());
     const result = await assertChatToolAuthorized(
       context,
@@ -306,7 +328,6 @@ describe("assertChatToolAuthorized — audit on deny", () => {
         resultCode: "denied",
       })
     );
-    recordSpy.mockRestore();
   });
 });
 
@@ -573,10 +594,11 @@ describe("patient document tools — execute scope", () => {
   });
 
   test("get_patient_document_summary denies missing document without enumeration", async () => {
-    const recordSpy = spyOn(
-      auditModule,
-      "recordAuditEventSafe"
-    ).mockImplementation(() => undefined);
+    const recordSpy = trackAuditSpy(
+      spyOn(auditModule, "recordAuditEventSafe").mockImplementation(
+        () => undefined
+      )
+    );
     const context = createChatContext(
       physician,
       createPatientDocumentScopeDb(null)
@@ -611,7 +633,6 @@ describe("patient document tools — execute scope", () => {
         resultCode: "denied",
       })
     );
-    recordSpy.mockRestore();
   });
 
   test("get_patient_document_summary denies wrong-patient document without enumeration", async () => {

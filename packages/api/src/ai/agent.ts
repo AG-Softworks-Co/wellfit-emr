@@ -2,7 +2,6 @@ import { fireworks } from "@ai-sdk/fireworks";
 import {
   allergyIntolerance,
   attachmentLink,
-  auditEvent,
   binaryObject,
   clinicalDocument,
   clinicalDocumentVersion,
@@ -31,7 +30,11 @@ import { stepCountIs, ToolLoopAgent, type ToolSet, tool } from "ai";
 import { and, asc, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Context, Db } from "../context";
-import { recordAuditEventSafe } from "../security/audit";
+import {
+  type AuditResultCode,
+  recordAuditEvent as persistAuditEvent,
+  recordAuditEventSafe,
+} from "../security/audit";
 import { requirePatientListScope } from "../security/authorize";
 import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
 import { PERMISSIONS } from "../security/permissions";
@@ -474,28 +477,32 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
     encounterId?: string | null;
     entityType: string;
     entityId?: string | null;
-    resultCode: string;
+    resultCode: AuditResultCode;
   }) => {
     if (!options.userId) {
       return;
     }
 
-    await db
-      .insert(auditEvent)
-      .values({
-        patientId: input.patientId ?? null,
-        encounterId: input.encounterId ?? null,
-        userId: options.userId,
-        actionCode: input.actionCode,
-        entityType: input.entityType,
-        entityId: input.entityId ?? null,
-        occurredAt: new Date(),
-        channel: "ai-chat",
-        resultCode: input.resultCode,
-      })
-      .catch((error) => {
-        console.error("[ai-chat] failed to record audit event", error);
-      });
+    const context = {
+      accessChannel: "ai-chat",
+      db,
+      session: {
+        user: {
+          id: options.userId,
+        },
+      },
+    } as unknown as Context;
+
+    await persistAuditEvent(context, {
+      actionCode: input.actionCode,
+      encounterId: input.encounterId ?? null,
+      entityId: input.entityId ?? null,
+      entityType: input.entityType,
+      patientId: input.patientId ?? null,
+      resultCode: input.resultCode,
+    }).catch((error) => {
+      console.error("[ai-chat] failed to record audit event", error);
+    });
   };
 
   const tools = {

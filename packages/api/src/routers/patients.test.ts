@@ -4,7 +4,11 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import type { Context } from "../context";
 import * as authorize from "../security/authorize";
 import * as patientHorizontalScope from "../security/patient-horizontal-scope";
-import { physicianActorForTests } from "../test-utils";
+import {
+  createAuditAwareInsert,
+  createAuditAwareSelect,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface PatientsClient {
@@ -108,8 +112,8 @@ describe("patientsRouter", () => {
     const ripsWhere = mock(() => ({ limit: ripsLimit }));
     const ripsFrom = mock(() => ({ where: ripsWhere }));
     const db = {
-      insert,
-      select: mock(() => ({ from: ripsFrom })),
+      insert: createAuditAwareInsert(insert),
+      select: createAuditAwareSelect(mock(() => ({ from: ripsFrom }))),
       update: mock(),
     };
     const client = createPatientsClient(db);
@@ -147,9 +151,9 @@ describe("patientsRouter", () => {
     const limit = mock(async () => []);
     const where = mock(() => ({ limit }));
     const from = mock(() => ({ where }));
-    const select = mock(() => ({ from }));
+    const select = createAuditAwareSelect(mock(() => ({ from })));
     const db = {
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update: mock(),
     };
@@ -175,15 +179,17 @@ describe("patientsRouter", () => {
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
-        return { from: totalFrom };
-      }
+    const select = createAuditAwareSelect(
+      mock((projection?: unknown) => {
+        if (projection) {
+          return { from: totalFrom };
+        }
 
-      return { from: patientFrom };
-    });
+        return { from: patientFrom };
+      })
+    );
     const db = {
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update: mock(),
     };
@@ -213,9 +219,11 @@ describe("patientsRouter", () => {
     const patientLookupLimit = mock(async () => [{ id: "patient-id" }]);
     const patientLookupWhere = mock(() => ({ limit: patientLookupLimit }));
     const patientLookupFrom = mock(() => ({ where: patientLookupWhere }));
-    const select = mock(() => ({ from: patientLookupFrom }));
+    const select = createAuditAwareSelect(
+      mock(() => ({ from: patientLookupFrom }))
+    );
     const db = {
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update: mock(),
     };

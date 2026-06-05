@@ -5,50 +5,8 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1777004025425,
-      "tag": "0000_hard_karnak",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1777016232921,
-      "tag": "0001_tiresome_kulan_gath",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1777017561856,
-      "tag": "0002_silky_scalphunter",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1778575181637,
-      "tag": "0003_lush_red_hulk",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "6",
-      "when": 1779817503561,
-      "tag": "0004_perpetual_wild_child",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "6",
-      "when": 1779952495781,
-      "tag": "0005_slim_jack_power",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1780331285522,
-      "tag": "0006_volatile_shard",
+      "when": 1780648666054,
+      "tag": "0000_neat_terrax",
       "breakpoints": true
     }
   ]

@@ -41,7 +41,6 @@ function RetentionRecordsPage() {
   const [entityId, setEntityId] = useState("");
   const [retentionClass, setRetentionClass] = useState("");
   const [triggerDate, setTriggerDate] = useState("");
-  const [disposalDate, setDisposalDate] = useState("");
   const [legalHold, setLegalHold] = useState("false");
 
   const [filterEntityType, setFilterEntityType] = useState("");
@@ -81,7 +80,6 @@ function RetentionRecordsPage() {
       setEntityId("");
       setRetentionClass("");
       setTriggerDate("");
-      setDisposalDate("");
       setLegalHold("false");
     },
     onError: (error: Error) => {
@@ -111,7 +109,6 @@ function RetentionRecordsPage() {
       setEntityId("");
       setRetentionClass("");
       setTriggerDate("");
-      setDisposalDate("");
       setLegalHold("false");
       setShowForm(false);
       queryClient.invalidateQueries({
@@ -129,7 +126,6 @@ function RetentionRecordsPage() {
     setEntityId("");
     setRetentionClass("");
     setTriggerDate("");
-    setDisposalDate("");
     setLegalHold("false");
   }
 
@@ -139,17 +135,16 @@ function RetentionRecordsPage() {
     setEntityId(row.entityId);
     setRetentionClass(row.retentionClass);
     setTriggerDate(new Date(row.triggerDate).toISOString().slice(0, 10));
-    setDisposalDate(
-      new Date(row.disposalEligibilityDate).toISOString().slice(0, 10)
-    );
+    // disposalEligibilityDate is computed server-side; show if exists
+    if (row.disposalEligibilityDate) {
+      // keep for display if needed
+    }
     setLegalHold(row.legalHoldFlag ? "true" : "false");
     setShowForm(true);
   }
 
   function handleCreate() {
-    if (
-      !(entityType && entityId && retentionClass && triggerDate && disposalDate)
-    ) {
+    if (!(entityType && entityId && retentionClass && triggerDate)) {
       toast.error("Complete todos los campos obligatorios");
       return;
     }
@@ -160,7 +155,6 @@ function RetentionRecordsPage() {
         entityId,
         retentionClass,
         triggerDate: new Date(triggerDate),
-        disposalEligibilityDate: new Date(disposalDate),
         legalHoldFlag: legalHold === "true",
       });
     } else {
@@ -169,7 +163,6 @@ function RetentionRecordsPage() {
         entityId,
         retentionClass,
         triggerDate: new Date(triggerDate),
-        disposalEligibilityDate: new Date(disposalDate),
         legalHoldFlag: legalHold === "true",
       });
     }
@@ -199,12 +192,16 @@ function RetentionRecordsPage() {
     {
       header: "Disposición elegible",
       accessor: (row: {
-        disposalEligibilityDate: Date;
+        disposalEligibilityDate: Date | null;
         legalHoldFlag: boolean;
       }) => (
         <span className="inline-flex items-center gap-1.5">
           <span>
-            {new Date(row.disposalEligibilityDate).toLocaleDateString("es-CO")}
+            {row.disposalEligibilityDate
+              ? new Date(row.disposalEligibilityDate).toLocaleDateString(
+                  "es-CO"
+                )
+              : "No aplica"}
           </span>
           {row.legalHoldFlag && (
             <span className="inline-flex border border-red-200 bg-red-50 px-1.5 py-0.5 font-medium text-[10px] text-red-700">
@@ -217,11 +214,12 @@ function RetentionRecordsPage() {
     {
       header: "Estado",
       accessor: (row: {
-        disposalEligibilityDate: Date;
+        disposalEligibilityDate: Date | null;
         legalHoldFlag: boolean;
       }) => {
         const isEligible =
           !row.legalHoldFlag &&
+          row.disposalEligibilityDate !== null &&
           new Date(row.disposalEligibilityDate) < new Date();
         return (
           <span
@@ -462,18 +460,6 @@ function RetentionRecordsPage() {
                   required
                   type="date"
                   value={triggerDate}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="rr-disposal-date">
-                  Fecha elegible disposición *
-                </Label>
-                <Input
-                  id="rr-disposal-date"
-                  onChange={(e) => setDisposalDate(e.target.value)}
-                  required
-                  type="date"
-                  value={disposalDate}
                 />
               </div>
               <div className="space-y-1">

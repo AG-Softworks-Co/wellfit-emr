@@ -78,23 +78,33 @@ function getSectionCodeLabel(code: string): string {
 }
 
 function getDocumentStatusLabel(status: string): string {
-  if (status === "draft") {
-    return "Borrador";
-  }
-  if (status === "signed") {
-    return "Firmado";
-  }
-  return status;
+  const labels: Record<string, string> = {
+    archived: "Archivado",
+    corrected: "Corregido",
+    draft: "Borrador",
+    signed: "Firmado",
+    voided: "Anulado",
+  };
+  return labels[status] ?? status;
 }
 
 function getStatusBadgeClass(status: string): string {
-  if (status === "draft") {
-    return "rounded-full border-amber-200 bg-amber-50 px-2 py-0.5 shadow-sm text-amber-700";
-  }
-  if (status === "signed") {
-    return "rounded-full border-emerald-200 bg-emerald-50 px-2 py-0.5 shadow-sm text-emerald-700";
-  }
-  return "rounded-full border-slate-200 bg-slate-50 px-2 py-0.5 shadow-sm text-slate-700";
+  const classes: Record<string, string> = {
+    archived:
+      "rounded-full border-slate-200 bg-slate-50 px-2 py-0.5 shadow-sm text-slate-700",
+    corrected:
+      "rounded-full border-sky-200 bg-sky-50 px-2 py-0.5 shadow-sm text-sky-700",
+    draft:
+      "rounded-full border-amber-200 bg-amber-50 px-2 py-0.5 shadow-sm text-amber-700",
+    signed:
+      "rounded-full border-emerald-200 bg-emerald-50 px-2 py-0.5 shadow-sm text-emerald-700",
+    voided:
+      "rounded-full border-red-200 bg-red-50 px-2 py-0.5 shadow-sm text-red-700",
+  };
+  return (
+    classes[status] ??
+    "rounded-full border-slate-200 bg-slate-50 px-2 py-0.5 shadow-sm text-slate-700"
+  );
 }
 
 interface SectionPayload {
@@ -555,6 +565,8 @@ function ClinicalDocumentDetailPage() {
 
   const isDraft = data?.document?.status === "draft";
   const isSigned = data?.document?.status === "signed";
+  const isCorrected = data?.document?.status === "corrected";
+  const isVoided = data?.document?.status === "voided";
 
   return (
     <div className="space-y-4 pb-6">
@@ -568,7 +580,7 @@ function ClinicalDocumentDetailPage() {
                   documentType={data.document.documentType}
                 />
               )}
-              {isSigned && (
+              {(isSigned || isCorrected) && (
                 <CorrectDocumentDialog
                   currentPayload={data.version?.payloadJson ?? {}}
                   currentSections={
@@ -581,6 +593,12 @@ function ClinicalDocumentDetailPage() {
                   documentId={documentId}
                   documentType={data.document.documentType}
                 />
+              )}
+              {isVoided && (
+                <span className="inline-flex items-center gap-1 rounded-sm border border-red-200 bg-red-50 px-2 py-1 font-medium text-[10px] text-red-700">
+                  <AlertTriangle size={12} />
+                  Documento anulado
+                </span>
               )}
               <Button
                 disabled={deleteMutation.isPending}

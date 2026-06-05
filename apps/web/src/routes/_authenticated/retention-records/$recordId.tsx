@@ -48,6 +48,7 @@ function RetentionRecordDetailPage() {
   const isEligible =
     record &&
     !record.legalHoldFlag &&
+    record.disposalEligibilityDate !== null &&
     new Date(record.disposalEligibilityDate) < new Date();
 
   const statusLabel = isEligible
@@ -136,9 +137,11 @@ function RetentionRecordDetailPage() {
                       Fecha elegible disposición
                     </p>
                     <p className="font-medium">
-                      {new Date(
-                        record.disposalEligibilityDate
-                      ).toLocaleDateString("es-CO")}
+                      {record.disposalEligibilityDate
+                        ? new Date(
+                            record.disposalEligibilityDate
+                          ).toLocaleDateString("es-CO")
+                        : "No aplica"}
                     </p>
                   </div>
                   <div>

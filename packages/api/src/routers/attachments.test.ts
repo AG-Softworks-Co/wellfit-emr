@@ -3,6 +3,7 @@ import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
 import {
+  createAuditInsertCapture,
   createAuthorizationAwareDb,
   physicianActorForTests,
 } from "../test-utils";
@@ -133,24 +134,7 @@ describe("attachmentsRouter", () => {
       return { from };
     });
 
-    const auditReturning = mock(async () => [
-      {
-        actionCode: "attachments.read",
-        channel: "orpc",
-        encounterId: "encounter-id",
-        entityId: "encounter-id",
-        entityType: "attachment_link",
-        id: 1,
-        ipHash: null,
-        occurredAt: new Date(),
-        patientId: null,
-        reasonCode: null,
-        resultCode: "success",
-        userId: session.user.id,
-      },
-    ]);
-    const auditValues = mock(() => ({ returning: auditReturning }));
-    const insert = mock(() => ({ values: auditValues }));
+    const { auditValues, insert } = createAuditInsertCapture();
 
     const db = {
       insert,

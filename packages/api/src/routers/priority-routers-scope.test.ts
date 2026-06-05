@@ -4,7 +4,13 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import type { Context } from "../context";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES } from "../security/permissions";
-import { createPatientLookupDb, physicianActorForTests } from "../test-utils";
+import {
+  createAuditAwareInsert,
+  createAuditChainSelect,
+  createPatientLookupDb,
+  isAuditChainProjection,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 const session = {
@@ -36,8 +42,16 @@ function createEncounterLookupDb(
   const where = mock(() => ({ limit }));
   const innerJoin = mock(() => ({ where }));
   const from = mock(() => ({ innerJoin, where }));
-  const select = mock(() => ({ from }));
-  return { select } as unknown as Context["db"];
+  const select = mock((projection?: unknown) => {
+    if (isAuditChainProjection(projection)) {
+      return createAuditChainSelect();
+    }
+    return { from };
+  });
+  return {
+    insert: createAuditAwareInsert(),
+    select,
+  } as unknown as Context["db"];
 }
 
 function isCountProjection(projection: unknown): boolean {
@@ -60,6 +74,9 @@ function createListDb(rows: unknown[], total = rows.length): Context["db"] {
   const totalFrom = mock(() => ({ where: totalWhere }));
 
   const select = mock((projection?: unknown) => {
+    if (isAuditChainProjection(projection)) {
+      return createAuditChainSelect();
+    }
     if (isCountProjection(projection)) {
       return { from: totalFrom };
     }
@@ -70,7 +87,11 @@ function createListDb(rows: unknown[], total = rows.length): Context["db"] {
   const values = mock(() => ({ returning }));
   const insert = mock(() => ({ values }));
 
-  return { select, insert, update: mock() } as unknown as Context["db"];
+  return {
+    select,
+    insert: createAuditAwareInsert(insert),
+    update: mock(),
+  } as unknown as Context["db"];
 }
 
 function createRouterClientForActor(
@@ -180,7 +201,7 @@ describe("priority routers — list scope", () => {
     const client = createRouterClientForActor(
       {
         select: mock(),
-        insert: mock(),
+        insert: createAuditAwareInsert(),
         update: mock(),
       } as unknown as Context["db"],
       CLINICAL_ROLES.AUDITOR
@@ -213,6 +234,9 @@ describe("priority routers — role enforcement", () => {
     const patientDb = createPatientLookupDb("patient-id");
     const listDb = createListDb([]);
     const select = mock((projection?: unknown) => {
+      if (isAuditChainProjection(projection)) {
+        return createAuditChainSelect();
+      }
       selectCalls += 1;
       if (selectCalls === 1) {
         return (patientDb.select as ReturnType<typeof mock>)(projection);
@@ -257,6 +281,9 @@ describe("priority routers — role enforcement", () => {
     const encounterDb = createEncounterLookupDb("encounter-id");
     const listDb = createListDb([]);
     const select = mock((projection?: unknown) => {
+      if (isAuditChainProjection(projection)) {
+        return createAuditChainSelect();
+      }
       selectCalls += 1;
       if (selectCalls === 1) {
         return (encounterDb.select as ReturnType<typeof mock>)();
@@ -314,6 +341,9 @@ describe("priority routers — role enforcement", () => {
     const encounterDb = createEncounterLookupDb("encounter-id");
     const listDb = createListDb([]);
     const select = mock((projection?: unknown) => {
+      if (isAuditChainProjection(projection)) {
+        return createAuditChainSelect();
+      }
       selectCalls += 1;
       if (selectCalls === 1) {
         return (encounterDb.select as ReturnType<typeof mock>)();
@@ -356,7 +386,7 @@ describe("priority routers — create validation", () => {
       context: {
         auth: { api: {} },
         db: {
-          insert: mock(),
+          insert: createAuditAwareInsert(),
           select: encounterDb.select,
           update: mock(),
         } as unknown as Context["db"],

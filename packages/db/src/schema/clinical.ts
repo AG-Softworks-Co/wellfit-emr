@@ -398,8 +398,13 @@ export const clinicalDocument = sqliteTable(
       .notNull()
       .references(() => encounter.id),
     documentType: text("document_type").notNull(),
-    status: text("status").notNull(),
+    status: text("status", {
+      enum: ["draft", "signed", "corrected", "voided", "archived"],
+    }).notNull(),
     currentVersionId: text("current_version_id"),
+    voidedAt: timestamp("voided_at"),
+    voidedByUserId: text("voided_by_user_id").references(() => user.id),
+    voidReason: text("void_reason"),
     createdAt: createdAt(),
     createdBy: text("created_by")
       .notNull()
@@ -431,6 +436,10 @@ export const clinicalDocumentVersion = sqliteTable(
       .references(() => user.id),
     signedByUserId: text("signed_by_user_id").references(() => user.id),
     signedAt: timestamp("signed_at"),
+    signedIpHash: text("signed_ip_hash"),
+    signedUserAgent: text("signed_user_agent"),
+    signatureHashSha256: text("signature_hash_sha256"),
+    signatureMetadataJson: jsonText<JsonRecord>("signature_metadata_json"),
     correctionReason: text("correction_reason"),
     payloadJson: jsonText<JsonRecord>("payload_json").notNull(),
     textRendered: text("text_rendered"),
@@ -969,11 +978,15 @@ export const auditEvent = sqliteTable(
     ipHash: text("ip_hash"),
     resultCode: text("result_code").notNull(),
     reasonCode: text("reason_code"),
+    sequenceNumber: integer("sequence_number").notNull(),
+    previousHashSha256: text("previous_hash_sha256"),
+    chainHashSha256: text("chain_hash_sha256"),
   },
   (table) => [
     index("audit_event_patient_time_idx").on(table.patientId, table.occurredAt),
     index("audit_event_user_time_idx").on(table.userId, table.occurredAt),
     index("audit_event_action_time_idx").on(table.actionCode, table.occurredAt),
+    uniqueIndex("audit_event_sequence_unique_idx").on(table.sequenceNumber),
   ]
 );
 
@@ -1033,7 +1046,7 @@ export const retentionRecord = sqliteTable(
     triggerDate: integer("trigger_date", { mode: "timestamp_ms" }).notNull(),
     disposalEligibilityDate: integer("disposal_eligibility_date", {
       mode: "timestamp_ms",
-    }).notNull(),
+    }),
     legalHoldFlag: integer("legal_hold_flag", { mode: "boolean" })
       .default(false)
       .notNull(),
@@ -1043,6 +1056,29 @@ export const retentionRecord = sqliteTable(
       table.disposalEligibilityDate,
       table.legalHoldFlag
     ),
+  ]
+);
+
+export const legalHold = sqliteTable(
+  "legal_hold",
+  {
+    id: text("id").primaryKey(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    reason: text("reason").notNull(),
+    referenceNumber: text("reference_number"),
+    placedAt: integer("placed_at", { mode: "timestamp_ms" }).notNull(),
+    placedByUserId: text("placed_by_user_id")
+      .notNull()
+      .references(() => user.id),
+    liftedAt: integer("lifted_at", { mode: "timestamp_ms" }),
+    liftedByUserId: text("lifted_by_user_id").references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("legal_hold_entity_idx").on(table.entityType, table.entityId),
+    index("legal_hold_active_idx").on(table.liftedAt),
   ]
 );
 
@@ -1058,6 +1094,12 @@ export const patientCopyRequest = sqliteTable(
     legalBasis: text("legal_basis").notNull(),
     notes: text("notes"),
     status: text("status").notNull().default("Recibida"),
+    preparedAt: timestamp("prepared_at"),
+    deliveredAt: timestamp("delivered_at"),
+    deliveredByUserId: text("delivered_by_user_id").references(() => user.id),
+    exportHashSha256: text("export_hash_sha256"),
+    exportStorageKey: text("export_storage_key"),
+    deliveryEvidenceJson: jsonText<JsonRecord>("delivery_evidence_json"),
     createdAt: requiredTimestamp("created_at").default(
       sql`(cast(unixepoch('subsecond') * 1000 as integer))`
     ),

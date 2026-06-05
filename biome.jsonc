@@ -5,7 +5,8 @@
     "includes": [
       "!!.agents",
       "!!**/.pi-lens",
-      "!!apps/web/src/routeTree.gen.ts"
+      "!!apps/web/src/routeTree.gen.ts",
+      "!!packages/db/src/migrations/meta/*.json"
     ]
   },
   "overrides": [

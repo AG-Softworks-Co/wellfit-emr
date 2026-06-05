@@ -4,6 +4,7 @@ import { createRouterClient } from "@orpc/server";
 import type { Context } from "../context";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES } from "../security/permissions";
+import { createAuditChainSelect } from "../test-utils";
 import { appRouter } from "./index";
 
 interface AuditEventsClient {
@@ -65,9 +66,10 @@ describe("auditEventsRouter", () => {
     const returning = mock(async () => [auditEventRecord]);
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
+    const select = mock(() => createAuditChainSelect());
     const db = {
       insert,
-      select: mock(),
+      select,
       update: mock(),
     };
     const client = createAuditEventsClient(db);

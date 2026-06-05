@@ -5,6 +5,7 @@ import type { Context } from "../context";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES, PERMISSIONS } from "../security/permissions";
 import {
+  createAuditInsertCapture,
   createAuthorizationAwareDb,
   physicianActorForTests,
 } from "../test-utils";
@@ -49,16 +50,27 @@ const documentRecord = {
   status: "draft",
 };
 
+async function computeSha256(input: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(input);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const versionPayload = { note: "content" };
+const versionHash = await computeSha256(JSON.stringify(versionPayload));
+
 const versionRecord = {
   authorPractitionerId: "practitioner-id",
   authorUserId: "clinician-id",
   correctionReason: null,
   createdAt: new Date("2026-04-23T00:00:00.000Z"),
   documentId: "document-id",
-  hashSha256: "abc123",
+  hashSha256: versionHash,
   id: "version-id",
   isCurrent: true,
-  payloadJson: { note: "content" },
+  payloadJson: versionPayload,
   signedAt: null,
   signedByUserId: null,
   supersedesVersionId: null,
@@ -128,38 +140,22 @@ function createEncounterLookupSelect(patientId = "patient-id") {
   return mock(() => ({ from }));
 }
 
-function createAuditCapture() {
-  const auditReturning = mock(async () => [
-    {
-      actionCode: "success",
-      channel: "orpc",
-      encounterId: null,
-      entityId: null,
-      entityType: "unknown",
-      id: 1,
-      ipHash: null,
-      occurredAt: new Date(),
-      patientId: null,
-      reasonCode: null,
-      resultCode: "success",
-      userId: session.user.id,
-    },
-  ]);
-  const auditValues = mock((payload: unknown) => {
-    captured.push(payload);
-    return { returning: auditReturning };
-  });
-  const insert = mock(() => ({ values: auditValues }));
-  const captured: unknown[] = [];
-  return { insert, auditValues, captured };
+function createVersionLookupSelect(version = versionRecord) {
+  const limit = mock(async () => [version]);
+  const where = mock(() => ({ limit }));
+  const from = mock(() => ({ where }));
+  return mock(() => ({ from }));
 }
 
-function createMockContext(db: {
-  insert: ReturnType<typeof mock>;
-  select: ReturnType<typeof mock>;
-  update: ReturnType<typeof mock>;
-  transaction?: ReturnType<typeof mock>;
-}): Context {
+function createMockContext(
+  db: {
+    insert: ReturnType<typeof mock>;
+    select: ReturnType<typeof mock>;
+    update: ReturnType<typeof mock>;
+    transaction?: ReturnType<typeof mock>;
+  },
+  actor?: ReturnType<typeof actorFromRoleMatrix>
+): Context {
   const authDb = createAuthorizationAwareDb(db);
   return {
     accessChannel: "orpc",
@@ -167,7 +163,7 @@ function createMockContext(db: {
     db: authDb,
     headers: new Headers(),
     session,
-    actor: physicianActorForTests(session.user.id),
+    actor: actor ?? physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -187,13 +183,20 @@ async function flushAuditQueue(): Promise<void> {
 
 describe("handler-scoped authorization success audits", () => {
   test("clinicalDocuments.sign records patient and encounter scope", async () => {
-    const audit = createAuditCapture();
+    const audit = createAuditInsertCapture();
 
     const docLimit = mock(async () => [documentRecord]);
     const docWhere = mock(() => ({ limit: docLimit }));
     const docFrom = mock(() => ({ where: docWhere }));
 
-    const signedVersion = { ...versionRecord, signedAt: new Date() };
+    const signedVersion = {
+      ...versionRecord,
+      signedAt: new Date(),
+      signedIpHash: null,
+      signedUserAgent: null,
+      signatureHashSha256: null,
+      signatureMetadataJson: null,
+    };
     const versionReturning = mock(async () => [signedVersion]);
     const versionWhere = mock(() => ({ returning: versionReturning }));
     const versionSet = mock(() => ({ where: versionWhere }));
@@ -205,15 +208,24 @@ describe("handler-scoped authorization success audits", () => {
       if (selectCall === 1) {
         return { from: docFrom };
       }
+      if (selectCall === 2) {
+        return createVersionLookupSelect()();
+      }
       return createEncounterLookupSelect()();
     });
 
-    const client = createClient({
+    const db = {
       insert: audit.insert,
       select,
       update,
-      transaction: mock(),
-    });
+      transaction: mock(
+        async (callback: (tx: unknown) => Promise<unknown>) =>
+          await callback(
+            db as unknown as Parameters<typeof createMockContext>[0]
+          )
+      ),
+    } as Parameters<typeof createMockContext>[0];
+    const client = createClient(db);
 
     await client.clinicalDocuments.sign({ id: "document-id" });
     await flushAuditQueue();
@@ -232,7 +244,7 @@ describe("handler-scoped authorization success audits", () => {
   });
 
   test("ihceBundles.get records bundle, patient, and encounter scope", async () => {
-    const audit = createAuditCapture();
+    const audit = createAuditInsertCapture();
 
     const bundleLimit = mock(async () => [ihceBundleRecord]);
     const bundleWhere = mock(() => ({ limit: bundleLimit }));
@@ -269,30 +281,24 @@ describe("handler-scoped authorization success audits", () => {
   });
 
   test("ripsExports.get records export scope without duplicate middleware audit", async () => {
-    const audit = createAuditCapture();
+    const audit = createAuditInsertCapture();
 
     const exportLimit = mock(async () => [ripsExportRecord]);
     const exportWhere = mock(() => ({ limit: exportLimit }));
     const exportFrom = mock(() => ({ where: exportWhere }));
     const select = mock(() => ({ from: exportFrom }));
 
-    const billingContext = {
-      accessChannel: "orpc",
-      auth: { api: {} },
-      db: {
-        insert: audit.insert,
-        select,
-        update: mock(),
-      },
-      headers: new Headers(),
-      session,
-      actor: actorFromRoleMatrix(CLINICAL_ROLES.BILLING, {
-        userId: session.user.id,
-      }),
-    } as unknown as Context;
-
     const client = createRouterClient(appRouter, {
-      context: billingContext,
+      context: createMockContext(
+        {
+          insert: audit.insert,
+          select,
+          update: mock(),
+        },
+        actorFromRoleMatrix(CLINICAL_ROLES.BILLING, {
+          userId: session.user.id,
+        })
+      ),
     }) as unknown as HandlerAuditClient;
 
     await client.ripsExports.get({ id: "export-id" });
@@ -310,7 +316,7 @@ describe("handler-scoped authorization success audits", () => {
   });
 
   test("medicationOrders.get records order patient and encounter scope", async () => {
-    const audit = createAuditCapture();
+    const audit = createAuditInsertCapture();
 
     const orderLimit = mock(async () => [medicationOrderRecord]);
     const orderWhere = mock(() => ({ limit: orderLimit }));
@@ -347,7 +353,7 @@ describe("handler-scoped authorization success audits", () => {
   });
 
   test("medicationOrders.listAdministrations records order patient and encounter scope", async () => {
-    const audit = createAuditCapture();
+    const audit = createAuditInsertCapture();
 
     const offset = mock(async () => []);
     const listLimit = mock(() => ({ offset }));

@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
 import {
+  createAuditChainSelect,
   createPatientAccessDb,
   createPatientLookupDb,
   mockPatientCareSiteLinks,
@@ -72,10 +73,11 @@ function createAuthorizeEnforceContext(): Context {
   const returning = mock(async () => []);
   const values = mock(() => ({ returning }));
   const insert = mock(() => ({ values }));
+  const select = mock(() => createAuditChainSelect());
   return {
     accessChannel: "orpc",
     auth: { api: {} },
-    db: { insert },
+    db: { insert, select },
     headers: new Headers(),
     session: {
       user: {

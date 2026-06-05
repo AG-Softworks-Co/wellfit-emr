@@ -2,6 +2,7 @@ import { mock, spyOn } from "bun:test";
 import { auth } from "@wellfit-emr/auth";
 import { createDb, db } from "@wellfit-emr/db";
 import { user } from "@wellfit-emr/db/schema/auth";
+import { auditEvent } from "@wellfit-emr/db/schema/clinical";
 import { eq } from "drizzle-orm";
 
 import type { Context } from "./context";
@@ -33,6 +34,10 @@ function projectionHasKeys(
   return keys.every((key) => projectionKeys.includes(key));
 }
 
+export function isAuditChainProjection(projection: unknown): boolean {
+  return projectionHasKeys(projection, ["chainHash", "seq"]);
+}
+
 function createLimitSelect<T>(rows: T[]) {
   const limit = mock(async () => rows);
   const where = mock(() => ({ limit }));
@@ -61,6 +66,139 @@ export function createSiteOrganizationSelect(
   return createLimitSelect([{ organizationId }]);
 }
 
+export function createAuditChainSelect(
+  rows: { chainHash: string | null; seq: number }[] = []
+) {
+  const limit = async () => rows;
+  const orderBy = () => ({ limit });
+  const where = () => ({ orderBy });
+  const from = () => ({ where, orderBy });
+  return {
+    from,
+  };
+}
+
+export function createAuditAwareSelect(
+  select: (projection?: unknown) => unknown
+): ReturnType<typeof mock> {
+  return mock((projection?: unknown) => {
+    if (isAuditChainProjection(projection)) {
+      return createAuditChainSelect();
+    }
+    return select(projection);
+  });
+}
+
+export function createAuditInsertCapture(returningRow?: unknown) {
+  const captured: unknown[] = [];
+  const auditReturning = mock(async () =>
+    returningRow === undefined ? [] : [returningRow]
+  );
+  const auditValues = mock((payload: unknown) => {
+    captured.push(payload);
+    return { returning: auditReturning };
+  });
+  const insert = mock(() => ({ values: auditValues }));
+
+  return { auditReturning, auditValues, captured, insert };
+}
+
+export function createAuditAwareInsert(
+  insert?: ReturnType<typeof mock>
+): ReturnType<typeof mock> {
+  const auditReturning = mock(async () => []);
+  const auditValues = mock(() => ({ returning: auditReturning }));
+
+  return mock((table?: unknown) => {
+    const result = insert?.(table);
+    if (result && typeof result === "object" && "values" in result) {
+      return result;
+    }
+
+    if (table === auditEvent) {
+      return { values: auditValues };
+    }
+
+    return { values: auditValues };
+  });
+}
+
+function resolveSelectMock(
+  projection: unknown,
+  options: {
+    encounterPatientId?: string;
+    originalSelect?: ReturnType<typeof mock>;
+    patientExists?: boolean;
+    patientId: string;
+    siteId: string;
+    siteOrganizationId: string;
+  }
+) {
+  if (projectionHasKeys(projection, ["patientId", "siteId"])) {
+    return createEncounterAccessSelect({
+      patientId: options.encounterPatientId ?? options.patientId,
+      siteId: options.siteId,
+      siteOrganizationId: options.siteOrganizationId,
+    });
+  }
+
+  if (projectionHasKeys(projection, ["organizationId"])) {
+    return createSiteOrganizationSelect(options.siteOrganizationId);
+  }
+
+  if (projectionHasKeys(projection, ["encounterId", "patientId"])) {
+    return createLimitSelect([
+      {
+        encounterId: "encounter-id",
+        patientId: options.patientId,
+      },
+    ]);
+  }
+
+  if (projectionHasKeys(projection, ["encounterType", "patientId"])) {
+    return createLimitSelect([
+      {
+        encounterType: "clinical",
+        patientId: options.patientId,
+      },
+    ]);
+  }
+
+  if (
+    projectionHasKeys(projection, ["patientId"]) &&
+    Object.keys(projection as object).length === 1
+  ) {
+    return createLimitSelect([
+      { patientId: options.encounterPatientId ?? options.patientId },
+    ]);
+  }
+
+  if (
+    projectionHasKeys(projection, ["id"]) &&
+    Object.keys(projection as object).length === 1
+  ) {
+    return createLimitSelect(
+      options.patientExists === false ? [] : [{ id: options.patientId }]
+    );
+  }
+
+  if (isAuditChainProjection(projection)) {
+    return createAuditChainSelect();
+  }
+
+  if (options.originalSelect) {
+    return options.originalSelect(projection);
+  }
+
+  const offset = mock(async () => []);
+  const limit = mock(() => ({ offset }));
+  const orderBy = mock(() => ({ limit }));
+  const where = mock(() => ({ limit, orderBy }));
+  return {
+    from: mock(() => ({ limit, orderBy, where })),
+  };
+}
+
 export function createAuthorizationAwareDb<T extends object>(
   db: T,
   options?: {
@@ -79,67 +217,18 @@ export function createAuthorizationAwareDb<T extends object>(
   const siteOrganizationId =
     options?.siteOrganizationId ?? "test-organization-id";
 
-  const select = mock((projection?: unknown) => {
-    if (projectionHasKeys(projection, ["patientId", "siteId"])) {
-      return createEncounterAccessSelect({
-        patientId: options?.encounterPatientId ?? patientId,
-        siteId,
-        siteOrganizationId,
-      });
-    }
+  const select = mock((projection?: unknown) =>
+    resolveSelectMock(projection, {
+      encounterPatientId: options?.encounterPatientId,
+      originalSelect,
+      patientExists: options?.patientExists,
+      patientId,
+      siteId,
+      siteOrganizationId,
+    })
+  );
 
-    if (projectionHasKeys(projection, ["organizationId"])) {
-      return createSiteOrganizationSelect(siteOrganizationId);
-    }
-
-    if (projectionHasKeys(projection, ["encounterId", "patientId"])) {
-      return createLimitSelect([
-        {
-          encounterId: "encounter-id",
-          patientId,
-        },
-      ]);
-    }
-
-    if (projectionHasKeys(projection, ["encounterType", "patientId"])) {
-      return createLimitSelect([
-        {
-          encounterType: "clinical",
-          patientId,
-        },
-      ]);
-    }
-
-    if (
-      projectionHasKeys(projection, ["patientId"]) &&
-      Object.keys(projection as object).length === 1
-    ) {
-      return createLimitSelect([
-        { patientId: options?.encounterPatientId ?? patientId },
-      ]);
-    }
-
-    if (
-      projectionHasKeys(projection, ["id"]) &&
-      Object.keys(projection as object).length === 1
-    ) {
-      return createLimitSelect(
-        options?.patientExists === false ? [] : [{ id: patientId }]
-      );
-    }
-
-    return originalSelect?.(projection);
-  });
-
-  const auditReturning = mock(async () => []);
-  const auditValues = mock(() => ({ returning: auditReturning }));
-  const insert = mock((table?: unknown) => {
-    const result = originalInsert?.(table);
-    if (result && typeof result === "object" && "values" in result) {
-      return result;
-    }
-    return { values: auditValues };
-  });
+  const insert = createAuditAwareInsert(originalInsert);
 
   return {
     ...db,
@@ -164,6 +253,9 @@ export function createPatientLookupDb(
   const where = mock(() => ({ limit }));
   const from = mock(() => ({ where }));
   const select = mock((projection?: unknown) => {
+    if (isAuditChainProjection(projection)) {
+      return createAuditChainSelect();
+    }
     if (
       projection &&
       typeof projection === "object" &&

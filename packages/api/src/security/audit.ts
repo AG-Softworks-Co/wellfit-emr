@@ -1,4 +1,5 @@
 import { auditEvent } from "@wellfit-emr/db/schema/clinical";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 
 import type { AuthenticatedContext, Context } from "../context";
 import { hashIpAddress } from "./access-context";
@@ -177,6 +178,79 @@ export function resolveAuditChannel(context: Context): string {
   return context.accessChannel ?? "orpc";
 }
 
+const AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES = 3;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+function getErrorText(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (typeof error === "string") {
+    return error;
+  }
+
+  return "";
+}
+
+function isAuditSequenceConflict(error: unknown, depth = 0): boolean {
+  if (depth > 3) {
+    return false;
+  }
+
+  const text = getErrorText(error).toLowerCase();
+  if (
+    text.includes("audit_event_sequence_unique_idx") ||
+    (text.includes("unique") && text.includes("sequence_number"))
+  ) {
+    return true;
+  }
+
+  if (!isRecord(error)) {
+    return false;
+  }
+
+  const code = typeof error.code === "string" ? error.code.toLowerCase() : "";
+  if (code.includes("sqlite_constraint") && text.includes("unique")) {
+    return true;
+  }
+
+  return isAuditSequenceConflict(error.cause, depth + 1);
+}
+
+async function insertAuditEventWithChain(
+  context: Context,
+  input: RecordAuditEventInput,
+  userId: string
+): Promise<typeof auditEvent.$inferSelect | null> {
+  const chainEntry = await buildAuditChainEntry(context, input);
+
+  const [created] = await context.db
+    .insert(auditEvent)
+    .values({
+      actionCode: input.actionCode,
+      channel: chainEntry.channel,
+      encounterId: input.encounterId ?? null,
+      entityId: input.entityId ?? null,
+      entityType: input.entityType,
+      ipHash: chainEntry.ipHash,
+      occurredAt: chainEntry.occurredAt,
+      patientId: input.patientId ?? null,
+      reasonCode: input.reasonCode ?? null,
+      resultCode: input.resultCode,
+      userId,
+      sequenceNumber: chainEntry.sequenceNumber,
+      previousHashSha256: chainEntry.previousHashSha256,
+      chainHashSha256: chainEntry.chainHashSha256,
+    })
+    .returning();
+
+  return created ?? null;
+}
+
 /**
  * Persists an audit row. `userId` is always taken from the session, never from input.
  */
@@ -189,24 +263,26 @@ export async function recordAuditEvent(
     return null;
   }
 
-  const [created] = await context.db
-    .insert(auditEvent)
-    .values({
-      actionCode: input.actionCode,
-      channel: resolveAuditChannel(context),
-      encounterId: input.encounterId ?? null,
-      entityId: input.entityId ?? null,
-      entityType: input.entityType,
-      ipHash: resolveAuditIpHash(context),
-      occurredAt: new Date(),
-      patientId: input.patientId ?? null,
-      reasonCode: input.reasonCode ?? null,
-      resultCode: input.resultCode,
-      userId,
-    })
-    .returning();
+  let lastError: unknown;
+  for (
+    let attempt = 0;
+    attempt <= AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES;
+    attempt++
+  ) {
+    try {
+      return await insertAuditEventWithChain(context, input, userId);
+    } catch (error) {
+      lastError = error;
+      if (
+        attempt === AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES ||
+        !isAuditSequenceConflict(error)
+      ) {
+        throw error;
+      }
+    }
+  }
 
-  return created ?? null;
+  throw lastError;
 }
 
 /** Fire-and-forget audit write; never throws to callers. */
@@ -215,7 +291,16 @@ export function recordAuditEventSafe(
   input: RecordAuditEventInput
 ): void {
   recordAuditEvent(context, input).catch((error) => {
-    console.error("[audit] failed to record audit event", error);
+    console.error("[audit] failed to record audit event", {
+      actionCode: input.actionCode,
+      encounterId: input.encounterId ?? null,
+      entityId: input.entityId ?? null,
+      entityType: input.entityType,
+      patientId: input.patientId ?? null,
+      reasonCode: input.reasonCode ?? null,
+      resultCode: input.resultCode,
+      error,
+    });
   });
 }
 
@@ -311,4 +396,254 @@ export async function withAudit<T>(
     });
     throw error;
   }
+}
+
+/**
+ * Immutable audit chain — each event links to the previous via SHA-256 hash.
+ * This creates a tamper-evident chain of custody for all audit events.
+ */
+
+const AUDIT_CHAIN_VERSION = "v1";
+
+function serializeAuditEvent(
+  event: Pick<
+    typeof auditEvent.$inferSelect,
+    | "userId"
+    | "actionCode"
+    | "entityType"
+    | "entityId"
+    | "patientId"
+    | "encounterId"
+    | "occurredAt"
+    | "resultCode"
+    | "reasonCode"
+    | "channel"
+    | "ipHash"
+    | "sequenceNumber"
+    | "previousHashSha256"
+  >
+): string {
+  const parts = [
+    AUDIT_CHAIN_VERSION,
+    event.userId,
+    event.actionCode,
+    event.entityType,
+    event.entityId ?? "",
+    event.patientId ?? "",
+    event.encounterId ?? "",
+    event.occurredAt.toISOString(),
+    event.resultCode,
+    event.reasonCode ?? "",
+    event.channel,
+    event.ipHash ?? "",
+    String(event.sequenceNumber),
+    event.previousHashSha256 ?? "",
+  ];
+  return parts.join("|");
+}
+
+async function computeAuditChainHash(
+  event: Parameters<typeof serializeAuditEvent>[0]
+): Promise<string> {
+  const data = serializeAuditEvent(event);
+  const encoder = new TextEncoder();
+  const hashBuffer = await crypto.subtle.digest(
+    "SHA-256",
+    encoder.encode(data)
+  );
+  const hashArray = new Uint8Array(hashBuffer);
+  return Array.from(hashArray)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * Retrieve the last audit chain hash for sequence continuity.
+ */
+export async function getLastAuditChainHash(
+  context: Context
+): Promise<{ chainHash: string | null; sequenceNumber: number }> {
+  const [last] = await context.db
+    .select({
+      chainHash: auditEvent.chainHashSha256,
+      seq: auditEvent.sequenceNumber,
+    })
+    .from(auditEvent)
+    .where(isNotNull(auditEvent.chainHashSha256))
+    .orderBy(desc(auditEvent.sequenceNumber))
+    .limit(1);
+
+  return {
+    chainHash: last?.chainHash ?? null,
+    sequenceNumber: last?.seq ?? 0,
+  };
+}
+
+/**
+ * Build audit insert values with chain hashes.
+ */
+export async function buildAuditChainEntry(
+  context: Context,
+  input: RecordAuditEventInput
+): Promise<{
+  actionCode: string;
+  channel: string;
+  encounterId: string | null;
+  entityId: string | null;
+  entityType: string;
+  ipHash: string | null;
+  occurredAt: Date;
+  patientId: string | null;
+  previousHashSha256: string | null;
+  reasonCode: string | null;
+  resultCode: AuditResultCode;
+  sequenceNumber: number;
+  chainHashSha256: string;
+  userId: string;
+}> {
+  const userId = resolveAuditUserId(context);
+  if (!userId) {
+    throw new Error("Cannot build audit chain without authenticated user.");
+  }
+
+  const { chainHash: previousHash, sequenceNumber: lastSeq } =
+    await getLastAuditChainHash(context);
+  const sequenceNumber = lastSeq + 1;
+  const occurredAt = new Date();
+
+  const eventPayload = {
+    userId,
+    actionCode: input.actionCode,
+    entityType: input.entityType,
+    entityId: input.entityId ?? null,
+    patientId: input.patientId ?? null,
+    encounterId: input.encounterId ?? null,
+    occurredAt,
+    resultCode: input.resultCode,
+    reasonCode: input.reasonCode ?? null,
+    channel: resolveAuditChannel(context),
+    ipHash: resolveAuditIpHash(context),
+    sequenceNumber,
+    previousHashSha256: previousHash,
+  };
+
+  const chainHashSha256 = await computeAuditChainHash(eventPayload);
+
+  return {
+    ...eventPayload,
+    chainHashSha256,
+    previousHashSha256: previousHash,
+  };
+}
+
+/**
+ * Query audit events for reporting with optional entity filters.
+ * Filters are applied only to the report; the chain itself is global.
+ */
+export async function getAuditChainReport(
+  context: Context,
+  options: {
+    entityType?: string;
+    entityId?: string;
+    patientId?: string;
+    encounterId?: string;
+    limit?: number;
+  } = {}
+): Promise<{ events: (typeof auditEvent.$inferSelect)[]; total: number }> {
+  const filters = [
+    isNotNull(auditEvent.chainHashSha256),
+    options.entityType
+      ? eq(auditEvent.entityType, options.entityType)
+      : undefined,
+    options.entityId ? eq(auditEvent.entityId, options.entityId) : undefined,
+    options.patientId ? eq(auditEvent.patientId, options.patientId) : undefined,
+    options.encounterId
+      ? eq(auditEvent.encounterId, options.encounterId)
+      : undefined,
+  ].filter((f) => f !== undefined);
+
+  const where = filters.length > 0 ? and(...filters) : undefined;
+  const limit = options.limit ?? 1000;
+
+  const events = await context.db
+    .select()
+    .from(auditEvent)
+    .where(where)
+    .orderBy(asc(auditEvent.sequenceNumber))
+    .limit(limit);
+
+  return { events, total: events.length };
+}
+
+/**
+ * Verify the global audit chain for tampering.
+ * The chain is global: all events with a chain hash are verified in
+ * sequenceNumber order. Events without a chain hash are pre-chain
+ * (historical) and are skipped.
+ * Returns the first break point if any, or null if chain is intact.
+ */
+export async function verifyAuditChain(
+  context: Context,
+  options: {
+    limit?: number;
+  } = {}
+): Promise<{
+  brokenAtSequence: number | null;
+  genesisSequenceNumber: number | null;
+  totalChecked: number;
+}> {
+  const limit = options.limit ?? 1000;
+
+  const events = await context.db
+    .select()
+    .from(auditEvent)
+    .where(isNotNull(auditEvent.chainHashSha256))
+    .orderBy(asc(auditEvent.sequenceNumber))
+    .limit(limit);
+
+  const genesisSequenceNumber = events.at(0)?.sequenceNumber ?? null;
+  let previousHash: string | null = null;
+
+  for (const event of events) {
+    const expectedPrevious = event.previousHashSha256;
+    if (expectedPrevious !== previousHash) {
+      return {
+        brokenAtSequence: event.sequenceNumber,
+        genesisSequenceNumber,
+        totalChecked: events.length,
+      };
+    }
+
+    const recomputed = await computeAuditChainHash({
+      userId: event.userId,
+      actionCode: event.actionCode,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      patientId: event.patientId,
+      encounterId: event.encounterId,
+      occurredAt: event.occurredAt,
+      resultCode: event.resultCode as AuditResultCode,
+      reasonCode: event.reasonCode,
+      channel: event.channel,
+      ipHash: event.ipHash,
+      sequenceNumber: event.sequenceNumber,
+      previousHashSha256: event.previousHashSha256,
+    });
+
+    if (recomputed !== event.chainHashSha256) {
+      return {
+        brokenAtSequence: event.sequenceNumber,
+        genesisSequenceNumber,
+        totalChecked: events.length,
+      };
+    }
+
+    previousHash = event.chainHashSha256;
+  }
+
+  return {
+    brokenAtSequence: null,
+    genesisSequenceNumber,
+    totalChecked: events.length,
+  };
 }

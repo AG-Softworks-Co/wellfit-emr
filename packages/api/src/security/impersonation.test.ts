@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
 
 import type { AuthenticatedContext } from "../context";
+import { createAuditChainSelect } from "../test-utils";
 import {
   IMPERSONATION_AUDIT_ACTIONS,
   recordImpersonationEnd,
@@ -13,7 +14,11 @@ function createAuditDb() {
   const returning = mock(async () => [{ id: 1 }]);
   const values = mock(() => ({ returning }));
   const insert = mock(() => ({ values }));
-  return { db: { insert } as unknown as AuthenticatedContext["db"], values };
+  const select = mock(() => createAuditChainSelect());
+  return {
+    db: { insert, select } as unknown as AuthenticatedContext["db"],
+    values,
+  };
 }
 
 function impersonationContext(

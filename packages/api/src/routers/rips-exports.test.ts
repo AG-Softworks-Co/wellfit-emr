@@ -4,6 +4,7 @@ import { createRouterClient } from "@orpc/server";
 import type { Context } from "../context";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES } from "../security/permissions";
+import { createAuditAwareInsert, createAuditAwareSelect } from "../test-utils";
 import { appRouter } from "./index";
 
 interface RipsExportsClient {
@@ -76,8 +77,8 @@ describe("ripsExportsRouter", () => {
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
     const db = {
-      insert,
-      select: mock(),
+      insert: createAuditAwareInsert(insert),
+      select: createAuditAwareSelect(mock()),
       update: mock(),
     };
     const client = createRipsExportsClient(db);
@@ -104,15 +105,17 @@ describe("ripsExportsRouter", () => {
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
-        return { from: totalFrom };
-      }
-      return { from };
-    });
+    const select = createAuditAwareSelect(
+      mock((projection?: unknown) => {
+        if (projection) {
+          return { from: totalFrom };
+        }
+        return { from };
+      })
+    );
 
     const db = {
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update: mock(),
     };
@@ -148,7 +151,7 @@ describe("ripsExportsRouter", () => {
     const limit = mock(async () => [existing]);
     const where = mock(() => ({ limit }));
     const from = mock(() => ({ where }));
-    const select = mock(() => ({ from }));
+    const select = createAuditAwareSelect(mock(() => ({ from })));
 
     const deleteWhere = mock(async () => undefined);
     const deleteFn = mock(() => ({ where: deleteWhere }));
@@ -160,7 +163,7 @@ describe("ripsExportsRouter", () => {
 
     const db = {
       delete: deleteFn,
-      insert: mock(),
+      insert: createAuditAwareInsert(),
       select,
       update,
     };

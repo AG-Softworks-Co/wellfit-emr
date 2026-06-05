@@ -163,6 +163,12 @@ Trabajo de hardening RBAC y autorización granular (rama `codex/issue-2-healthca
 - **Pendiente (post Issue #2):** routers oRPC no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, `rips-reference`, etc.), portal titular.
 - **Esquema DB + sync RBAC:** tablas `clinical_role`, `permission`, `user_clinical_role`, `role_permission` en `packages/db/src/schema/clinical.ts`. Catálogo sincronizado desde `permissions.ts` vía `packages/api/src/security/rbac-sync.ts` (`bun run sync-rbac`; también al inicio de `bun run seed`). El sync es idempotente y soporta filas existentes por `code` con IDs legacy, preservando IDs reales de `clinical_role` / `permission` y normalizando IDs de `role_permission` sin perder grants en la primera corrida. Better Auth admin (`packages/api/src/routers/admin.ts`) usa permisos propios del plugin (`create`, `ban`, `impersonate`, etc.), distintos de los códigos clínicos anteriores.
 
+### Cambios recientes (2026-06-05)
+
+- **Cadena de auditoría — migración y concurrencia:** el baseline regenerado `0000_neat_terrax.sql` crea `audit_event.sequence_number NOT NULL`, `previous_hash_sha256`, `chain_hash_sha256` y `audit_event_sequence_unique_idx` desde el inicio. `recordAuditEvent` reintenta la inserción cuando hay conflicto único de `sequence_number`, reconstruyendo la entrada de cadena desde el nuevo tail; `recordAuditEventSafe` registra el alcance del fallo en logs para no descartar auditorías clínicas sin señal.
+- **Tests/mocks de auditoría:** `test-utils.ts` centraliza `createAuditChainSelect`, `createAuditInsertCapture`, `createAuditAwareSelect` y `createAuditAwareInsert`; los router/security/AI tests usan helpers compartidos para soportar la consulta del tail de cadena y evitar falsos verdes con logs `[audit] failed to record audit event`. `patient-document-summary.test.ts` usa una DB libsql en memoria con tablas mínimas para no depender del `DATABASE_URL` local. `chat-tool-auth.test.ts` restaura spies de auditoría en `afterEach`. Validación: `cd packages/api && bun --env-file=../../apps/server/.env test src/security/ src/routers/ src/services/ src/ai/ src/clinical-document-policy.test.ts` en verde (**336 pass**, 0 fail, sin logs `[audit] failed`).
+- **Cache generado:** `packages/db/.pi-lens/` queda ignorado en `.gitignore` y `packages/db/.pi-lens/cache/review-graph.json` fue restaurado para no entrar al PR.
+
 ### Cambios recientes (2026-06-04)
 
 - **Tests RBAC routers/IA reparados:** `packages/api/src/test-utils.ts` agrega `createAuthorizationAwareDb` para mocks Drizzle de autorización (`patient`, `encounter`, `site`, `selectDistinct` de alcance horizontal y fallback de auditoría), usado en routers con enforcement RBAC para evitar mocks frágiles por forma exacta de query. `mfa-policy.ts` reutiliza `context.actor` cuando ya fue resuelto, evitando consultas DB redundantes y reduciendo interferencia de mocks en tests. Suite focal `bun --env-file=apps/server/.env test packages/api/src/security/ packages/api/src/routers/ packages/api/src/ai/` queda en verde: 257 pass, 0 fail.
@@ -212,7 +218,7 @@ Trabajo de hardening RBAC y autorización granular (rama `codex/issue-2-healthca
   - **Profesional y pagador correctos**: consultas/procedimientos usan `procedure_record.performer_id`, medicamentos usan `medication_order.prescriber_id`, otros servicios usan `service_request.requested_by`, con fallback a participantes de la atención cuando existan. `billing_item` se filtra por `payerId`, y las coberturas se filtran por vigencia (`effectiveFrom <= periodTo` y `effectiveTo` nulo o posterior al inicio del periodo).
   - **Servicios y valores exactos**: las consultas se generan desde procedimientos CUPS de consulta (`87/89`) y ya no se duplican como procedimientos. Los totales se calculan en centavos con `bigint`, no con floating point. Los medicamentos separan `unitValue` y `totalValue` desde `billing_item`.
   - **Operaciones RIPS explícitas**: el router `ripsExports.create` valida `operationType` (`FEV_RIPS`, `NC_PARCIAL`, `ND`, `NOTA_AJUSTE_RIPS`, `RIPS_SIN_FACTURA`, `CAPITA_PERIODO`, `CAPITA_FINAL`) y el generador normaliza `tipoNota` (`NC`, `ND`, `NA`, `RS`) según la operación. La UI de `/rips-exports` permite capturar operación, factura, tipo/numero de nota y NIT obligado.
-  - **Trazabilidad por servicio**: `rips_export_encounter` almacena un link por servicio generado (`serviceType`, `serviceConsecutive`, `userConsecutive`). El índice único en schema Drizzle es `(rips_export_id, encounter_id, service_type, service_consecutive)` — incluido en la migración autogenerada `0004_perpetual_wild_child.sql`. **No crear migraciones SQL a mano**: usar `cd packages/db && bun run db:generate` tras cambiar `packages/db/src/schema/`; aplicar con `bun run db:migrate`. Si una base local ya tenía tablas vía `db:push` y falla el índice antiguo `(rips_export_id, encounter_id)`, ejecutar solo `DROP INDEX IF EXISTS ree_export_encounter_unique_idx` antes de regenerar RIPS (o alinear con `db:migrate` / baseline).
+  - **Trazabilidad por servicio**: `rips_export_encounter` almacena un link por servicio generado (`serviceType`, `serviceConsecutive`, `userConsecutive`). El índice único en schema Drizzle es `(rips_export_id, encounter_id, service_type, service_consecutive)` y queda incluido en el baseline de migraciones actual. **No crear migraciones SQL a mano**: usar `cd packages/db && bun run db:generate` tras cambiar `packages/db/src/schema/`; aplicar con `bun run db:migrate`. Si una base local ya tenía tablas vía `db:push` y falla el índice antiguo `(rips_export_id, encounter_id)`, ejecutar solo `DROP INDEX IF EXISTS ree_export_encounter_unique_idx` antes de regenerar RIPS (o alinear con `db:migrate` / baseline).
   - **Preflight ampliado**: el validador local revisa CUPS de consulta contra `CUPSRips`, modalidad, grupo, servicio, diagnóstico CIE10, prestador mínimo y tipo de documento del profesional para consultas/procedimientos/medicamentos/otros servicios.
   - **Errores accionables en generación**: cuando `generatePayload` falla por calidad de datos, la UI muestra un panel persistente con cada issue (`path`, `field`, mensaje y valor actual) además de un toast resumido. El mensaje backend también incluye el primer problema para clientes que solo leen `error.message`.
   - **Navegación desde errores RIPS**: los `path` de errores de generación (`encounters.{id}.consultas.{id}`, `procedimientos`, `medicamentos`, `otrosServicios` y `usuarios.{id}`) se renderizan como links. Abren la atención/paciente correspondiente, seleccionan la pestaña aplicable y hacen scroll al registro específico mediante anchors estables en las tablas.
@@ -674,3 +680,58 @@ Biome's linter will catch most issues automatically. Focus your attention on:
 ---
 
 Most formatting and common issues are automatically fixed by Biome. Run `bun x ultracite fix` before committing to ensure compliance.
+
+---
+
+## Issue #3 — Integridad clínica: historia, firma, versionado, retención y no repudio
+
+Rama: `codex/issue-3-clinical-integrity` | Base: `codex/issue-2-healthcare-security`
+
+| Phase | Estado | Descripción |
+|-------|--------|-------------|
+| 1 | ✅ | Política documental (`clinical-document-policy.ts`) con estados `draft/signed/corrected/voided/archived` y reglas de transición |
+| 2 | ✅ | Firma con no repudio: `signedIpHash`, `signedUserAgent`, `signatureHashSha256`, `signatureMetadataJson` en `clinical_document_version`; `verifyClinicalDocumentSignature` helper |
+| 3 | ✅ | Correcciones inmutables: `requireCorrectable`, cadena `supersedesVersionId`, versión anterior `isCurrent=false` |
+| 4 | ✅ | Anulación vs eliminación: `voidDocumentProcedure` con `voidedAt`/`voidedByUserId`/`voidReason`; `delete` en transacción con cascada de versiones y secciones |
+| 5 | ✅ | Índice electrónico del expediente (`clinical-record-index.ts`) con 12+ fuentes de datos cronológicas; `inArray` filtros para evitar fugas de PHI; anexos por paciente, encuentro, documento, orden |
+| 6 | ✅ | Solicitudes de copia: `patientCopyRequest` extendido con `preparedAt`, `deliveredAt`, `deliveredByUserId`, `exportHashSha256`, `exportStorageKey`, `deliveryEvidenceJson` |
+| 7 | ✅ | Clases de retención y legal hold: `retention.ts` con 9 clases; `legal_hold` tabla; `placeLegalHold` crea/actualiza `retentionRecord`; `liftLegalHold` recalcula flag; `deleteRetentionRecord` bloqueado con hold activo |
+| 8 | ✅ | Cadena de auditoría inmutable: `recordAuditEvent` integra `buildAuditChainEntry`; `sequenceNumber`, `previousHashSha256`, `chainHashSha256` en cada evento; `verifyAuditChain` |
+| 9 | ✅ | UI: Badges de estado `corrected`/`voided`/`archived`, filtros ampliados, banner de anulación, acciones condicionales por estado |
+| 10 | ✅ | Documentación: matriz de integridad en AGENTS.md, gobernanza de retención |
+
+### Validación Issue #3
+
+- `cd packages/db && bun run db:generate` ✅ (baseline `0000_neat_terrax.sql`; sin migración adicional pendiente)
+- `DATABASE_URL=file:$TMP_DB cd packages/db && bun run db:migrate` ✅ en DB temporal limpia
+- SQL directo del baseline contra SQLite + `PRAGMA integrity_check` ✅ (`ok`, 51 tablas)
+- `bun run check-types` ✅
+- `bun x ultracite check` ✅
+- `cd packages/api && bun --env-file=../../apps/server/.env test src/security/ src/routers/ src/services/ src/ai/ src/clinical-document-policy.test.ts` ✅ 336 pass, 0 fail (42 archivos, sin logs `[audit] failed`)
+
+### Resumen de cambios Issue #3
+
+**Backend:**
+- `packages/api/src/clinical-document-policy.ts` — Política documental con estados, transiciones y validaciones
+- `packages/api/src/routers/clinical-documents.ts` — Firma con no repudio (IP, UA, hash), correcciones inmutables, anulación, eliminación física controlada, listado de versiones
+- `packages/api/src/services/clinical-record-index.ts` — Índice electrónico del expediente con 12+ fuentes de datos
+- `packages/api/src/services/retention.ts` — Clases de retención (9 clases) y cálculo de fechas de disposición
+- `packages/api/src/routers/retention-records.ts` — Legal hold: `placeLegalHold`/`liftLegalHold` transaccional, `listLegalHolds`/`listActiveLegalHolds` con `requireEntityListScope`, `updateRetentionRecord` con `retentionClass` validado y `disposalEligibilityDate` recalculado server-side
+- `packages/api/src/security/audit.ts` — Cadena de auditoría inmutable: `getLastAuditChainHash` ordena por `sequenceNumber DESC`, índice único `sequence_number` en schema
+- `packages/api/src/routers/patients.ts` — Endpoint `getClinicalRecordIndex` para índice de paciente
+
+**Base de datos:**
+- Baseline regenerado `packages/db/src/migrations/0000_neat_terrax.sql` desde el schema actual; reemplaza el historial incremental previo para evitar migraciones SQLite inválidas.
+- Incluye firma de versión, campos de solicitudes de copia, tabla `legal_hold`, nulabilidad de `retention_record.disposal_eligibility_date`, cadena de auditoría en `audit_event` y campos de anulación en `clinical_document`.
+
+**Frontend:**
+- `apps/web/src/routes/_authenticated/clinical-documents/index.tsx` — Badges de estado completos (draft/signed/corrected/voided/archived), filtros ampliados
+- `apps/web/src/routes/_authenticated/clinical-documents/$documentId.tsx` — Badges, acciones condicionales por estado (firmar, corregir, anulación), información de versión
+- `apps/web/src/routes/_authenticated/retention-records/` — Adaptación a `disposalEligibilityDate` nullable
+
+**Tests:**
+- `clinical-document-policy.test.ts` (12 tests)
+- `clinical-record-index.test.ts` (10 tests)
+- `retention.test.ts` (15 tests)
+- `retention-records.test.ts` (5 tests: scope listado, place transaccional, lift transaccional, delete bloqueado)
+- Suite ampliada de seguridad, routers, servicios e IA: 336 pass, 0 fail

@@ -53,6 +53,10 @@ function createMockContext(api: Record<string, unknown>): Context {
       actor: actorFromRoleMatrix(CLINICAL_ROLES.SECURITY_ADMIN, {
         userId: session.user.id,
       }),
+      db: createAuthorizationAwareDb({
+        insert: mock(),
+        select: mock(),
+      }) as unknown as Context["db"],
       sessionUser: session.user,
     }),
     auth: { api },
@@ -400,6 +404,10 @@ describe("adminRouter", () => {
       context: {
         ...createTestContext({
           actor: receptionActor,
+          db: createAuthorizationAwareDb({
+            insert: mock(),
+            select: mock(),
+          }) as unknown as Context["db"],
           sessionUser: { id: "patient-user-id", name: "Patient User" },
         }),
         auth: { api: { stopImpersonating } },

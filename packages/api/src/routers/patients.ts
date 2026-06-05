@@ -3,7 +3,6 @@ import { ORPCError } from "@orpc/server";
 import { patient } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
-
 import { recordAuthorizationSuccess } from "../security/audit";
 import { requirePatientListScope } from "../security/authorize";
 import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
@@ -12,6 +11,7 @@ import {
   patientScopedProcedure,
   permissionProcedure,
 } from "../security/procedures";
+import { buildClinicalRecordIndex } from "../services/clinical-record-index";
 import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
@@ -325,10 +325,59 @@ const updatePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     return updatedPatient;
   });
 
+const getClinicalRecordIndexSchema = z.object({
+  dateFrom: z.coerce.date().optional(),
+  dateTo: z.coerce.date().optional(),
+  entityTypes: z.array(z.string()).optional(),
+  id: nonEmptyStringSchema,
+});
+
+const clinicalRecordIndexEntrySchema = z.object({
+  chronologyDate: z.date(),
+  entityId: z.string(),
+  entityType: z.string(),
+  hashSha256: z.string().nullable(),
+  metadata: z.record(z.string(), z.any()),
+  status: z.string(),
+  title: z.string(),
+  versionNo: z.number().nullable(),
+  versionId: z.string().nullable(),
+});
+
+const clinicalRecordIndexSchema = z.object({
+  entries: z.array(clinicalRecordIndexEntrySchema),
+  patient: patientSchema,
+  totalCount: z.number(),
+});
+
+const getClinicalRecordIndexProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(getClinicalRecordIndexSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof getClinicalRecordIndexSchema>).id
+    )
+  )
+  .output(clinicalRecordIndexSchema)
+  .handler(async ({ context, input }) => {
+    const result = await buildClinicalRecordIndex({
+      db: context.db,
+      patientId: input.id,
+      dateFrom: input.dateFrom,
+      dateTo: input.dateTo,
+      entityTypes: input.entityTypes,
+    });
+
+    return result;
+  });
+
 export interface PatientsRouter extends Record<string, AnyRouter> {
   create: typeof createPatientProcedure;
   delete: typeof deletePatientProcedure;
   get: typeof getPatientProcedure;
+  getClinicalRecordIndex: typeof getClinicalRecordIndexProcedure;
   list: typeof listPatientsProcedure;
   update: typeof updatePatientProcedure;
 }
@@ -337,6 +386,7 @@ export const patientsRouter: PatientsRouter = {
   create: createPatientProcedure,
   delete: deletePatientProcedure,
   get: getPatientProcedure,
+  getClinicalRecordIndex: getClinicalRecordIndexProcedure,
   list: listPatientsProcedure,
   update: updatePatientProcedure,
 };
