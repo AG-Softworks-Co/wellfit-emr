@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import { TotpQrDialog, TotpQrDialogTrigger } from "@/components/totp-qr-dialog";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { authClient } from "@/lib/auth-client";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
@@ -43,6 +44,7 @@ function SecuritySettingsPage() {
   const [totpUri, setTotpUri] = useState<string | null>(null);
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
 
   const twoFactorEnabled = session?.user.twoFactorEnabled === true;
 
@@ -52,6 +54,12 @@ function SecuritySettingsPage() {
       document.title = "WellFit EMR";
     };
   }, []);
+
+  useEffect(() => {
+    if (setupStep === "scan" && totpUri) {
+      setQrModalOpen(true);
+    }
+  }, [setupStep, totpUri]);
 
   async function refreshAuthState() {
     await refetchSession();
@@ -81,8 +89,9 @@ function SecuritySettingsPage() {
     setTotpUri(data.totpURI ?? null);
     setBackupCodes(data.backupCodes ?? []);
     setSetupStep("scan");
+    setQrModalOpen(true);
     setPassword("");
-    toast.success("Escanee el código QR o ingrese la clave en su aplicación.");
+    toast.success("Escanee el código QR en su aplicación autenticadora.");
   }
 
   async function handleVerifyTotp() {
@@ -124,6 +133,7 @@ function SecuritySettingsPage() {
     setSetupStep("idle");
     setTotpUri(null);
     setBackupCodes([]);
+    setQrModalOpen(false);
     await refreshAuthState();
     toast.success("Autenticación en dos pasos desactivada.");
   }
@@ -132,6 +142,14 @@ function SecuritySettingsPage() {
     setSetupStep("idle");
     setTotpUri(null);
     setBackupCodes([]);
+    setQrModalOpen(false);
+  }
+
+  function cancelSetup() {
+    setSetupStep("idle");
+    setTotpUri(null);
+    setBackupCodes([]);
+    setQrModalOpen(false);
   }
 
   return (
@@ -204,52 +222,57 @@ function SecuritySettingsPage() {
           </Card>
         ) : null}
 
-        {!twoFactorEnabled && setupStep === "scan" ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Verificar aplicación</CardTitle>
-              <CardDescription>
-                Escanee el URI TOTP en su autenticador o ingrese la clave
-                manual.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {totpUri ? (
-                <p className="break-all rounded-sm border bg-muted/40 p-3 font-mono text-xs">
-                  {totpUri}
-                </p>
-              ) : null}
-              <div className="space-y-2">
-                <Label htmlFor="totp-code">Código de 6 dígitos</Label>
-                <Input
-                  autoComplete="one-time-code"
-                  id="totp-code"
-                  inputMode="numeric"
-                  maxLength={6}
-                  onChange={(e) => setVerifyCode(e.target.value)}
-                  placeholder="000000"
-                  value={verifyCode}
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  disabled={busy}
-                  onClick={handleVerifyTotp}
-                  type="button"
-                >
-                  {busy ? "Verificando..." : "Confirmar código"}
-                </Button>
-                <Button
-                  disabled={busy}
-                  onClick={() => setSetupStep("idle")}
-                  type="button"
-                  variant="outline"
-                >
-                  Cancelar
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+        {!twoFactorEnabled && setupStep === "scan" && totpUri ? (
+          <>
+            <TotpQrDialog
+              onOpenChange={setQrModalOpen}
+              open={qrModalOpen}
+              totpUri={totpUri}
+            />
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Verificar aplicación
+                </CardTitle>
+                <CardDescription>
+                  Escanee el código QR con su autenticador y luego ingrese el
+                  código de 6 dígitos para confirmar.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <TotpQrDialogTrigger onClick={() => setQrModalOpen(true)} />
+                <div className="space-y-2">
+                  <Label htmlFor="totp-code">Código de 6 dígitos</Label>
+                  <Input
+                    autoComplete="one-time-code"
+                    id="totp-code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    onChange={(e) => setVerifyCode(e.target.value)}
+                    placeholder="000000"
+                    value={verifyCode}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    disabled={busy}
+                    onClick={handleVerifyTotp}
+                    type="button"
+                  >
+                    {busy ? "Verificando..." : "Confirmar código"}
+                  </Button>
+                  <Button
+                    disabled={busy}
+                    onClick={cancelSetup}
+                    type="button"
+                    variant="outline"
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </>
         ) : null}
 
         {!twoFactorEnabled && setupStep === "backup" ? (

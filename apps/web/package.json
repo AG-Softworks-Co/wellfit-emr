@@ -34,6 +34,7 @@
     "next-themes": "catalog:",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
+    "react-qr-code": "^2.0.21",
     "sonner": "^2.0.7",
     "streamdown": "^2.5.0",
     "zod": "catalog:"
