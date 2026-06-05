@@ -8,6 +8,8 @@ import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { protectedProcedure } from "../index";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
 import {
   fetchSisproTableState,
   syncRipsReferenceTables,
@@ -238,7 +240,7 @@ const getEntryProcedure = protectedProcedure
     return entry;
   });
 
-const syncTableProcedure = protectedProcedure
+const syncTableProcedure = permissionProcedure(PERMISSIONS.RIPS_SYNC)
   .input(syncTableSchema)
   .output(syncResultSchema)
   .handler(async ({ context, input }) => {
@@ -256,7 +258,7 @@ const syncTableProcedure = protectedProcedure
     return { tableName: input.tableName, inserted, updated };
   });
 
-const syncAllProcedure = protectedProcedure
+const syncAllProcedure = permissionProcedure(PERMISSIONS.RIPS_SYNC)
   .input(z.void().optional())
   .output(syncAllResultSchema)
   .handler(async ({ context }) => {

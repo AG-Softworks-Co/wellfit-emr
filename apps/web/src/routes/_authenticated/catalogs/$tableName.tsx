@@ -7,7 +7,9 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { PERMISSIONS } from "@/lib/permissions";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/catalogs/$tableName")({
@@ -19,6 +21,8 @@ const LIMIT = 100;
 
 function TableEntriesPage() {
   const { tableName } = Route.useParams();
+  const { hasPermission } = useMyAccess();
+  const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [querySearch, setQuerySearch] = useState("");
@@ -73,18 +77,20 @@ function TableEntriesPage() {
       <PageHeader
         actions={
           <div className="flex items-center gap-2">
-            <Button
-              disabled={syncTableMutation.isPending}
-              onClick={() => syncTableMutation.mutate({ tableName })}
-              size="sm"
-              variant="outline"
-            >
-              <RefreshCw
-                className={syncTableMutation.isPending ? "animate-spin" : ""}
-                size={14}
-              />
-              <span className="ml-1.5">Sincronizar tabla</span>
-            </Button>
+            {canSyncRips ? (
+              <Button
+                disabled={syncTableMutation.isPending}
+                onClick={() => syncTableMutation.mutate({ tableName })}
+                size="sm"
+                variant="outline"
+              >
+                <RefreshCw
+                  className={syncTableMutation.isPending ? "animate-spin" : ""}
+                  size={14}
+                />
+                <span className="ml-1.5">Sincronizar tabla</span>
+              </Button>
+            ) : null}
             <Link
               className="inline-flex h-7 items-center justify-center gap-1 rounded-sm border border-input bg-background px-2.5 font-medium text-xs transition-colors hover:bg-muted"
               to="/catalogs"

@@ -251,6 +251,8 @@ function DashboardPage() {
   const canReadPatients = hasPermission(PERMISSIONS.PATIENTS_READ);
   const canReadEncounters = hasPermission(PERMISSIONS.ENCOUNTERS_READ);
   const canReadRips = hasPermission(PERMISSIONS.RIPS_READ);
+  const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
+  const canViewRipsCatalogs = canReadRips || canSyncRips;
   const { data: patientsData, isLoading: patientsLoading } = useQuery({
     ...orpc.patients.list.queryOptions({ input: { limit: 5, offset: 0 } }),
     enabled: !accessLoading && canReadPatients,
@@ -261,7 +263,7 @@ function DashboardPage() {
   });
   const { data: ripsStatus, isLoading: ripsStatusLoading } = useQuery({
     ...orpc.ripsReference.syncStatus.queryOptions(),
-    enabled: !accessLoading && canReadRips,
+    enabled: !accessLoading && canViewRipsCatalogs,
   });
 
   const stats = [

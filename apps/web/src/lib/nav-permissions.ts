@@ -41,7 +41,11 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/rips-exports": PERMISSIONS.RIPS_READ,
   "/ihce-bundles": PERMISSIONS.IHCE_READ,
   "/catalogs": {
-    any: [PERMISSIONS.RIPS_READ, PERMISSIONS.BILLING_READ],
+    any: [
+      PERMISSIONS.RIPS_READ,
+      PERMISSIONS.RIPS_SYNC,
+      PERMISSIONS.BILLING_READ,
+    ],
   },
   "/facilities/organizations": {
     any: [

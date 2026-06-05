@@ -72,7 +72,7 @@ Nuevos endpoints PHI deben usar `permissionProcedure` / `patientScopedProcedure`
 | `clinical_documents.read` / `clinical_documents.write` / `clinical_documents.sign` | Documentos clínicos |
 | `attachments.read` / `attachments.write` / `attachments.download` | Anexos (metadatos, mutación y descarga binaria) |
 | `billing.read` / `billing.write` | Ítems de facturación por atención |
-| `rips.read` / `rips.export` | Exportaciones RIPS |
+| `rips.read` / `rips.sync` / `rips.export` | Catálogos SISPRO (consulta / sincronización / exportación RIPS) |
 | `ihce.read` / `ihce.export` | Bundles IHCE/RDA |
 | `audit.read` / `audit.write_internal` | Bitácora de auditoría |
 | `admin.users.read` / `admin.users.manage` | Usuarios (Better Auth admin) |
@@ -98,7 +98,8 @@ Leyenda: **✓** = concedido por defecto en la matriz estática (`ROLE_PERMISSIO
 | `attachments.download` | ✓ | ✓ | | | ✓ | | ✓ | |
 | `billing.read` | ✓ | | | ✓ | ✓ | | | |
 | `billing.write` | | | | ✓ | | | | |
-| `rips.read` | | | | ✓ | ✓ | | | |
+| `rips.read` | | | | ✓ | ✓ | ✓ | | |
+| `rips.sync` | | | | ✓ | | ✓ | | |
 | `rips.export` | | | | ✓ | | | | |
 | `ihce.read` | ✓ | | | | ✓ | | | |
 | `ihce.export` | ✓ | | | | | | | |

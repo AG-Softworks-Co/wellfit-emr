@@ -6,7 +6,9 @@ import { RefreshCw, Table } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { PERMISSIONS } from "@/lib/permissions";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/catalogs/")({
@@ -15,6 +17,9 @@ export const Route = createFileRoute("/_authenticated/catalogs/")({
 });
 
 function CatalogsPage() {
+  const { hasPermission } = useMyAccess();
+  const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
+
   useEffect(() => {
     document.title = "Catálogos RIPS | WellFit EMR";
     return () => {
@@ -48,23 +53,25 @@ function CatalogsPage() {
 
   type TableItem = NonNullable<typeof data>["tables"][0];
 
+  const syncAllButton = canSyncRips ? (
+    <Button
+      disabled={syncAllMutation.isPending}
+      onClick={() => syncAllMutation.mutate()}
+      size="sm"
+      variant="outline"
+    >
+      <RefreshCw
+        className={syncAllMutation.isPending ? "animate-spin" : ""}
+        size={14}
+      />
+      <span className="ml-1.5">Sincronizar todo</span>
+    </Button>
+  ) : null;
+
   return (
     <div className="flex flex-col">
       <PageHeader
-        actions={
-          <Button
-            disabled={syncAllMutation.isPending}
-            onClick={() => syncAllMutation.mutate()}
-            size="sm"
-            variant="outline"
-          >
-            <RefreshCw
-              className={syncAllMutation.isPending ? "animate-spin" : ""}
-              size={14}
-            />
-            <span className="ml-1.5">Sincronizar todo</span>
-          </Button>
-        }
+        actions={syncAllButton}
         description="Tablas de referencia RIPS sincronizadas con SISPRO"
         icon={Table}
         iconBgClass="bg-violet-100 text-violet-600"
@@ -137,10 +144,26 @@ function CatalogsPage() {
             <div className="mb-3 inline-flex size-10 items-center justify-center bg-muted">
               <Table className="text-muted-foreground" size={20} />
             </div>
-            <p className="font-medium text-sm">Sin catalogos</p>
-            <p className="mt-1 max-w-xs text-muted-foreground text-xs">
-              No se encontraron tablas de referencia RIPS.
+            <p className="font-medium text-sm">Sin catálogos sincronizados</p>
+            <p className="mt-1 max-w-md text-muted-foreground text-xs">
+              {canSyncRips
+                ? "Las tablas de referencia RIPS aún no se han descargado desde SISPRO. Sincronice para habilitar municipios, CUPS, CIE10 y demás códigos en formularios clínicos."
+                : "No se encontraron tablas de referencia RIPS. Solicite a un usuario con permiso de sincronización que actualice los catálogos."}
             </p>
+            {canSyncRips ? (
+              <Button
+                className="mt-4"
+                disabled={syncAllMutation.isPending}
+                onClick={() => syncAllMutation.mutate()}
+                size="sm"
+              >
+                <RefreshCw
+                  className={syncAllMutation.isPending ? "animate-spin" : ""}
+                  size={14}
+                />
+                <span className="ml-1.5">Sincronizar desde SISPRO</span>
+              </Button>
+            ) : null}
           </div>
         )}
       </div>

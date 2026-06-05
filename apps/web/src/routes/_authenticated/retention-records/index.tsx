@@ -21,7 +21,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  getRetentionEntityTypeLabel,
+  RETENTION_ENTITY_TYPE_OPTIONS,
+  RetentionEntitySelect,
+} from "@/components/retention-entity-select";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -31,6 +37,40 @@ export const Route = createFileRoute("/_authenticated/retention-records/")({
 });
 
 const LIMIT = 50;
+
+const RETENTION_CLASS_OPTIONS = [
+  { value: "hc_paper", label: "HC papel" },
+  { value: "hc_digital", label: "HC digital" },
+  { value: "rips", label: "RIPS" },
+  { value: "interoperabilidad", label: "Interoperabilidad" },
+  { value: "imagenes", label: "Imágenes" },
+  { value: "administrativo", label: "Administrativo" },
+  { value: "legal", label: "Legal" },
+] as const;
+
+const LEGAL_HOLD_OPTIONS = [
+  { value: "false", label: "No" },
+  { value: "true", label: "Sí" },
+] as const;
+
+function getRetentionClassLabel(value: string): string | undefined {
+  return RETENTION_CLASS_OPTIONS.find((option) => option.value === value)
+    ?.label;
+}
+
+function getLegalHoldLabel(value: string): string | undefined {
+  return LEGAL_HOLD_OPTIONS.find((option) => option.value === value)?.label;
+}
+
+function getLegalHoldFilterLabel(value: string): string | undefined {
+  if (value === "true") {
+    return "Sí";
+  }
+  if (value === "false") {
+    return "No";
+  }
+  return undefined;
+}
 
 function RetentionRecordsPage() {
   const navigate = useNavigate();
@@ -47,6 +87,8 @@ function RetentionRecordsPage() {
   const [filterEntityId, setFilterEntityId] = useState("");
   const [filterLegalHold, setFilterLegalHold] = useState("");
 
+  const hasListScope = Boolean(filterEntityType && filterEntityId);
+
   useEffect(() => {
     document.title = "Retención documental | WellFit EMR";
     return () => {
@@ -54,19 +96,20 @@ function RetentionRecordsPage() {
     };
   }, []);
 
-  const { data, isLoading } = useQuery(
-    orpc.retentionRecords.list.queryOptions({
+  const { data, isLoading } = useQuery({
+    ...orpc.retentionRecords.list.queryOptions({
       input: {
         limit: LIMIT,
         offset,
         sortDirection: "asc",
-        entityType: filterEntityType || undefined,
-        entityId: filterEntityId || undefined,
+        entityType: filterEntityType,
+        entityId: filterEntityId,
         legalHoldFlag:
           filterLegalHold === "" ? undefined : filterLegalHold === "true",
       },
-    })
-  );
+    }),
+    enabled: hasListScope,
+  });
 
   const createMutation = useMutation({
     ...orpc.retentionRecords.create.mutationOptions(),
@@ -173,7 +216,9 @@ function RetentionRecordsPage() {
       header: "Entidad",
       accessor: (row: { entityType: string; entityId: string }) => (
         <div className="space-y-0.5">
-          <span className="font-medium text-xs">{row.entityType}</span>
+          <span className="font-medium text-xs">
+            {getRetentionEntityTypeLabel(row.entityType) ?? row.entityType}
+          </span>
           <p className="font-mono text-[10px] text-muted-foreground">
             {row.entityId.slice(0, 12)}…
           </p>
@@ -182,7 +227,8 @@ function RetentionRecordsPage() {
     },
     {
       header: "Clase",
-      accessor: (row: { retentionClass: string }) => row.retentionClass,
+      accessor: (row: { retentionClass: string }) =>
+        getRetentionClassLabel(row.retentionClass) ?? row.retentionClass,
     },
     {
       header: "Fecha disparador",
@@ -308,46 +354,38 @@ function RetentionRecordsPage() {
         title="Retención documental"
       />
 
-      {/* Filters */}
-      <div className="mx-6 flex flex-wrap items-end gap-2">
-        <div className="space-y-1">
-          <Label className="text-[10px]">Tipo entidad</Label>
+      <div className="px-6">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2.5 shadow-sm">
           <Select
             onValueChange={(v) => {
               setFilterEntityType(v as string);
+              setFilterEntityId("");
               setOffset(0);
             }}
             value={filterEntityType}
           >
-            <SelectTrigger className="w-40">
-              <SelectValue placeholder="Todos" />
+            <SelectTrigger className="h-8 w-44 bg-background text-xs">
+              <SelectValue placeholder="Tipo de entidad *">
+                {getRetentionEntityTypeLabel(filterEntityType)}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="patient">Paciente</SelectItem>
-              <SelectItem value="encounter">Atención</SelectItem>
-              <SelectItem value="clinical_document">
-                Documento clínico
-              </SelectItem>
-              <SelectItem value="attachment">Anexo</SelectItem>
-              <SelectItem value="rips_export">RIPS</SelectItem>
-              <SelectItem value="ihce_bundle">IHCE</SelectItem>
+              {RETENTION_ENTITY_TYPE_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-[10px]">ID entidad</Label>
-          <Input
-            className="w-48"
-            onChange={(e) => {
-              setFilterEntityId(e.target.value);
+          <RetentionEntitySelect
+            className="h-8 w-56 bg-background text-xs"
+            entityType={filterEntityType}
+            onChange={(nextEntityId) => {
+              setFilterEntityId(nextEntityId);
               setOffset(0);
             }}
-            placeholder="Buscar ID..."
             value={filterEntityId}
           />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-[10px]">Legal hold</Label>
           <Select
             onValueChange={(v) => {
               setFilterLegalHold(v as string);
@@ -355,8 +393,10 @@ function RetentionRecordsPage() {
             }}
             value={filterLegalHold}
           >
-            <SelectTrigger className="w-32">
-              <SelectValue placeholder="Todos" />
+            <SelectTrigger className="h-8 w-32 bg-background text-xs">
+              <SelectValue placeholder="Legal hold">
+                {getLegalHoldFilterLabel(filterLegalHold)}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="">Todos</SelectItem>
@@ -364,22 +404,23 @@ function RetentionRecordsPage() {
               <SelectItem value="false">No</SelectItem>
             </SelectContent>
           </Select>
+          {(filterEntityType || filterEntityId || filterLegalHold) && (
+            <Button
+              className="h-8 gap-1 text-xs"
+              onClick={() => {
+                setFilterEntityType("");
+                setFilterEntityId("");
+                setFilterLegalHold("");
+                setOffset(0);
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              <FilterX size={12} />
+              Limpiar filtros
+            </Button>
+          )}
         </div>
-        {(filterEntityType || filterEntityId || filterLegalHold) && (
-          <Button
-            onClick={() => {
-              setFilterEntityType("");
-              setFilterEntityId("");
-              setFilterLegalHold("");
-              setOffset(0);
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            <FilterX size={14} />
-            Limpiar filtros
-          </Button>
-        )}
       </div>
 
       {showForm && (
@@ -399,31 +440,32 @@ function RetentionRecordsPage() {
               <div className="space-y-1">
                 <Label htmlFor="rr-entity-type">Tipo de entidad *</Label>
                 <Select
-                  onValueChange={(v) => setEntityType(v as string)}
+                  onValueChange={(v) => {
+                    setEntityType(v as string);
+                    setEntityId("");
+                  }}
                   value={entityType}
                 >
                   <SelectTrigger id="rr-entity-type">
-                    <SelectValue placeholder="Seleccionar..." />
+                    <SelectValue placeholder="Seleccionar...">
+                      {getRetentionEntityTypeLabel(entityType)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="patient">Paciente</SelectItem>
-                    <SelectItem value="encounter">Atención</SelectItem>
-                    <SelectItem value="clinical_document">
-                      Documento clínico
-                    </SelectItem>
-                    <SelectItem value="attachment">Anexo</SelectItem>
-                    <SelectItem value="rips_export">RIPS</SelectItem>
-                    <SelectItem value="ihce_bundle">IHCE</SelectItem>
+                    {RETENTION_ENTITY_TYPE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="rr-entity-id">ID entidad *</Label>
-                <Input
-                  autoFocus
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="rr-entity-id">Entidad *</Label>
+                <RetentionEntitySelect
+                  entityType={entityType}
                   id="rr-entity-id"
-                  onChange={(e) => setEntityId(e.target.value)}
-                  placeholder="UUID de la entidad"
+                  onChange={setEntityId}
                   required
                   value={entityId}
                 />
@@ -435,20 +477,16 @@ function RetentionRecordsPage() {
                   value={retentionClass}
                 >
                   <SelectTrigger id="rr-retention-class">
-                    <SelectValue placeholder="Seleccionar..." />
+                    <SelectValue placeholder="Seleccionar...">
+                      {getRetentionClassLabel(retentionClass)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="hc_paper">HC papel</SelectItem>
-                    <SelectItem value="hc_digital">HC digital</SelectItem>
-                    <SelectItem value="rips">RIPS</SelectItem>
-                    <SelectItem value="interoperabilidad">
-                      Interoperabilidad
-                    </SelectItem>
-                    <SelectItem value="imagenes">Imágenes</SelectItem>
-                    <SelectItem value="administrativo">
-                      Administrativo
-                    </SelectItem>
-                    <SelectItem value="legal">Legal</SelectItem>
+                    {RETENTION_CLASS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -469,11 +507,16 @@ function RetentionRecordsPage() {
                   value={legalHold}
                 >
                   <SelectTrigger id="rr-legal-hold">
-                    <SelectValue placeholder="Seleccionar..." />
+                    <SelectValue placeholder="Seleccionar...">
+                      {getLegalHoldLabel(legalHold)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="false">No</SelectItem>
-                    <SelectItem value="true">Sí</SelectItem>
+                    {LEGAL_HOLD_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -509,30 +552,37 @@ function RetentionRecordsPage() {
       )}
 
       <div className="px-6">
-        <DataTable
-          columns={columns}
-          data={data?.items ?? []}
-          emptyDescription="No hay registros de retención documental."
-          emptyTitle="Sin registros"
-          isLoading={isLoading}
-          keyExtractor={(row) => row.id}
-          onRowClick={(row) => {
-            navigate({
-              to: "/retention-records/$recordId",
-              params: { recordId: row.id },
-            });
-          }}
-          pagination={
-            data
-              ? {
-                  limit: LIMIT,
-                  offset,
-                  total: data.total,
-                  onPageChange: setOffset,
-                }
-              : undefined
-          }
-        />
+        {!hasListScope ? (
+          <EmptyState
+            description="Seleccione el tipo de entidad e ingrese su ID para consultar los registros de retención asociados."
+            title="Indique la entidad a consultar"
+          />
+        ) : (
+          <DataTable
+            columns={columns}
+            data={data?.items ?? []}
+            emptyDescription="No hay registros de retención para esta entidad."
+            emptyTitle="Sin registros"
+            isLoading={isLoading}
+            keyExtractor={(row) => row.id}
+            onRowClick={(row) => {
+              navigate({
+                to: "/retention-records/$recordId",
+                params: { recordId: row.id },
+              });
+            }}
+            pagination={
+              data
+                ? {
+                    limit: LIMIT,
+                    offset,
+                    total: data.total,
+                    onPageChange: setOffset,
+                  }
+                : undefined
+            }
+          />
+        )}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
   RIPS_READ: "rips.read",
+  RIPS_SYNC: "rips.sync",
   RIPS_EXPORT: "rips.export",
   IHCE_READ: "ihce.read",
   IHCE_EXPORT: "ihce.export",

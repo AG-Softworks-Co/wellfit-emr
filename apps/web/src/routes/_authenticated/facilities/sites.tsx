@@ -17,11 +17,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wellfit-emr/ui/components/select";
-import { Eye, FilterX, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Building2,
+  Eye,
+  FilterX,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -34,6 +46,8 @@ const LIMIT = 50;
 
 function SitesPage() {
   const navigate = useNavigate();
+  const { hasPermission } = useMyAccess();
+  const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [querySearch, setQuerySearch] = useState("");
@@ -43,6 +57,7 @@ function SitesPage() {
   const [name, setName] = useState("");
   const [siteCode, setSiteCode] = useState("");
   const [organizationId, setOrganizationId] = useState("");
+  const [orgSearch, setOrgSearch] = useState("");
   const [municipalityCode, setMunicipalityCode] = useState("");
   const [municipalitySearch, setMunicipalitySearch] = useState("");
   const [address, setAddress] = useState("");
@@ -82,16 +97,128 @@ function SitesPage() {
     })
   );
 
+  const { data: formOrgsData, isLoading: formOrgsLoading } = useQuery({
+    ...orpc.facilities.listOrganizations.queryOptions({
+      input: {
+        limit: 20,
+        offset: 0,
+        search: orgSearch || undefined,
+      },
+    }),
+    enabled: showForm,
+  });
+
+  const { data: selectedOrganization } = useQuery({
+    ...orpc.facilities.getOrganization.queryOptions({
+      input: { id: organizationId },
+    }),
+    enabled: showForm && Boolean(organizationId),
+  });
+
+  const { data: municipioCatalogData, isLoading: municipioCatalogLoading } =
+    useQuery({
+      ...orpc.ripsReference.listTables.queryOptions({
+        input: {
+          limit: 1,
+          offset: 0,
+          search: "Municipio",
+          onlyActive: false,
+        },
+      }),
+      enabled: showForm,
+    });
+
+  const municipioCatalogReady =
+    municipioCatalogData?.tables.some((table) => table.name === "Municipio") ??
+    false;
+
   const { data: municipalitiesData, isLoading: municipalitiesLoading } =
-    useQuery(
-      orpc.ripsReference.listEntries.queryOptions({
+    useQuery({
+      ...orpc.ripsReference.listEntries.queryOptions({
         input: {
           tableName: "Municipio",
           limit: 20,
           search: municipalitySearch || undefined,
         },
-      })
-    );
+      }),
+      enabled: showForm && municipioCatalogReady,
+    });
+
+  const { data: selectedMunicipality } = useQuery({
+    ...orpc.ripsReference.getEntry.queryOptions({
+      input: {
+        tableName: "Municipio",
+        code: municipalityCode,
+      },
+    }),
+    enabled: showForm && municipioCatalogReady && Boolean(municipalityCode),
+    retry: false,
+  });
+
+  const syncMunicipioMutation = useMutation({
+    ...orpc.ripsReference.syncTable.mutationOptions(),
+    onSuccess: (result) => {
+      toast.success(
+        `Catálogo Municipio sincronizado: ${result.inserted} nuevas, ${result.updated} actualizadas`
+      );
+      queryClient.invalidateQueries({
+        queryKey: orpc.ripsReference.listTables.key(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: orpc.ripsReference.listEntries.key(),
+      });
+    },
+    onError: (error: Error) => {
+      toast.error(`No se pudo sincronizar Municipio: ${error.message}`);
+    },
+  });
+
+  const organizationOptions = useMemo(() => {
+    const options =
+      formOrgsData?.organizations.map((org) => ({
+        value: org.id,
+        label: org.name,
+        description: org.taxId ?? org.repsCode ?? undefined,
+      })) ?? [];
+
+    if (
+      selectedOrganization &&
+      !options.some((option) => option.value === selectedOrganization.id)
+    ) {
+      options.unshift({
+        value: selectedOrganization.id,
+        label: selectedOrganization.name,
+        description:
+          selectedOrganization.taxId ??
+          selectedOrganization.repsCode ??
+          undefined,
+      });
+    }
+
+    return options;
+  }, [formOrgsData?.organizations, selectedOrganization]);
+
+  const municipalityOptions = useMemo(() => {
+    const options =
+      municipalitiesData?.entries.map((entry) => ({
+        value: entry.code,
+        label: entry.name,
+        description: entry.code,
+      })) ?? [];
+
+    if (
+      selectedMunicipality &&
+      !options.some((option) => option.value === selectedMunicipality.code)
+    ) {
+      options.unshift({
+        value: selectedMunicipality.code,
+        label: selectedMunicipality.name,
+        description: selectedMunicipality.code,
+      });
+    }
+
+    return options;
+  }, [municipalitiesData?.entries, selectedMunicipality]);
 
   const createMutation = useMutation({
     ...orpc.facilities.createSite.mutationOptions(),
@@ -100,6 +227,7 @@ function SitesPage() {
       setName("");
       setSiteCode("");
       setOrganizationId("");
+      setOrgSearch("");
       setMunicipalityCode("");
       setMunicipalitySearch("");
       setAddress("");
@@ -132,6 +260,7 @@ function SitesPage() {
       setName("");
       setSiteCode("");
       setOrganizationId("");
+      setOrgSearch("");
       setMunicipalityCode("");
       setMunicipalitySearch("");
       setAddress("");
@@ -150,6 +279,7 @@ function SitesPage() {
     setName("");
     setSiteCode("");
     setOrganizationId("");
+    setOrgSearch("");
     setMunicipalityCode("");
     setMunicipalitySearch("");
     setAddress("");
@@ -160,7 +290,9 @@ function SitesPage() {
     setName(row.name);
     setSiteCode(row.siteCode);
     setOrganizationId(row.organizationId);
+    setOrgSearch("");
     setMunicipalityCode(row.municipalityCode ?? "");
+    setMunicipalitySearch("");
     setAddress(row.address ?? "");
     setShowForm(true);
   }
@@ -168,6 +300,7 @@ function SitesPage() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!(name.trim() && siteCode.trim() && organizationId)) {
+      toast.error("Complete nombre, código de sede y organización");
       return;
     }
     if (editingId) {
@@ -213,28 +346,31 @@ function SitesPage() {
             }}
             size="sm"
           >
-            <Plus size={14} />
-            <span className="ml-1.5">{showForm ? "Cancelar" : "Nueva"}</span>
+            {showForm ? <X size={14} /> : <Plus size={14} />}
+            <span className="ml-1.5">{showForm ? "Cancelar" : "Nueva sede"}</span>
           </Button>
         }
-        description="Administre las sedes de atencion"
+        description="Administre las sedes de atención"
+        icon={Building2}
+        iconBgClass="bg-sky-50 text-sky-600"
         title="Sedes"
       />
 
       <div className="p-6">
         {showForm && (
-          <Card className="mb-6" key={editingId || "new"}>
+          <Card className="mb-6" key={editingId || "new"} size="sm">
             <CardHeader>
               <CardTitle>{editingId ? "Editar sede" : "Nueva sede"}</CardTitle>
             </CardHeader>
             <CardContent>
               <form
-                className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
                 onSubmit={handleCreate}
               >
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label htmlFor="site-name">Nombre *</Label>
                   <Input
+                    autoFocus={!editingId}
                     id="site-name"
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Nombre de la sede"
@@ -242,63 +378,98 @@ function SitesPage() {
                     value={name}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="site-code">Codigo de sede *</Label>
+                <div className="space-y-1">
+                  <Label htmlFor="site-code">Código de sede *</Label>
                   <Input
                     id="site-code"
                     onChange={(e) => setSiteCode(e.target.value)}
-                    placeholder="Codigo interno"
+                    placeholder="Código REPS o interno"
                     required
                     value={siteCode}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="site-org">Organizacion *</Label>
-                  <Select
-                    onValueChange={(v) => setOrganizationId(v as string)}
-                    value={organizationId}
-                  >
-                    <SelectTrigger id="site-org">
-                      <SelectValue placeholder="Seleccionar..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {orgsData?.organizations.map(
-                        (org: { id: string; name: string }) => (
-                          <SelectItem key={org.id} value={org.id}>
-                            {org.name}
-                          </SelectItem>
-                        )
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="site-muni">Codigo municipio</Label>
+                <div className="space-y-1">
+                  <Label htmlFor="site-org">Organización *</Label>
                   <SearchSelect
-                    clearable
-                    emptyMessage="Escribe para buscar"
-                    id="site-muni"
-                    loading={municipalitiesLoading}
-                    onChange={setMunicipalityCode}
-                    onSearchChange={setMunicipalitySearch}
-                    options={
-                      municipalitiesData?.entries.map((entry) => ({
-                        value: entry.code,
-                        label: entry.name,
-                        description: entry.code,
-                      })) ?? []
-                    }
-                    placeholder="Buscar municipio..."
-                    search={municipalitySearch}
-                    value={municipalityCode}
+                    emptyMessage="Escribe para buscar organizaciones"
+                    id="site-org"
+                    loading={formOrgsLoading}
+                    onChange={setOrganizationId}
+                    onSearchChange={setOrgSearch}
+                    options={organizationOptions}
+                    placeholder="Buscar organización..."
+                    required
+                    search={orgSearch}
+                    value={organizationId}
                   />
                 </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="site-addr">Direccion</Label>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label htmlFor="site-muni">Municipio</Label>
+                  {showForm &&
+                  !municipioCatalogLoading &&
+                  !municipioCatalogReady ? (
+                    <div className="space-y-2 rounded-sm border border-amber-200 bg-amber-50/80 px-3 py-2 text-amber-950 text-xs dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                      <p>
+                        El catálogo de municipios no está sincronizado. Los
+                        formularios de sedes requieren códigos SISPRO
+                        actualizados.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canSyncRips ? (
+                          <Button
+                            disabled={syncMunicipioMutation.isPending}
+                            onClick={() =>
+                              syncMunicipioMutation.mutate({
+                                tableName: "Municipio",
+                              })
+                            }
+                            size="xs"
+                            type="button"
+                            variant="outline"
+                          >
+                            <RefreshCw
+                              className={
+                                syncMunicipioMutation.isPending
+                                  ? "animate-spin"
+                                  : ""
+                              }
+                              size={12}
+                            />
+                            <span className="ml-1">Sincronizar Municipio</span>
+                          </Button>
+                        ) : null}
+                        <Link
+                          className="font-medium text-amber-900 underline underline-offset-2 hover:text-amber-950 dark:text-amber-200"
+                          to="/catalogs"
+                        >
+                          Ir a catálogos RIPS
+                        </Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <SearchSelect
+                      clearable
+                      emptyMessage="Escribe para buscar municipios"
+                      disabled={!municipioCatalogReady}
+                      id="site-muni"
+                      loading={
+                        municipioCatalogLoading || municipalitiesLoading
+                      }
+                      onChange={setMunicipalityCode}
+                      onSearchChange={setMunicipalitySearch}
+                      options={municipalityOptions}
+                      placeholder="Buscar municipio..."
+                      search={municipalitySearch}
+                      value={municipalityCode}
+                    />
+                  )}
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label htmlFor="site-addr">Dirección</Label>
                   <Input
                     id="site-addr"
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Direccion fisica"
+                    placeholder="Dirección física de la sede"
                     value={address}
                   />
                 </div>
@@ -333,39 +504,42 @@ function SitesPage() {
           </Card>
         )}
 
-        <div className="mb-4 flex flex-wrap items-end gap-2">
-          <Input
-            className="max-w-xs"
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre o codigo..."
-            value={search}
-          />
-          <div className="space-y-1">
-            <Label className="text-[10px]">Organizacion</Label>
-            <Select
-              onValueChange={(v) => {
-                setFilterOrgId(v as string);
-                setOffset(0);
-              }}
-              value={filterOrgId}
-            >
-              <SelectTrigger className="w-48">
-                <SelectValue placeholder="Todas" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">Todas</SelectItem>
-                {orgsData?.organizations.map(
-                  (org: { id: string; name: string }) => (
-                    <SelectItem key={org.id} value={org.id}>
-                      {org.name}
-                    </SelectItem>
-                  )
-                )}
-              </SelectContent>
-            </Select>
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2.5 shadow-sm">
+          <div className="flex min-w-[12rem] flex-1 items-center gap-2 rounded-sm border bg-background px-2.5 py-1.5 sm:max-w-sm">
+            <Search className="shrink-0 text-muted-foreground" size={14} />
+            <Input
+              className="h-6 border-0 bg-transparent p-0 text-xs focus-visible:ring-0"
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por nombre o código..."
+              value={search}
+            />
           </div>
+          <Select
+            onValueChange={(v) => {
+              setFilterOrgId(v as string);
+              setOffset(0);
+            }}
+            value={filterOrgId}
+          >
+            <SelectTrigger className="h-8 w-48 bg-background text-xs">
+              <SelectValue placeholder="Todas las organizaciones">
+                {filterOrgId ? orgMap.get(filterOrgId) : undefined}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">Todas las organizaciones</SelectItem>
+              {orgsData?.organizations.map(
+                (org: { id: string; name: string }) => (
+                  <SelectItem key={org.id} value={org.id}>
+                    {org.name}
+                  </SelectItem>
+                )
+              )}
+            </SelectContent>
+          </Select>
           {(search || filterOrgId) && (
             <Button
+              className="h-8 gap-1 text-xs"
               onClick={() => {
                 setSearch("");
                 setFilterOrgId("");
@@ -374,7 +548,7 @@ function SitesPage() {
               size="sm"
               variant="ghost"
             >
-              <FilterX size={14} />
+              <FilterX size={12} />
               Limpiar filtros
             </Button>
           )}
@@ -383,7 +557,7 @@ function SitesPage() {
         <DataTable
           columns={[
             {
-              header: "Codigo",
+              header: "Código",
               accessor: (row: Site) => row.siteCode,
             },
             {
@@ -391,7 +565,7 @@ function SitesPage() {
               accessor: (row: Site) => row.name,
             },
             {
-              header: "Organizacion",
+              header: "Organización",
               accessor: (row: Site) => orgMap.get(row.organizationId) ?? "—",
             },
             {
@@ -399,7 +573,7 @@ function SitesPage() {
               accessor: (row: Site) => row.municipalityCode ?? "—",
             },
             {
-              header: "Direccion",
+              header: "Dirección",
               accessor: (row: Site) => row.address ?? "—",
             },
             {
