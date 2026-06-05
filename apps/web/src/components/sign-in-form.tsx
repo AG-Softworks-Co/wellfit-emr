@@ -13,7 +13,7 @@ import Loader from "./loader";
 export default function SignInForm({
   onSwitchToSignUp,
 }: {
-  onSwitchToSignUp: () => void;
+  onSwitchToSignUp?: () => void;
 }) {
   const navigate = useNavigate({
     from: "/",
@@ -149,15 +149,17 @@ export default function SignInForm({
         </form.Subscribe>
       </form>
 
-      <div className="mt-6 text-center">
-        <Button
-          className="text-muted-foreground hover:text-foreground"
-          onClick={onSwitchToSignUp}
-          variant="link"
-        >
-          ¿No tienes una cuenta? Regístrate
-        </Button>
-      </div>
+      {onSwitchToSignUp ? (
+        <div className="mt-6 text-center">
+          <Button
+            className="text-muted-foreground hover:text-foreground"
+            onClick={onSwitchToSignUp}
+            variant="link"
+          >
+            ¿No tienes una cuenta? Regístrate
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

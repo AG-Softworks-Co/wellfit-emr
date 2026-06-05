@@ -23,7 +23,6 @@ import {
   Home,
   PenLine,
   Server,
-  Share2,
   Shield,
   ShieldUser,
   Stethoscope,
@@ -36,6 +35,7 @@ import {
   canAccessRoute,
   QUICK_ACTION_PERMISSIONS,
 } from "@/lib/nav-permissions";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
@@ -44,55 +44,67 @@ export const Route = createFileRoute("/_authenticated/")({
   component: DashboardPage,
 });
 
-function ComplianceSummaryBlock() {
-  const docsQuery = useQuery(
-    orpc.clinicalDocuments.list.queryOptions({
+function ComplianceSummaryBlock({
+  accessLoading,
+  hasPermission,
+}: {
+  accessLoading: boolean;
+  hasPermission: (code: string) => boolean;
+}) {
+  const canReadClinicalDocuments = hasPermission(
+    PERMISSIONS.CLINICAL_DOCUMENTS_READ
+  );
+  const canReadClinicalRecords = hasPermission(
+    PERMISSIONS.CLINICAL_RECORDS_READ
+  );
+  const canReadRips = hasPermission(PERMISSIONS.RIPS_READ);
+
+  const docsQuery = useQuery({
+    ...orpc.clinicalDocuments.list.queryOptions({
       input: { limit: 1, offset: 0, status: "draft" },
-    })
-  );
-  const ripsQuery = useQuery(
-    orpc.ripsExports.list.queryOptions({
+    }),
+    enabled: !accessLoading && canReadClinicalDocuments,
+  });
+  const ripsQuery = useQuery({
+    ...orpc.ripsExports.list.queryOptions({
       input: { limit: 1, offset: 0 },
-    })
-  );
-  const ihceQuery = useQuery(
-    orpc.ihceBundles.list.queryOptions({
-      input: { limit: 1, offset: 0 },
-    })
-  );
-  const interQuery = useQuery(
-    orpc.interconsultations.list.queryOptions({
+    }),
+    enabled: !accessLoading && canReadRips,
+  });
+  const interQuery = useQuery({
+    ...orpc.interconsultations.list.queryOptions({
       input: { limit: 1, offset: 0, status: "requested" },
-    })
-  );
-  const ordersQuery = useQuery(
-    orpc.serviceRequests.list.queryOptions({
+    }),
+    enabled: !accessLoading && canReadClinicalRecords,
+  });
+  const ordersQuery = useQuery({
+    ...orpc.serviceRequests.list.queryOptions({
       input: { limit: 1, offset: 0, status: "active" },
-    })
-  );
+    }),
+    enabled: !accessLoading && canReadClinicalRecords,
+  });
 
   const isLoadingAny =
+    accessLoading ||
     docsQuery.isLoading ||
     ripsQuery.isLoading ||
-    ihceQuery.isLoading ||
     interQuery.isLoading ||
     ordersQuery.isLoading;
 
   const isErrorAny =
     docsQuery.isError ||
     ripsQuery.isError ||
-    ihceQuery.isError ||
     interQuery.isError ||
     ordersQuery.isError;
 
   const draftDocsTotal = docsQuery.data?.total ?? 0;
   const ripsTotal = ripsQuery.data?.total ?? 0;
-  const ihceTotal = ihceQuery.data?.total ?? 0;
   const interTotal = interQuery.data?.total ?? 0;
   const orderTotal = ordersQuery.data?.total ?? 0;
 
-  const totalPending =
-    draftDocsTotal + ripsTotal + ihceTotal + interTotal + orderTotal;
+  const canReadAnyCompliance =
+    canReadClinicalDocuments || canReadClinicalRecords || canReadRips;
+  const totalPending = draftDocsTotal + ripsTotal + interTotal + orderTotal;
 
   if (isLoadingAny) {
     return (
@@ -128,7 +140,7 @@ function ComplianceSummaryBlock() {
     );
   }
 
-  if (totalPending === 0) {
+  if (!canReadAnyCompliance) {
     return (
       <Card>
         <CardHeader className="pb-4">
@@ -138,7 +150,7 @@ function ComplianceSummaryBlock() {
         </CardHeader>
         <CardContent>
           <p className="py-4 text-center text-muted-foreground text-sm">
-            No hay tareas regulatorias pendientes.
+            No tienes permisos para ver resúmenes clínicos o regulatorios.
           </p>
         </CardContent>
       </Card>
@@ -152,16 +164,23 @@ function ComplianceSummaryBlock() {
           <CardTitle className="font-semibold text-base">
             Cumplimiento regulatorio
           </CardTitle>
-          <Link
-            className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
-            to="/regulatory-tasks"
-          >
-            Ver panel
-            <ArrowUpRight size={12} />
-          </Link>
+          {canAccessRoute("/regulatory-tasks", hasPermission) ? (
+            <Link
+              className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
+              to="/regulatory-tasks"
+            >
+              Ver panel
+              <ArrowUpRight size={12} />
+            </Link>
+          ) : null}
         </div>
       </CardHeader>
       <CardContent className="space-y-2">
+        {totalPending === 0 ? (
+          <p className="py-4 text-center text-muted-foreground text-sm">
+            No hay tareas regulatorias pendientes.
+          </p>
+        ) : null}
         {draftDocsTotal > 0 && (
           <div className="flex items-center justify-between rounded-sm border border-amber-200 bg-amber-50/50 p-3 shadow-sm transition-colors hover:bg-amber-50">
             <div className="flex items-center gap-2">
@@ -186,19 +205,6 @@ function ComplianceSummaryBlock() {
               </span>
             </div>
             <span className="font-bold text-sky-700">{ripsTotal}</span>
-          </div>
-        )}
-        {ihceTotal > 0 && (
-          <div className="flex items-center justify-between rounded-sm border border-indigo-200 bg-indigo-50/50 p-3 shadow-sm transition-colors hover:bg-indigo-50">
-            <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-sm bg-indigo-100 text-indigo-600 shadow-md">
-                <Share2 size={14} />
-              </div>
-              <span className="font-medium text-foreground/90 text-sm">
-                IHCE/RDA pendientes
-              </span>
-            </div>
-            <span className="font-bold text-indigo-700">{ihceTotal}</span>
           </div>
         )}
         {interTotal > 0 && (
@@ -242,15 +248,21 @@ function DashboardPage() {
 
   const { session } = Route.useRouteContext();
   const { hasPermission, isLoading: accessLoading } = useMyAccess();
-  const { data: patientsData, isLoading: patientsLoading } = useQuery(
-    orpc.patients.list.queryOptions({ input: { limit: 5, offset: 0 } })
-  );
-  const { data: encountersData, isLoading: encountersLoading } = useQuery(
-    orpc.encounters.list.queryOptions({ input: { limit: 5, offset: 0 } })
-  );
-  const { data: ripsStatus, isLoading: ripsStatusLoading } = useQuery(
-    orpc.ripsReference.syncStatus.queryOptions()
-  );
+  const canReadPatients = hasPermission(PERMISSIONS.PATIENTS_READ);
+  const canReadEncounters = hasPermission(PERMISSIONS.ENCOUNTERS_READ);
+  const canReadRips = hasPermission(PERMISSIONS.RIPS_READ);
+  const { data: patientsData, isLoading: patientsLoading } = useQuery({
+    ...orpc.patients.list.queryOptions({ input: { limit: 5, offset: 0 } }),
+    enabled: !accessLoading && canReadPatients,
+  });
+  const { data: encountersData, isLoading: encountersLoading } = useQuery({
+    ...orpc.encounters.list.queryOptions({ input: { limit: 5, offset: 0 } }),
+    enabled: !accessLoading && canReadEncounters,
+  });
+  const { data: ripsStatus, isLoading: ripsStatusLoading } = useQuery({
+    ...orpc.ripsReference.syncStatus.queryOptions(),
+    enabled: !accessLoading && canReadRips,
+  });
 
   const stats = [
     {
@@ -260,7 +272,8 @@ function DashboardPage() {
       color: "bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300",
       iconBg: "bg-teal-100 dark:bg-teal-900",
       borderLeft: "border-l-teal-400",
-      loading: patientsLoading,
+      loading: accessLoading || patientsLoading,
+      visible: accessLoading || canReadPatients,
     },
     {
       label: "Atenciones del mes",
@@ -269,7 +282,8 @@ function DashboardPage() {
       color: "bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
       iconBg: "bg-sky-100 dark:bg-sky-900",
       borderLeft: "border-l-sky-400",
-      loading: encountersLoading,
+      loading: accessLoading || encountersLoading,
+      visible: accessLoading || canReadEncounters,
     },
     {
       label: "Atenciones activas",
@@ -280,7 +294,8 @@ function DashboardPage() {
       color: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
       iconBg: "bg-amber-100 dark:bg-amber-900",
       borderLeft: "border-l-amber-400",
-      loading: encountersLoading,
+      loading: accessLoading || encountersLoading,
+      visible: accessLoading || canReadEncounters,
     },
     {
       label: "Profesionales activos",
@@ -290,11 +305,12 @@ function DashboardPage() {
       iconBg: "bg-slate-100 dark:bg-slate-800",
       borderLeft: "border-l-slate-400",
       loading: false,
+      visible: true,
     },
-  ];
+  ].filter((stat) => stat.visible);
 
   let encountersContent: React.ReactNode;
-  if (encountersLoading) {
+  if (accessLoading || encountersLoading) {
     encountersContent = (
       <>
         <Skeleton className="h-14 w-full" />
@@ -302,6 +318,12 @@ function DashboardPage() {
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
       </>
+    );
+  } else if (!canReadEncounters) {
+    encountersContent = (
+      <p className="py-6 text-center text-muted-foreground text-sm">
+        No tienes permisos para ver atenciones.
+      </p>
     );
   } else if (encountersData && encountersData.encounters.length > 0) {
     encountersContent = encountersData.encounters.map((enc) => (
@@ -347,7 +369,7 @@ function DashboardPage() {
   }
 
   let patientsContent: React.ReactNode;
-  if (patientsLoading) {
+  if (accessLoading || patientsLoading) {
     patientsContent = (
       <>
         <Skeleton className="h-14 w-full" />
@@ -355,6 +377,12 @@ function DashboardPage() {
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
       </>
+    );
+  } else if (!canReadPatients) {
+    patientsContent = (
+      <p className="py-6 text-center text-muted-foreground text-sm">
+        No tienes permisos para ver pacientes.
+      </p>
     );
   } else if (patientsData && patientsData.patients.length > 0) {
     patientsContent = patientsData.patients.map((pat) => (
@@ -517,13 +545,15 @@ function DashboardPage() {
               <CardTitle className="font-semibold text-base">
                 Atenciones recientes
               </CardTitle>
-              <Link
-                className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
-                to="/encounters"
-              >
-                Ver todas
-                <ArrowUpRight size={12} />
-              </Link>
+              {canReadEncounters ? (
+                <Link
+                  className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
+                  to="/encounters"
+                >
+                  Ver todas
+                  <ArrowUpRight size={12} />
+                </Link>
+              ) : null}
             </div>
           </CardHeader>
           <CardContent className="space-y-2">{encountersContent}</CardContent>
@@ -536,13 +566,15 @@ function DashboardPage() {
               <CardTitle className="font-semibold text-base">
                 Pacientes recientes
               </CardTitle>
-              <Link
-                className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
-                to="/patients"
-              >
-                Ver todos
-                <ArrowUpRight size={12} />
-              </Link>
+              {canReadPatients ? (
+                <Link
+                  className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
+                  to="/patients"
+                >
+                  Ver todos
+                  <ArrowUpRight size={12} />
+                </Link>
+              ) : null}
             </div>
           </CardHeader>
           <CardContent className="space-y-2">{patientsContent}</CardContent>
@@ -586,7 +618,10 @@ function DashboardPage() {
         </Card>
 
         {/* Compliance summary */}
-        <ComplianceSummaryBlock />
+        <ComplianceSummaryBlock
+          accessLoading={accessLoading}
+          hasPermission={hasPermission}
+        />
 
         {/* System status */}
         <Card>
@@ -626,9 +661,11 @@ function DashboardPage() {
                   label: "RIPS",
                   status: ripsStatusLoading
                     ? "Cargando..."
-                    : (ripsStatus?.message ?? "Desconocido"),
+                    : canReadRips
+                      ? (ripsStatus?.message ?? "Desconocido")
+                      : "Sin permiso",
                   ok: ripsStatus?.status === "ok",
-                  pending: ripsStatusLoading,
+                  pending: accessLoading || ripsStatusLoading,
                   icon: FileOutput,
                   iconColor: "text-violet-600",
                   iconBg: "bg-violet-50",

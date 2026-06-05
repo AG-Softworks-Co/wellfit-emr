@@ -1,16 +1,18 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { HeartPulse, Shield } from "lucide-react";
-import { useState } from "react";
 
+import FirstAdminForm from "@/components/first-admin-form";
+import Loader from "@/components/loader";
 import SignInForm from "@/components/sign-in-form";
-import SignUpForm from "@/components/sign-up-form";
+import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/login")({
   component: RouteComponent,
 });
 
 function RouteComponent() {
-  const [showSignIn, setShowSignIn] = useState(false);
+  const bootstrapQuery = useQuery(orpc.bootstrap.status.queryOptions());
 
   return (
     <div className="flex min-h-svh w-full">
@@ -71,10 +73,12 @@ function RouteComponent() {
             </span>
           </div>
 
-          {showSignIn ? (
-            <SignInForm onSwitchToSignUp={() => setShowSignIn(false)} />
+          {bootstrapQuery.isLoading ? (
+            <Loader />
+          ) : bootstrapQuery.data?.requiresBootstrap ? (
+            <FirstAdminForm />
           ) : (
-            <SignUpForm onSwitchToSignIn={() => setShowSignIn(true)} />
+            <SignInForm />
           )}
 
           <p className="mt-8 text-center text-muted-foreground text-xs">

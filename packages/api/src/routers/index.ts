@@ -6,6 +6,7 @@ import { appointmentsRouter } from "./appointments";
 import { attachmentsRouter } from "./attachments";
 import { auditEventsRouter } from "./audit-events";
 import { billingItemsRouter } from "./billing-items";
+import { bootstrapRouter } from "./bootstrap";
 import { clinicalDocumentsRouter } from "./clinical-documents";
 import { clinicalRecordsRouter } from "./clinical-records";
 import { consentsRouter } from "./consents";
@@ -43,6 +44,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   attachments: typeof attachmentsRouter;
   auditEvents: typeof auditEventsRouter;
   billingItems: typeof billingItemsRouter;
+  bootstrap: typeof bootstrapRouter;
   clinicalDocuments: typeof clinicalDocumentsRouter;
   clinicalRecords: typeof clinicalRecordsRouter;
   consents: typeof consentsRouter;
@@ -75,6 +77,7 @@ export const appRouter: AppRouter = {
   appointments: appointmentsRouter,
   attachments: attachmentsRouter,
   auditEvents: auditEventsRouter,
+  bootstrap: bootstrapRouter,
   billingItems: billingItemsRouter,
   clinicalDocuments: clinicalDocumentsRouter,
   clinicalRecords: clinicalRecordsRouter,
