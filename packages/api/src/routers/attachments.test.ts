@@ -2,8 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
-import { actorFromRoleMatrix } from "../security/authorize";
-import { CLINICAL_ROLES } from "../security/permissions";
+import {
+  createAuthorizationAwareDb,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface AttachmentsClient {
@@ -49,24 +51,14 @@ const attachmentLinkRecord = {
   title: "Lab results",
 };
 
-function createEncounterLookupSelect() {
-  const limit = mock(async () => [
-    { patientId: "patient-id", siteId: "site-id" },
-  ]);
-  const where = mock(() => ({ limit }));
-  const from = mock(() => ({ where }));
-  return { from };
-}
-
 function createMockContext(db: MockDb): Context {
+  const authDb = createAuthorizationAwareDb(db);
   return {
     auth: { api: {} },
-    db,
+    db: authDb,
     headers: new Headers(),
     session,
-    actor: actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
-      userId: session.user.id,
-    }),
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -107,7 +99,7 @@ describe("attachmentsRouter", () => {
     const insert = mock(() => ({ values }));
     const db = {
       insert,
-      select: mock(() => createEncounterLookupSelect()),
+      select: mock(),
       update: mock(),
     };
     const client = createAttachmentsClient(db);
@@ -141,15 +133,6 @@ describe("attachmentsRouter", () => {
       return { from };
     });
 
-    let callCount = 0;
-    const scopedSelect = mock((projection?: unknown) => {
-      callCount += 1;
-      if (callCount === 1) {
-        return createEncounterLookupSelect();
-      }
-      return select(projection);
-    });
-
     const auditReturning = mock(async () => [
       {
         actionCode: "attachments.read",
@@ -171,7 +154,7 @@ describe("attachmentsRouter", () => {
 
     const db = {
       insert,
-      select: scopedSelect,
+      select,
       update: mock(),
     };
     const client = createAttachmentsClient(db);

@@ -1,10 +1,32 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { appointment } from "@wellfit-emr/db/schema/clinical";
-import { and, asc, count, desc, eq, gte, like, lte, ne, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  like,
+  lte,
+  ne,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import {
+  requirePatientAccess,
+  requireSiteAccess,
+  requireSiteOrPatientListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+  siteScopedProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -100,6 +122,8 @@ const checkConflictsSchema = z.object({
   scheduledAt: z.coerce.date(),
   durationMinutes: z.number().int().min(5).max(480).default(30),
   excludeAppointmentId: z.string().min(1).optional(),
+  patientId: z.string().min(1).optional(),
+  siteId: z.string().min(1).optional(),
 });
 
 const conflictSchema = z.object({
@@ -135,8 +159,22 @@ function buildListWhere(input: z.infer<typeof listAppointmentsSchema>) {
   return conditions.length > 0 ? and(...conditions) : undefined;
 }
 
-const createAppointmentProcedure = protectedProcedure
+const createAppointmentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(createAppointmentSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createAppointmentSchema>).patientId
+    )
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createAppointmentSchema>).siteId
+    )
+  )
   .output(appointmentSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -158,7 +196,7 @@ const createAppointmentProcedure = protectedProcedure
     return created;
   });
 
-const getAppointmentProcedure = protectedProcedure
+const getAppointmentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(getAppointmentSchema)
   .output(appointmentSchema)
   .handler(async ({ context, input }) => {
@@ -174,13 +212,18 @@ const getAppointmentProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, found.patientId, "read");
+    await requireSiteAccess(context, found.siteId, PERMISSIONS.PATIENTS_READ);
+
     return found;
   });
 
-const listAppointmentsProcedure = protectedProcedure
+const listAppointmentsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listAppointmentsSchema)
   .output(listAppointmentsResponseSchema)
   .handler(async ({ context, input }) => {
+    await requireSiteOrPatientListScope(context, input, "read");
+
     const where = buildListWhere(input);
     const sortColumn = appointment[input.sortBy];
     const orderBy =
@@ -205,7 +248,9 @@ const listAppointmentsProcedure = protectedProcedure
     };
   });
 
-const updateAppointmentProcedure = protectedProcedure
+const updateAppointmentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(updateAppointmentSchema)
   .output(appointmentSchema)
   .handler(async ({ context, input }) => {
@@ -230,6 +275,20 @@ const updateAppointmentProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_WRITE
+    );
+
+    if (data.patientId && data.patientId !== existing.patientId) {
+      await requirePatientAccess(context, data.patientId, "write");
+    }
+    if (data.siteId && data.siteId !== existing.siteId) {
+      await requireSiteAccess(context, data.siteId, PERMISSIONS.PATIENTS_WRITE);
+    }
+
     if (existing.status === "cancelled" || existing.status === "completed") {
       throw new ORPCError("BAD_REQUEST", {
         message: `Cannot update a ${existing.status} appointment.`,
@@ -251,7 +310,9 @@ const updateAppointmentProcedure = protectedProcedure
     return updated;
   });
 
-const cancelAppointmentProcedure = protectedProcedure
+const cancelAppointmentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(cancelAppointmentSchema)
   .output(appointmentSchema)
   .handler(async ({ context, input }) => {
@@ -266,6 +327,13 @@ const cancelAppointmentProcedure = protectedProcedure
         message: "Appointment not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_WRITE
+    );
 
     if (existing.status === "cancelled") {
       throw new ORPCError("BAD_REQUEST", {
@@ -298,12 +366,21 @@ const cancelAppointmentProcedure = protectedProcedure
     return cancelled;
   });
 
-const checkConflictsProcedure = protectedProcedure
+const checkConflictsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(checkConflictsSchema)
   .output(checkConflictsResponseSchema)
   .handler(async ({ context, input }) => {
+    await requireSiteOrPatientListScope(context, input, "read");
+
     const requestedStart = input.scheduledAt.getTime();
     const requestedEnd = requestedStart + input.durationMinutes * 60_000;
+
+    let scopeCondition: SQL | undefined;
+    if (input.siteId) {
+      scopeCondition = eq(appointment.siteId, input.siteId);
+    } else if (input.patientId) {
+      scopeCondition = eq(appointment.patientId, input.patientId);
+    }
 
     const existingAppointments = await context.db
       .select()
@@ -314,7 +391,8 @@ const checkConflictsProcedure = protectedProcedure
           eq(appointment.status, "scheduled"),
           input.excludeAppointmentId
             ? ne(appointment.id, input.excludeAppointmentId)
-            : undefined
+            : undefined,
+          scopeCondition
         )
       );
 

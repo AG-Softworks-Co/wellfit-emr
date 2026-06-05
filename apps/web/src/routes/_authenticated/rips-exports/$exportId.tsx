@@ -34,7 +34,11 @@ import { PageHeader } from "@/components/page-header";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
-import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
+import {
+  orpc,
+  queryClient,
+  withSuppressedAccessDeniedToast,
+} from "@/utils/orpc";
 import {
   extractRipsGenerationIssues,
   handleRipsGenerateSuccess,
@@ -517,7 +521,9 @@ function RipsExportDetailPage() {
               ) : null}
               {canExportRips ? (
                 <Button
-                  disabled={!exportData.payloadJson || validateMutation.isPending}
+                  disabled={
+                    !exportData.payloadJson || validateMutation.isPending
+                  }
                   onClick={() => validateMutation.mutate({ id: exportId })}
                   size="sm"
                   variant="outline"
@@ -532,7 +538,9 @@ function RipsExportDetailPage() {
                 <Button
                   disabled={deleteMutation.isPending}
                   onClick={() => {
-                    if (confirm("¿Eliminar esta exportación permanentemente?")) {
+                    if (
+                      confirm("¿Eliminar esta exportación permanentemente?")
+                    ) {
                       deleteMutation.mutate({ id: exportId });
                     }
                   }}

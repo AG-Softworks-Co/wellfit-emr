@@ -71,7 +71,11 @@ import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
-import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
+import {
+  orpc,
+  queryClient,
+  withSuppressedAccessDeniedToast,
+} from "@/utils/orpc";
 
 const PATIENT_TABS = [
   { id: "timeline", label: "Línea de tiempo", icon: Activity },
@@ -2265,7 +2269,10 @@ function PatientCreateActions({ patientId }: { patientId: string }) {
             />
             <DropdownMenuItem
               render={
-                <Link search={{ documentary: true, patientId }} to="/encounters">
+                <Link
+                  search={{ documentary: true, patientId }}
+                  to="/encounters"
+                >
                   <ClipboardList size={14} />
                   Actualización documental
                 </Link>

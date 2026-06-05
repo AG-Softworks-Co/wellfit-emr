@@ -1,10 +1,12 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { patient } from "@wellfit-emr/db/schema/clinical";
-import { asc, count, desc, eq, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { recordAuthorizationSuccess } from "../security/audit";
+import { requirePatientListScope } from "../security/authorize";
+import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
 import { PERMISSIONS } from "../security/permissions";
 import {
   patientScopedProcedure,
@@ -65,6 +67,7 @@ const listPatientsSchema = z.object({
   limit: z.number().int().min(1).max(100).default(25),
   offset: z.number().int().min(0).default(0),
   search: z.string().min(1).optional(),
+  siteId: z.string().min(1).optional(),
   sortBy: z
     .enum(["createdAt", "birthDate", "firstName", "lastName1"])
     .default("createdAt"),
@@ -170,7 +173,12 @@ const listPatientsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listPatientsSchema)
   .output(listPatientsResponseSchema)
   .handler(async ({ context, input }) => {
-    const where = input.search
+    const listScope = await requirePatientListScope(context, {
+      siteId: input.siteId,
+    });
+    const scopeCondition = patientInListScopeCondition(context.db, listScope);
+
+    const searchCondition = input.search
       ? or(
           like(patient.primaryDocumentNumber, `%${input.search}%`),
           like(patient.firstName, `%${input.search}%`),
@@ -178,6 +186,11 @@ const listPatientsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
           like(patient.lastName2, `%${input.search}%`)
         )
       : undefined;
+
+    const where =
+      scopeCondition && searchCondition
+        ? and(scopeCondition, searchCondition)
+        : (scopeCondition ?? searchCondition);
     const sortColumn = patient[input.sortBy];
     const orderBy =
       input.sortDirection === "asc" ? asc(sortColumn) : desc(sortColumn);
@@ -200,7 +213,12 @@ const listPatientsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
       total: totalRows.at(0)?.value ?? 0,
     };
 
-    recordAuthorizationSuccess(context, PERMISSIONS.PATIENTS_READ, input);
+    recordAuthorizationSuccess(context, PERMISSIONS.PATIENTS_READ, {
+      entityType: "patient",
+      entityId: input.siteId ?? listScope.organizationId ?? null,
+      patientId: null,
+      encounterId: null,
+    });
 
     return result;
   });

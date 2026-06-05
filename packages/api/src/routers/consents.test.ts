@@ -2,6 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
+import {
+  createAuthorizationAwareDb,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface ConsentsClient {
@@ -57,11 +61,13 @@ const dataDisclosureRecord = {
 };
 
 function createMockContext(db: MockDb): Context {
+  const authDb = createAuthorizationAwareDb(db);
   return {
     auth: { api: {} },
-    db,
+    db: authDb,
     headers: new Headers(),
     session,
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -136,13 +142,16 @@ describe("consentsRouter", () => {
   });
 
   test("revokes a consent record", async () => {
+    const selectLimit = mock(async () => [consentRecord]);
+    const selectWhere = mock(() => ({ limit: selectLimit }));
+    const selectFrom = mock(() => ({ where: selectWhere }));
     const returning = mock(async () => [consentRecord]);
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
     const db = {
       insert: mock(),
-      select: mock(),
+      select: mock(() => ({ from: selectFrom })),
       update,
     };
     const client = createConsentsClient(db);
@@ -179,13 +188,16 @@ describe("consentsRouter", () => {
   });
 
   test("revokes a data disclosure authorization", async () => {
+    const selectLimit = mock(async () => [dataDisclosureRecord]);
+    const selectWhere = mock(() => ({ limit: selectLimit }));
+    const selectFrom = mock(() => ({ where: selectWhere }));
     const returning = mock(async () => [dataDisclosureRecord]);
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
     const db = {
       insert: mock(),
-      select: mock(),
+      select: mock(() => ({ from: selectFrom })),
       update,
     };
     const client = createConsentsClient(db);

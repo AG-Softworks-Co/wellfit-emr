@@ -8,12 +8,10 @@ import {
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { recordAuthorizationSuccess } from "../security/audit";
 import { requireMfaForPrivilegedAction } from "../security/mfa-policy";
 import { PERMISSIONS } from "../security/permissions";
-import {
-  auditSuccessAfterInput,
-  permissionProcedure,
-} from "../security/procedures";
+import { permissionProcedure } from "../security/procedures";
 import {
   generateRipsPayload,
   RipsGenerationError,
@@ -115,7 +113,14 @@ const createRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
       })
       .returning();
 
-    return created ?? throwCreateError("RIPS export");
+    const exportRecord = created ?? throwCreateError("RIPS export");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_EXPORT, {
+      entityType: "rips_export",
+      entityId: exportRecord.id,
+    });
+
+    return exportRecord;
   });
 
 const listRipsExportsProcedure = permissionProcedure(PERMISSIONS.RIPS_READ)
@@ -144,12 +149,19 @@ const listRipsExportsProcedure = permissionProcedure(PERMISSIONS.RIPS_READ)
       context.db.select({ value: count() }).from(ripsExport).where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_READ, {
+      entityType: "rips_export",
+      entityId: input.payerId ?? null,
+    });
+
+    return result;
   });
 
 const getByIdSchema = z.object({
@@ -171,6 +183,11 @@ const getRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_READ)
         message: "RIPS export not found.",
       });
     }
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_READ, {
+      entityType: "rips_export",
+      entityId: found.id,
+    });
 
     return found;
   });
@@ -293,7 +310,14 @@ const updateRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
       .where(eq(ripsExport.id, input.id))
       .returning();
 
-    return updated ?? throwCreateError("RIPS export update");
+    const exportRecord = updated ?? throwCreateError("RIPS export update");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_EXPORT, {
+      entityType: "rips_export",
+      entityId: exportRecord.id,
+    });
+
+    return exportRecord;
   });
 
 const deleteRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
@@ -309,6 +333,12 @@ const deleteRipsExportProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
       throw new ORPCError("NOT_FOUND", { message: "RIPS export not found." });
     }
     await context.db.delete(ripsExport).where(eq(ripsExport.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_EXPORT, {
+      entityType: "rips_export",
+      entityId: existing.id,
+    });
+
     return true;
   });
 
@@ -318,7 +348,6 @@ const generatePayloadSchema = z.object({
 
 const generatePayloadProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
   .input(generatePayloadSchema)
-  .use(auditSuccessAfterInput(PERMISSIONS.RIPS_EXPORT))
   .output(ripsExportSchema)
   .handler(async ({ context, input }) => {
     await requireMfaForPrivilegedAction(context, {
@@ -405,7 +434,14 @@ const generatePayloadProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
       .where(eq(ripsExport.id, input.id))
       .returning();
 
-    return updated ?? throwCreateError("RIPS export update");
+    const exportRecord = updated ?? throwCreateError("RIPS export update");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_EXPORT, {
+      entityType: "rips_export",
+      entityId: exportRecord.id,
+    });
+
+    return exportRecord;
   });
 
 const validatePayloadSchema = z.object({
@@ -460,6 +496,11 @@ const validatePayloadProcedure = permissionProcedure(PERMISSIONS.RIPS_EXPORT)
     if (!updated) {
       throwCreateError("RIPS export validation update");
     }
+
+    recordAuthorizationSuccess(context, PERMISSIONS.RIPS_EXPORT, {
+      entityType: "rips_export",
+      entityId: updated.id,
+    });
 
     return {
       export: updated,

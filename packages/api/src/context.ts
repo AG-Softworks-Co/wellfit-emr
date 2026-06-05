@@ -3,23 +3,21 @@ import { db } from "@wellfit-emr/db";
 import { env } from "@wellfit-emr/env/server";
 import type { Context as HonoContext } from "hono";
 
-import {
-  resolveClientIpFromHeaders,
-  type AccessChannel,
-  type ActorAccessContext,
+import type {
+  AccessChannel,
+  ActorAccessContext,
 } from "./security/access-context";
-
-export type { AccessChannel };
+import { resolveClientIpFromHeaders } from "./security/access-context";
 
 export type Auth = typeof auth;
 export type Db = typeof db;
 
 export interface CreateContextOptions {
-  context: HonoContext;
   accessChannel?: AccessChannel;
   clientIp?: string;
-  userAgent?: string;
+  context: HonoContext;
   trustProxy?: boolean;
+  userAgent?: string;
 }
 
 export async function createContext({

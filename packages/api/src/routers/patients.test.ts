@@ -1,7 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import * as authorize from "../security/authorize";
+import * as patientHorizontalScope from "../security/patient-horizontal-scope";
 import { physicianActorForTests } from "../test-utils";
 import { appRouter } from "./index";
 
@@ -71,6 +73,30 @@ function createPatientsClient(db: MockDb): PatientsClient {
   }) as unknown as PatientsClient;
 }
 
+const listScopeSpies: ReturnType<typeof spyOn>[] = [];
+
+afterEach(() => {
+  for (const restore of listScopeSpies.splice(0)) {
+    restore.mockRestore();
+  }
+});
+
+function mockPatientListScope() {
+  listScopeSpies.push(
+    spyOn(authorize, "requirePatientListScope").mockResolvedValue({
+      siteIds: null,
+      organizationId: "test-organization-id",
+    }),
+    spyOn(
+      patientHorizontalScope,
+      "patientInListScopeCondition"
+    ).mockReturnValue(undefined),
+    spyOn(patientHorizontalScope, "loadPatientCareSiteLinks").mockResolvedValue(
+      []
+    )
+  );
+}
+
 describe("patientsRouter", () => {
   test("creates a patient with a generated id", async () => {
     const returning = mock(async () => [patientRecord]);
@@ -115,6 +141,9 @@ describe("patientsRouter", () => {
   });
 
   test("returns NOT_FOUND when a patient does not exist", async () => {
+    spyOn(patientHorizontalScope, "loadPatientCareSiteLinks").mockResolvedValue(
+      []
+    );
     const limit = mock(async () => []);
     const where = mock(() => ({ limit }));
     const from = mock(() => ({ where }));
@@ -136,6 +165,7 @@ describe("patientsRouter", () => {
   });
 
   test("lists patients with pagination metadata", async () => {
+    mockPatientListScope();
     const patientOffset = mock(async () => [patientRecord]);
     const patientLimit = mock(() => ({ offset: patientOffset }));
     const orderBy = mock(() => ({ limit: patientLimit }));
@@ -179,6 +209,7 @@ describe("patientsRouter", () => {
   });
 
   test("rejects empty updates", async () => {
+    mockPatientListScope();
     const patientLookupLimit = mock(async () => [{ id: "patient-id" }]);
     const patientLookupWhere = mock(() => ({ limit: patientLookupLimit }));
     const patientLookupFrom = mock(() => ({ where: patientLookupWhere }));

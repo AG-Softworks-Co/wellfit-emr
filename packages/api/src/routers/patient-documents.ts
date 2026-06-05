@@ -93,7 +93,8 @@ const createPatientDocumentProcedure = permissionProcedure(
   .use(
     patientScopedProcedure(
       PERMISSIONS.PATIENTS_WRITE,
-      (input) => (input as z.infer<typeof createPatientDocumentSchema>).patientId
+      (input) =>
+        (input as z.infer<typeof createPatientDocumentSchema>).patientId
     )
   )
   .output(patientDocumentSchema)
@@ -128,7 +129,9 @@ const createPatientDocumentProcedure = permissionProcedure(
     return created ?? throwCreateError("patient document");
   });
 
-const listPatientDocumentsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+const listPatientDocumentsProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(listPatientDocumentsSchema)
   .use(
     patientScopedProcedure(
@@ -163,7 +166,9 @@ const listPatientDocumentsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_R
     };
   });
 
-const getPatientDocumentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+const getPatientDocumentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(getByIdSchema)
   .output(patientDocumentSchema)
   .handler(async ({ context, input }) => {

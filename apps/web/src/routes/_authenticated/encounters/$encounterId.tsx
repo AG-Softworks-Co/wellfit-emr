@@ -43,6 +43,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -86,6 +87,7 @@ const DEFAULT_TAB = "diagnoses";
 
 export const Route = createFileRoute("/_authenticated/encounters/$encounterId")(
   {
+    beforeLoad: routeAccessBeforeLoad("/encounters"),
     component: EncounterDetailPage,
     validateSearch: (search: Record<string, unknown>) => ({
       tab: typeof search.tab === "string" ? search.tab : undefined,

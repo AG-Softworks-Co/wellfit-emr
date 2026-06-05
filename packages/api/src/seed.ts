@@ -40,6 +40,7 @@ import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
 import { and, eq, like, sql } from "drizzle-orm";
 
 import { appRouter } from "./routers/index";
+import { syncRbacMatrix } from "./security/rbac-sync";
 import {
   createSeedContext,
   ensureSeedUserExists,
@@ -2803,6 +2804,12 @@ export async function runSeed(
   // Ensure seed user exists
   await ensureSeedUserExists(db);
   log("AUTH", `Seed user ready: ${SEED_USER.id}`);
+
+  const rbacSync = await syncRbacMatrix(db);
+  log(
+    "RBAC",
+    `Matrix synced (${rbacSync.permissions.inserted} permissions, ${rbacSync.roles.inserted} roles, ${rbacSync.rolePermissions.inserted} grants inserted)`
+  );
 
   // Sync catalogs first (REQUIRED — no hardcoded codes)
   await syncCatalogs();

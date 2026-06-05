@@ -2,6 +2,9 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import { actorFromRoleMatrix } from "../security/authorize";
+import { CLINICAL_ROLES } from "../security/permissions";
+import { createAuthorizationAwareDb, createTestContext } from "../test-utils";
 import { appRouter } from "./index";
 
 interface AdminClient {
@@ -46,9 +49,13 @@ const session = {
 
 function createMockContext(api: Record<string, unknown>): Context {
   return {
-    auth: {
-      api,
-    },
+    ...createTestContext({
+      actor: actorFromRoleMatrix(CLINICAL_ROLES.SECURITY_ADMIN, {
+        userId: session.user.id,
+      }),
+      sessionUser: session.user,
+    }),
+    auth: { api },
     headers,
     session,
   } as Context;
@@ -311,8 +318,32 @@ describe("adminRouter", () => {
       session: { token: "impersonated-token" },
       user: { id: "user-id" },
     }));
+    const supportActor = actorFromRoleMatrix(CLINICAL_ROLES.SUPPORT, {
+      userId: session.user.id,
+    });
     const client = createRouterClient(appRouter, {
-      context: createMockContext({ impersonateUser }),
+      context: {
+        ...createTestContext({
+          actor: supportActor,
+          db: createAuthorizationAwareDb({
+            insert: mock(),
+            select: mock(),
+          }) as unknown as Context["db"],
+          sessionUser: {
+            ...session.user,
+            twoFactorEnabled: true,
+          },
+        }),
+        auth: { api: { impersonateUser } },
+        headers,
+        session: {
+          ...session,
+          user: {
+            ...session.user,
+            twoFactorEnabled: true,
+          },
+        },
+      } as unknown as Context,
     }) as unknown as AdminClient;
 
     const result = await client.admin.impersonateUser({ userId: "user-id" });
@@ -333,7 +364,16 @@ describe("adminRouter", () => {
       user: { id: "admin-id" },
     }));
     const client = createRouterClient(appRouter, {
-      context: createMockContext({ stopImpersonating }),
+      context: {
+        ...createMockContext({ stopImpersonating }),
+        session: {
+          ...session,
+          session: {
+            ...session.session,
+            impersonatedBy: "support-user-id",
+          },
+        },
+      },
     }) as unknown as AdminClient;
 
     const result = await client.admin.stopImpersonating();
@@ -345,6 +385,77 @@ describe("adminRouter", () => {
     expect(stopImpersonating).toHaveBeenCalledWith({
       headers,
     });
+  });
+
+  test("stopImpersonating succeeds without support.impersonate on impersonated actor", async () => {
+    const stopImpersonating = mock(async () => ({
+      session: { token: "support-token" },
+      user: { id: "support-user-id" },
+    }));
+    const receptionActor = actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+      userId: "patient-user-id",
+    });
+
+    const client = createRouterClient(appRouter, {
+      context: {
+        ...createTestContext({
+          actor: receptionActor,
+          sessionUser: { id: "patient-user-id", name: "Patient User" },
+        }),
+        auth: { api: { stopImpersonating } },
+        headers,
+        session: {
+          user: {
+            id: "patient-user-id",
+            email: "patient@example.com",
+            name: "Patient User",
+          },
+          session: {
+            id: "impersonation-session",
+            token: "impersonation-token",
+            userId: "patient-user-id",
+            impersonatedBy: "support-user-id",
+            expiresAt: new Date("2026-12-31T00:00:00.000Z"),
+            createdAt: new Date("2026-06-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+          },
+        },
+      } as unknown as Context,
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.stopImpersonating();
+
+    expect(result).toEqual({
+      session: { token: "support-token" },
+      user: { id: "support-user-id" },
+    });
+    expect(stopImpersonating).toHaveBeenCalledWith({ headers });
+  });
+
+  test("stopImpersonating rejects when session is not impersonating", async () => {
+    const stopImpersonating = mock(() => {
+      throw new Error("stopImpersonating should not be called");
+    });
+    const receptionActor = actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+      userId: "patient-user-id",
+    });
+
+    const client = createRouterClient(appRouter, {
+      context: createTestContext({
+        actor: receptionActor,
+        sessionUser: { id: "patient-user-id" },
+      }),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.stopImpersonating();
+      throw new Error("Expected stopImpersonating to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
+    }
+
+    expect(stopImpersonating).not.toHaveBeenCalled();
   });
 
   test("forwards removeUser body to Better Auth", async () => {

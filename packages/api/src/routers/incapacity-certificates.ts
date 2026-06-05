@@ -1,10 +1,22 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { incapacityCertificate } from "@wellfit-emr/db/schema/clinical";
+import {
+  encounter,
+  incapacityCertificate,
+} from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  requireEncounterAccess,
+  requirePatientOrEncounterListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -56,10 +68,37 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createIncapacityCertificateProcedure = protectedProcedure
+const createIncapacityCertificateProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createIncapacityCertificateSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createIncapacityCertificateSchema>).encounterId
+    )
+  )
   .output(incapacityCertificateSchema)
   .handler(async ({ context, input }) => {
+    const [foundEncounter] = await context.db
+      .select({ patientId: encounter.patientId })
+      .from(encounter)
+      .where(eq(encounter.id, input.encounterId))
+      .limit(1);
+
+    if (!foundEncounter) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Encounter not found.",
+      });
+    }
+
+    if (foundEncounter.patientId !== input.patientId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "patientId does not match encounter.",
+      });
+    }
+
     const [created] = await context.db
       .insert(incapacityCertificate)
       .values({
@@ -71,10 +110,14 @@ const createIncapacityCertificateProcedure = protectedProcedure
     return created ?? throwCreateError("incapacity certificate");
   });
 
-const listIncapacityCertificatesProcedure = protectedProcedure
+const listIncapacityCertificatesProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(listIncapacityCertificatesSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    await requirePatientOrEncounterListScope(context, input, "read");
+
     const filters = [
       input.patientId
         ? eq(incapacityCertificate.patientId, input.patientId)
@@ -104,19 +147,30 @@ const listIncapacityCertificatesProcedure = protectedProcedure
         .where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "incapacity_certificate",
+      entityId: input.encounterId ?? input.patientId ?? null,
+      patientId: input.patientId ?? null,
+      encounterId: input.encounterId ?? null,
+    });
+
+    return result;
   });
 
 const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getIncapacityCertificateProcedure = protectedProcedure
+const getIncapacityCertificateProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(getByIdSchema)
   .output(incapacityCertificateSchema)
   .handler(async ({ context, input }) => {
@@ -132,10 +186,21 @@ const getIncapacityCertificateProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, found.encounterId, "read");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "incapacity_certificate",
+      entityId: found.id,
+      patientId: found.patientId,
+      encounterId: found.encounterId,
+    });
+
     return found;
   });
 
-const deleteIncapacityCertificateProcedure = protectedProcedure
+const deleteIncapacityCertificateProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -149,9 +214,20 @@ const deleteIncapacityCertificateProcedure = protectedProcedure
         message: "Incapacity certificate not found.",
       });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db
       .delete(incapacityCertificate)
       .where(eq(incapacityCertificate.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "incapacity_certificate",
+      entityId: existing.id,
+      patientId: existing.patientId,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 

@@ -4,7 +4,12 @@ import { patientCopyRequest } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requirePatientAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -38,7 +43,7 @@ const createPatientCopyRequestSchema = z.object({
 const listPatientCopyRequestsSchema = z.object({
   limit: z.number().int().min(1).max(100).default(25),
   offset: z.number().int().min(0).default(0),
-  patientId: z.string().min(1).optional(),
+  patientId: nonEmptyStringSchema,
   sortDirection: z.enum(["asc", "desc"]).default("desc"),
   status: z.string().min(1).optional(),
 });
@@ -82,8 +87,17 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createPatientCopyRequestProcedure = protectedProcedure
+const createPatientCopyRequestProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(createPatientCopyRequestSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createPatientCopyRequestSchema>).patientId
+    )
+  )
   .output(patientCopyRequestSchema)
   .handler(async ({ context, input }) => {
     const createdAt = new Date();
@@ -99,7 +113,9 @@ const createPatientCopyRequestProcedure = protectedProcedure
     return created ?? throwCreateError("patient copy request");
   });
 
-const getPatientCopyRequestProcedure = protectedProcedure
+const getPatientCopyRequestProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(getByIdSchema)
   .output(patientCopyRequestSchema)
   .handler(async ({ context, input }) => {
@@ -115,17 +131,26 @@ const getPatientCopyRequestProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, found.patientId, "read");
+
     return found;
   });
 
-const listPatientCopyRequestsProcedure = protectedProcedure
+const listPatientCopyRequestsProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(listPatientCopyRequestsSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) =>
+        (input as z.infer<typeof listPatientCopyRequestsSchema>).patientId
+    )
+  )
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     const filters = [
-      input.patientId
-        ? eq(patientCopyRequest.patientId, input.patientId)
-        : undefined,
+      eq(patientCopyRequest.patientId, input.patientId),
       input.status ? eq(patientCopyRequest.status, input.status) : undefined,
     ].filter((filter) => filter !== undefined);
 
@@ -157,11 +182,30 @@ const listPatientCopyRequestsProcedure = protectedProcedure
     };
   });
 
-const updatePatientCopyRequestProcedure = protectedProcedure
+const updatePatientCopyRequestProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(updatePatientCopyRequestSchema)
   .output(patientCopyRequestSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    const [existing] = await context.db
+      .select({ patientId: patientCopyRequest.patientId })
+      .from(patientCopyRequest)
+      .where(eq(patientCopyRequest.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Patient copy request not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    if (values.patientId !== existing.patientId) {
+      await requirePatientAccess(context, values.patientId, "write");
+    }
+
     const [updated] = await context.db
       .update(patientCopyRequest)
       .set(values)
@@ -177,10 +221,24 @@ const updatePatientCopyRequestProcedure = protectedProcedure
     return updated;
   });
 
-const updateStatusProcedure = protectedProcedure
+const updateStatusProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(updateStatusSchema)
   .output(patientCopyRequestSchema)
   .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select({ patientId: patientCopyRequest.patientId })
+      .from(patientCopyRequest)
+      .where(eq(patientCopyRequest.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Patient copy request not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     const [updated] = await context.db
       .update(patientCopyRequest)
       .set({ status: input.status })
@@ -196,7 +254,9 @@ const updateStatusProcedure = protectedProcedure
     return updated;
   });
 
-const deletePatientCopyRequestProcedure = protectedProcedure
+const deletePatientCopyRequestProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -210,6 +270,9 @@ const deletePatientCopyRequestProcedure = protectedProcedure
         message: "Patient copy request not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     await context.db
       .delete(patientCopyRequest)
       .where(eq(patientCopyRequest.id, input.id));

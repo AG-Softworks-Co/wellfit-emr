@@ -37,9 +37,11 @@ import { z } from "zod";
 import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/patient-requests/")({
+  beforeLoad: routeAccessBeforeLoad("/patient-requests"),
   component: PatientRequestsPage,
 });
 
@@ -504,17 +506,18 @@ function PatientRequestsPage() {
       label: `${p.firstName} ${p.lastName1}`,
     })) ?? [];
 
-  const { data, isLoading } = useQuery(
-    orpc.patientCopyRequests.list.queryOptions({
+  const { data, isLoading } = useQuery({
+    ...orpc.patientCopyRequests.list.queryOptions({
       input: {
         limit: LIMIT,
         offset,
         sortDirection: "desc",
-        patientId: filterPatientId || undefined,
+        patientId: filterPatientId,
         status: filterStatus || undefined,
       },
-    })
-  );
+    }),
+    enabled: Boolean(filterPatientId),
+  });
 
   const updateStatusMutation = useMutation({
     ...orpc.patientCopyRequests.updateStatus.mutationOptions(),

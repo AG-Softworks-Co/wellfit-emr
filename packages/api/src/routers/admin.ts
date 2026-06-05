@@ -1,13 +1,15 @@
 import type { AnyRouter } from "@orpc/server";
 import { z } from "zod";
 
+import { protectedProcedure } from "../index";
+import {
+  recordImpersonationEnd,
+  recordImpersonationStart,
+  requireActiveImpersonationSession,
+} from "../security/impersonation";
 import { requireMfaForPrivilegedAction } from "../security/mfa-policy";
 import { PERMISSIONS } from "../security/permissions";
-import {
-  adminProcedure,
-  auditSuccessAfterInput,
-  permissionProcedure,
-} from "../security/procedures";
+import { adminProcedure, permissionProcedure } from "../security/procedures";
 
 const roleValueSchema = z.enum(["admin", "user"]);
 const roleSchema = z.union([roleValueSchema, z.array(roleValueSchema)]);
@@ -283,7 +285,6 @@ const impersonateUserProcedure = permissionProcedure(
   PERMISSIONS.SUPPORT_IMPERSONATE
 )
   .input(userIdSchema)
-  .use(auditSuccessAfterInput(PERMISSIONS.SUPPORT_IMPERSONATE))
   .output(sessionResponseSchema)
   .handler(async ({ context, input }): Promise<SessionResponse> => {
     await requireMfaForPrivilegedAction(context, {
@@ -294,17 +295,21 @@ const impersonateUserProcedure = permissionProcedure(
       body: input,
       headers: context.headers,
     });
+
+    recordImpersonationStart(context, input.userId);
     return result;
   });
 
-const stopImpersonatingProcedure = permissionProcedure(
-  PERMISSIONS.SUPPORT_IMPERSONATE
-)
+const stopImpersonatingProcedure = protectedProcedure
   .output(sessionResponseSchema)
   .handler(async ({ context }): Promise<SessionResponse> => {
+    const activeImpersonation = requireActiveImpersonationSession(context);
+
     const result = await context.auth.api.stopImpersonating({
       headers: context.headers,
     });
+
+    recordImpersonationEnd(context, activeImpersonation);
     return result;
   });
 

@@ -36,6 +36,7 @@
     "db:migrate": "turbo -F @wellfit-emr/db db:migrate",
     "db:local": "turbo -F @wellfit-emr/db db:local",
     "seed": "cd packages/api && bun --env-file=../../apps/server/.env src/seed.ts",
+    "sync-rbac": "cd packages/api && bun --env-file=../../apps/server/.env run sync-rbac",
     "check": "ultracite check",
     "fix": "ultracite fix"
   },

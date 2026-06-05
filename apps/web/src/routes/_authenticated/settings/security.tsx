@@ -17,9 +17,11 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { authClient } from "@/lib/auth-client";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/settings/security")({
+  beforeLoad: routeAccessBeforeLoad("/settings/security"),
   component: SecuritySettingsPage,
 });
 
@@ -71,7 +73,9 @@ function SecuritySettingsPage() {
     });
     setBusy(false);
     if (error) {
-      toast.error(error.message || "No se pudo iniciar la configuración de 2FA.");
+      toast.error(
+        error.message || "No se pudo iniciar la configuración de 2FA."
+      );
       return;
     }
     setTotpUri(data.totpURI ?? null);
@@ -178,8 +182,8 @@ function SecuritySettingsPage() {
             <CardHeader>
               <CardTitle className="text-base">Activar 2FA</CardTitle>
               <CardDescription>
-                Use una aplicación autenticadora (Google Authenticator, 1Password,
-                etc.). Se le pedirá su contraseña actual.
+                Use una aplicación autenticadora (Google Authenticator,
+                1Password, etc.). Se le pedirá su contraseña actual.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -205,7 +209,8 @@ function SecuritySettingsPage() {
             <CardHeader>
               <CardTitle className="text-base">Verificar aplicación</CardTitle>
               <CardDescription>
-                Escanee el URI TOTP en su autenticador o ingrese la clave manual.
+                Escanee el URI TOTP en su autenticador o ingrese la clave
+                manual.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -227,7 +232,11 @@ function SecuritySettingsPage() {
                 />
               </div>
               <div className="flex gap-2">
-                <Button disabled={busy} onClick={handleVerifyTotp} type="button">
+                <Button
+                  disabled={busy}
+                  onClick={handleVerifyTotp}
+                  type="button"
+                >
                   {busy ? "Verificando..." : "Confirmar código"}
                 </Button>
                 <Button

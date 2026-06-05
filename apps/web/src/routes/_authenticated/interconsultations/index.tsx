@@ -39,7 +39,11 @@ import { z } from "zod";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
-import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
+import {
+  orpc,
+  queryClient,
+  withSuppressedAccessDeniedToast,
+} from "@/utils/orpc";
 
 const searchSchema = z.object({
   encounterId: z.string().optional(),

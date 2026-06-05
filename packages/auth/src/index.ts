@@ -4,8 +4,7 @@ import * as schema from "@wellfit-emr/db/schema/auth";
 import { env } from "@wellfit-emr/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { admin } from "better-auth/plugins";
-import { twoFactor } from "better-auth/plugins";
+import { admin, twoFactor } from "better-auth/plugins";
 
 const APP_NAME = "WellFit EMR";
 

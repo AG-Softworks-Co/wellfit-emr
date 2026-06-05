@@ -11,7 +11,8 @@
   },
   "scripts": {
     "test": "bun test",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "sync-rbac": "bun src/sync-rbac.ts"
   },
   "dependencies": {
     "@ai-sdk/fireworks": "^2.0.46",
@@ -32,6 +33,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@libsql/client": "catalog:",
     "@wellfit-emr/config": "workspace:*",
     "hono": "catalog:",
     "typescript": "catalog:"

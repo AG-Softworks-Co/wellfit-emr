@@ -1,12 +1,15 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
-import type { Context } from "@wellfit-emr/api/context";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
+import type { AuthenticatedContext, Context } from "@wellfit-emr/api/context";
 import * as auditModule from "@wellfit-emr/api/security/audit";
-import { PERMISSIONS } from "@wellfit-emr/api/security/permissions";
+import * as authorizeModule from "@wellfit-emr/api/security/authorize";
+import { actorFromRoleMatrix } from "@wellfit-emr/api/security/authorize";
+import {
+  CLINICAL_ROLES,
+  PERMISSIONS,
+} from "@wellfit-emr/api/security/permissions";
 import type { Context as HonoContext } from "hono";
 import { z } from "zod";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
 import * as honoSecurity from "./hono-security";
 
 const CHAT_REQUIRES_PATIENT_MESSAGE =
@@ -152,6 +155,113 @@ describe("chat patient context", () => {
     );
     if (!honoSecurity.isHonoResponse(result)) {
       expect(result.permission).toBe(PERMISSIONS.PATIENTS_READ);
+    }
+
+    patientAccess.mockRestore();
+  });
+});
+
+describe("requireHonoPatientDocumentDownload", () => {
+  const documentId = "doc-123";
+  const mockDocument = {
+    id: documentId,
+    patientId: "patient-456",
+    storageKey: "patient-documents/patient-456/file.pdf",
+    mimeType: "application/pdf",
+    originalFileName: "informe.pdf",
+    sizeBytes: 1024,
+    status: "completed",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    uploadedByUserId: "user-1",
+    summaryText: null,
+    summaryJson: null,
+    extractedText: null,
+    errorMessage: null,
+  };
+
+  function createContextWithDocument(
+    actor: ReturnType<typeof actorFromRoleMatrix>
+  ): AuthenticatedContext {
+    return {
+      ...createAuthenticatedContext(),
+      actor,
+      accessChannel: "download",
+      db: {
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: () => Promise.resolve([mockDocument]),
+            }),
+          }),
+        }),
+      },
+    } as unknown as AuthenticatedContext;
+  }
+
+  test("billing with patients.read and attachments.read cannot download", async () => {
+    const recordDenied = spyOn(
+      auditModule,
+      "recordAuthorizationDenied"
+    ).mockImplementation(() => undefined);
+    const c = createMockHono();
+    const billingActor = actorFromRoleMatrix(CLINICAL_ROLES.BILLING);
+
+    expect(billingActor.permissions.has(PERMISSIONS.PATIENTS_READ)).toBe(true);
+    expect(billingActor.permissions.has(PERMISSIONS.ATTACHMENTS_READ)).toBe(
+      true
+    );
+    expect(billingActor.permissions.has(PERMISSIONS.ATTACHMENTS_DOWNLOAD)).toBe(
+      false
+    );
+
+    const result = await honoSecurity.requireHonoPatientDocumentDownload(
+      c,
+      createContextWithDocument(billingActor),
+      documentId
+    );
+
+    expect(honoSecurity.isHonoResponse(result)).toBe(true);
+    if (honoSecurity.isHonoResponse(result)) {
+      expect(result.status).toBe(404);
+      expect(await result.json()).toEqual({ error: "Document not found." });
+    }
+    expect(recordDenied).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: billingActor }),
+      PERMISSIONS.ATTACHMENTS_DOWNLOAD,
+      expect.objectContaining({
+        entityId: documentId,
+        entityType: "patient_document",
+        patientId: mockDocument.patientId,
+      })
+    );
+
+    recordDenied.mockRestore();
+  });
+
+  test("physician with attachments.download delegates patient read scope", async () => {
+    const c = createMockHono();
+    const physicianActor = actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN);
+    const patientAccess = spyOn(
+      authorizeModule,
+      "requirePatientAccess"
+    ).mockResolvedValue(physicianActor);
+
+    const context = createContextWithDocument(physicianActor);
+    const result = await honoSecurity.requireHonoPatientDocumentDownload(
+      c,
+      context,
+      documentId
+    );
+
+    expect(patientAccess).toHaveBeenCalledWith(
+      context,
+      mockDocument.patientId,
+      "read"
+    );
+    if (!honoSecurity.isHonoResponse(result)) {
+      expect(result.permission).toBe(PERMISSIONS.ATTACHMENTS_DOWNLOAD);
+      expect(result.document.id).toBe(documentId);
     }
 
     patientAccess.mockRestore();

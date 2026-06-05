@@ -4,7 +4,16 @@ import { billingItem, encounter, payer } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  requireEncounterAccess,
+  requireEncounterListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const moneySchema = z.string().regex(/^\d+(\.\d{1,2})?$/, {
@@ -88,8 +97,16 @@ function mapBillingRow(row: {
   };
 }
 
-const createBillingItemProcedure = protectedProcedure
+const createBillingItemProcedure = permissionProcedure(
+  PERMISSIONS.BILLING_WRITE
+)
   .input(createBillingItemSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.BILLING_WRITE,
+      (input) => (input as z.infer<typeof createBillingItemSchema>).encounterId
+    )
+  )
   .output(billingItemSchema)
   .handler(async ({ context, input }) => {
     const [foundEncounter] = await context.db
@@ -140,13 +157,35 @@ const createBillingItemProcedure = protectedProcedure
     return found ? mapBillingRow(found) : throwCreateError("billing item");
   });
 
-const updateBillingItemProcedure = protectedProcedure
+const updateBillingItemProcedure = permissionProcedure(
+  PERMISSIONS.BILLING_WRITE
+)
   .input(updateBillingItemSchema)
   .output(billingItemSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    const [existing] = await context.db
+      .select({ encounterId: billingItem.encounterId })
+      .from(billingItem)
+      .where(eq(billingItem.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Billing item not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+    if (values.encounterId !== existing.encounterId) {
+      await requireEncounterAccess(context, values.encounterId, "write");
+    }
+
     const [foundEncounter] = await context.db
-      .select({ encounterType: encounter.encounterType })
+      .select({
+        encounterType: encounter.encounterType,
+        patientId: encounter.patientId,
+      })
       .from(encounter)
       .where(eq(encounter.id, values.encounterId))
       .limit(1);
@@ -191,13 +230,26 @@ const updateBillingItemProcedure = protectedProcedure
       .where(eq(billingItem.id, updated.id))
       .limit(1);
 
-    return found ? mapBillingRow(found) : throwCreateError("billing item");
+    const mapped = found
+      ? mapBillingRow(found)
+      : throwCreateError("billing item");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.BILLING_WRITE, {
+      entityType: "billing_item",
+      entityId: mapped.id,
+      patientId: foundEncounter.patientId,
+      encounterId: mapped.encounterId,
+    });
+
+    return mapped;
   });
 
-const listBillingItemsProcedure = protectedProcedure
+const listBillingItemsProcedure = permissionProcedure(PERMISSIONS.BILLING_READ)
   .input(listBillingItemsSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    await requireEncounterListScope(context, input.encounterId, "read");
+
     const filters = [
       input.encounterId
         ? eq(billingItem.encounterId, input.encounterId)
@@ -226,15 +278,25 @@ const listBillingItemsProcedure = protectedProcedure
       context.db.select({ value: count() }).from(billingItem).where(where),
     ]);
 
-    return {
+    const result = {
       items: rows.map(mapBillingRow),
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.BILLING_READ, {
+      entityType: "billing_item",
+      entityId: input.encounterId ?? input.payerId ?? null,
+      encounterId: input.encounterId ?? null,
+    });
+
+    return result;
   });
 
-const deleteBillingItemProcedure = protectedProcedure
+const deleteBillingItemProcedure = permissionProcedure(
+  PERMISSIONS.BILLING_WRITE
+)
   .input(deleteBillingItemSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -250,7 +312,16 @@ const deleteBillingItemProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db.delete(billingItem).where(eq(billingItem.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.BILLING_WRITE, {
+      entityType: "billing_item",
+      entityId: existing.id,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 

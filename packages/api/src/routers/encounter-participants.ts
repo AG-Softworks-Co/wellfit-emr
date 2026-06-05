@@ -4,7 +4,12 @@ import { encounterParticipant } from "@wellfit-emr/db/schema/clinical";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requireEncounterAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -58,8 +63,17 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createEncounterParticipantProcedure = protectedProcedure
+const createEncounterParticipantProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(createEncounterParticipantSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createEncounterParticipantSchema>).encounterId
+    )
+  )
   .output(encounterParticipantSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -73,8 +87,17 @@ const createEncounterParticipantProcedure = protectedProcedure
     return created ?? throwCreateError("encounter participant");
   });
 
-const listEncounterParticipantsProcedure = protectedProcedure
+const listEncounterParticipantsProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_READ
+)
   .input(listEncounterParticipantsSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_READ,
+      (input) =>
+        (input as z.infer<typeof listEncounterParticipantsSchema>).encounterId
+    )
+  )
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     const where = eq(encounterParticipant.encounterId, input.encounterId);
@@ -105,11 +128,30 @@ const listEncounterParticipantsProcedure = protectedProcedure
     };
   });
 
-const updateEncounterParticipantProcedure = protectedProcedure
+const updateEncounterParticipantProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(updateEncounterParticipantSchema)
   .output(encounterParticipantSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    const [existing] = await context.db
+      .select({ encounterId: encounterParticipant.encounterId })
+      .from(encounterParticipant)
+      .where(eq(encounterParticipant.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Encounter participant not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+    if (values.encounterId !== existing.encounterId) {
+      await requireEncounterAccess(context, values.encounterId, "write");
+    }
+
     const [updated] = await context.db
       .update(encounterParticipant)
       .set(values)
@@ -125,7 +167,9 @@ const updateEncounterParticipantProcedure = protectedProcedure
     return updated;
   });
 
-const deleteEncounterParticipantProcedure = protectedProcedure
+const deleteEncounterParticipantProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -139,6 +183,9 @@ const deleteEncounterParticipantProcedure = protectedProcedure
         message: "Encounter participant not found.",
       });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db
       .delete(encounterParticipant)
       .where(eq(encounterParticipant.id, input.id));

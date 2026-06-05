@@ -7,11 +7,11 @@ import {
 } from "./audit";
 import {
   type AccessAction,
-  enforceSiteAccess,
   requireAdminPermission,
   requireEncounterAccess,
   requirePatientAccess,
   requirePermission,
+  requireSiteAccess,
 } from "./authorize";
 import { isPermission, PERMISSIONS, type Permission } from "./permissions";
 
@@ -190,8 +190,12 @@ export function siteScopedProcedure(
     const { context, next } = options;
     const input = getMiddlewareInput(options);
     const authContext = context as AuthenticatedContext;
-    const actor = await requirePermission(authContext, permission);
-    enforceSiteAccess(authContext, actor, getSiteId(input), permission);
+    await requirePermission(authContext, permission);
+    const actor = await requireSiteAccess(
+      authContext,
+      getSiteId(input),
+      permission
+    );
     const result = await next(enrichContext(actor, authContext));
     recordAuthorizationSuccess(authContext, permission, input);
     return result;

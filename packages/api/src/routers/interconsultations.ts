@@ -4,7 +4,16 @@ import { interconsultation } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  requireEncounterAccess,
+  requireEncounterListScope,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  encounterScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -57,8 +66,17 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createInterconsultationProcedure = protectedProcedure
+const createInterconsultationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(createInterconsultationSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createInterconsultationSchema>).encounterId
+    )
+  )
   .output(interconsultationSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -72,10 +90,14 @@ const createInterconsultationProcedure = protectedProcedure
     return created ?? throwCreateError("interconsultation");
   });
 
-const listInterconsultationsProcedure = protectedProcedure
+const listInterconsultationsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(listInterconsultationsSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    await requireEncounterListScope(context, input.encounterId, "read");
+
     const filters = [
       input.encounterId
         ? eq(interconsultation.encounterId, input.encounterId)
@@ -103,19 +125,43 @@ const listInterconsultationsProcedure = protectedProcedure
         .where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "interconsultation",
+      entityId: input.encounterId ?? null,
+      encounterId: input.encounterId ?? null,
+    });
+
+    return result;
   });
 
-const respondInterconsultationProcedure = protectedProcedure
+const respondInterconsultationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(respondInterconsultationSchema)
   .output(interconsultationSchema)
   .handler(async ({ context, input }) => {
     const { id, ...data } = input;
+
+    const [existing] = await context.db
+      .select({ encounterId: interconsultation.encounterId })
+      .from(interconsultation)
+      .where(eq(interconsultation.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Interconsultation not found.",
+      });
+    }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
 
     const [updated] = await context.db
       .update(interconsultation)
@@ -129,6 +175,12 @@ const respondInterconsultationProcedure = protectedProcedure
       });
     }
 
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "interconsultation",
+      entityId: updated.id,
+      encounterId: updated.encounterId,
+    });
+
     return updated;
   });
 
@@ -136,7 +188,9 @@ const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getInterconsultationProcedure = protectedProcedure
+const getInterconsultationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
   .input(getByIdSchema)
   .output(interconsultationSchema)
   .handler(async ({ context, input }) => {
@@ -152,10 +206,20 @@ const getInterconsultationProcedure = protectedProcedure
       });
     }
 
+    await requireEncounterAccess(context, found.encounterId, "read");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "interconsultation",
+      entityId: found.id,
+      encounterId: found.encounterId,
+    });
+
     return found;
   });
 
-const deleteInterconsultationProcedure = protectedProcedure
+const deleteInterconsultationProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -169,9 +233,19 @@ const deleteInterconsultationProcedure = protectedProcedure
         message: "Interconsultation not found.",
       });
     }
+
+    await requireEncounterAccess(context, existing.encounterId, "write");
+
     await context.db
       .delete(interconsultation)
       .where(eq(interconsultation.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "interconsultation",
+      entityId: existing.id,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 

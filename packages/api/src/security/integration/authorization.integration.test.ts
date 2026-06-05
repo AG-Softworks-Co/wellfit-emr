@@ -1,9 +1,8 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
 
 import type { Context } from "../../context";
 import { buildActorAccessContext } from "../access-context";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
 import * as audit from "../audit";
 import {
   actorFromRoleMatrix,
@@ -11,6 +10,7 @@ import {
   requirePatientAccess,
 } from "../authorize";
 import { requireMfaForPrivilegedAction } from "../mfa-policy";
+import * as patientHorizontalScope from "../patient-horizontal-scope";
 import { CLINICAL_ROLES, PERMISSIONS } from "../permissions";
 
 function expectForbidden(fn: () => void): void {
@@ -310,9 +310,15 @@ describe("authorization integration", () => {
       ...createAuthorizeContext(db, "physician-a"),
       actor: physician,
     } as unknown as Context;
+    const careSpy = spyOn(
+      patientHorizontalScope,
+      "loadPatientCareSiteLinks"
+    ).mockResolvedValue([]);
 
     await expect(
       requirePatientAccess(context, patientId, "read")
     ).resolves.toBe(physician);
+
+    careSpy.mockRestore();
   });
 });

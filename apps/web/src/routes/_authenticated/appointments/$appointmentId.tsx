@@ -13,11 +13,13 @@ import { useEffect } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute(
   "/_authenticated/appointments/$appointmentId"
 )({
+  beforeLoad: routeAccessBeforeLoad("/appointments"),
   component: AppointmentDetailPage,
 });
 

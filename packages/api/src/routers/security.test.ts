@@ -2,11 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
-import { physicianActorForTests } from "../test-utils";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
 import * as accessContext from "../security/access-context";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
 import * as mfaPolicy from "../security/mfa-policy";
+import { physicianActorForTests } from "../test-utils";
 import { appRouter } from "./index";
 
 interface SecurityClient {

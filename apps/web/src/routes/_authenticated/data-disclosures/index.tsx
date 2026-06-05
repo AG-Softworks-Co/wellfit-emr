@@ -26,9 +26,11 @@ import { z } from "zod";
 import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/data-disclosures/")({
+  beforeLoad: routeAccessBeforeLoad("/data-disclosures"),
   component: DataDisclosuresPage,
 });
 

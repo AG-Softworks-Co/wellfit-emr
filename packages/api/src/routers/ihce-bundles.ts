@@ -4,13 +4,11 @@ import { encounter, ihceBundle } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { recordAuthorizationSuccess } from "../security/audit";
 import { requireEncounterAccess } from "../security/authorize";
 import { requireMfaForPrivilegedAction } from "../security/mfa-policy";
 import { PERMISSIONS } from "../security/permissions";
-import {
-  auditSuccessAfterInput,
-  permissionProcedure,
-} from "../security/procedures";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -63,7 +61,6 @@ function throwCreateError(recordName: string): never {
 
 const createIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_EXPORT)
   .input(createIhceBundleSchema)
-  .use(auditSuccessAfterInput(PERMISSIONS.IHCE_EXPORT))
   .output(ihceBundleSchema)
   .handler(async ({ context, input }) => {
     await requireMfaForPrivilegedAction(context, {
@@ -72,7 +69,10 @@ const createIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_EXPORT)
     await requireEncounterAccess(context, input.encounterId, "write");
 
     const [foundEncounter] = await context.db
-      .select({ encounterType: encounter.encounterType })
+      .select({
+        encounterType: encounter.encounterType,
+        patientId: encounter.patientId,
+      })
       .from(encounter)
       .where(eq(encounter.id, input.encounterId))
       .limit(1);
@@ -97,7 +97,16 @@ const createIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_EXPORT)
       })
       .returning();
 
-    return created ?? throwCreateError("IHCE bundle");
+    const bundle = created ?? throwCreateError("IHCE bundle");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.IHCE_EXPORT, {
+      entityType: "ihce_bundle",
+      entityId: bundle.id,
+      patientId: foundEncounter.patientId,
+      encounterId: input.encounterId,
+    });
+
+    return bundle;
   });
 
 const listIhceBundlesProcedure = permissionProcedure(PERMISSIONS.IHCE_READ)
@@ -134,12 +143,20 @@ const listIhceBundlesProcedure = permissionProcedure(PERMISSIONS.IHCE_READ)
       context.db.select({ value: count() }).from(ihceBundle).where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.IHCE_READ, {
+      entityType: "ihce_bundle",
+      entityId: input.encounterId,
+      encounterId: input.encounterId,
+    });
+
+    return result;
   });
 
 const getByIdSchema = z.object({
@@ -164,6 +181,19 @@ const getIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_READ)
 
     await requireEncounterAccess(context, found.encounterId, "read");
 
+    const [scopedEncounter] = await context.db
+      .select({ patientId: encounter.patientId })
+      .from(encounter)
+      .where(eq(encounter.id, found.encounterId))
+      .limit(1);
+
+    recordAuthorizationSuccess(context, PERMISSIONS.IHCE_READ, {
+      entityType: "ihce_bundle",
+      entityId: found.id,
+      patientId: scopedEncounter?.patientId ?? null,
+      encounterId: found.encounterId,
+    });
+
     return found;
   });
 
@@ -183,6 +213,13 @@ const deleteIhceBundleProcedure = permissionProcedure(PERMISSIONS.IHCE_EXPORT)
     await requireEncounterAccess(context, existing.encounterId, "write");
 
     await context.db.delete(ihceBundle).where(eq(ihceBundle.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.IHCE_EXPORT, {
+      entityType: "ihce_bundle",
+      entityId: existing.id,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 

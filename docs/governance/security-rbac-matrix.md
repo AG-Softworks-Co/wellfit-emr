@@ -24,8 +24,8 @@
 | Auditoría automática | **Implementado** | Denegaciones + éxitos PHI/privilegiados |
 | MFA en acciones privilegiadas | **Implementado** | RIPS export, impersonación, IHCE condicional |
 | UI (nav, rutas, acciones) | **Implementado** | Ocultación; no sustituye servidor |
-| Seed DB desde matriz | **Pendiente** | Tablas existen; sin sync automático |
-| Alcance paciente por sede/org | **Parcial** | Encuentro sí; `requirePatientAccess` aún no filtra sede |
+| Seed DB desde matriz | **Implementado** | `bun run sync-rbac`; también al inicio de `bun run seed` |
+| Alcance paciente por sede/org | **Implementado** | `requirePatientAccess` + `patients.list` vía `patient-horizontal-scope.ts` (encuentro/cita → sede/org); `organization-wide` queda limitado a `actor.organizationId`; `patient_portal` denegado sin titular |
 
 ### Routers oRPC con enforcement Issue #2 (P0)
 
@@ -33,7 +33,19 @@
 
 ### Routers oRPC aún en `protectedProcedure` (solo autenticación)
 
-`appointments`, `billing-items`, `coverage`, `encounter-participants`, `facilities`, `incapacity-certificates`, `interconsultations`, `patient-contacts`, `patient-copy-requests`, `patient-identifiers`, `payers`, `practitioner-roles`, `retention-records`, `rips-reference`.
+`facilities`, `payers`, `practitioner-roles`, `rips-reference`.
+
+### Routers no-P0 con RBAC (PR #19 punto 2)
+
+| Router | Permisos | Alcance listados |
+|--------|----------|------------------|
+| `patient-identifiers`, `patient-contacts`, `coverage`, `patient-copy-requests` | `patients.read` / `patients.write` | `patientId` obligatorio (middleware + schema) |
+| `appointments` | `patients.read` / `patients.write` | `patientId` o `siteId` (`requireSiteOrPatientListScope`) |
+| `billing-items` | `billing.read` / `billing.write` | `encounterId` obligatorio |
+| `encounter-participants` | `encounters.read` / `encounters.write` | `encounterId` obligatorio |
+| `incapacity-certificates` | `clinical_records.read` / `clinical_records.write` | `patientId` o `encounterId` |
+| `interconsultations` | `clinical_records.read` / `clinical_records.write` | `encounterId` obligatorio |
+| `retention-records` | `audit.read` / `audit.write_internal` | `entityId` + `entityType` obligatorios |
 
 Nuevos endpoints PHI deben usar `permissionProcedure` / `patientScopedProcedure` / `encounterScopedProcedure` — ver `CONTRIBUTING.md`.
 
@@ -47,7 +59,7 @@ Nuevos endpoints PHI deben usar `permissionProcedure` / `patientScopedProcedure`
 | `billing` | Facturación — ítems de facturación y exportación RIPS; sin contenido clínico detallado |
 | `auditor` | Auditoría interna — lectura amplia y bitácora; sin escritura clínica |
 | `security_admin` | Administración de seguridad — usuarios IAM y auditoría operativa |
-| `patient_portal` | Portal del paciente — lectura acotada (alcance titular en fase posterior) |
+| `patient_portal` | Portal del paciente — lectura acotada; `requirePatientAccess` deniega hasta endpoints titular / vínculo user↔paciente |
 | `support` | Soporte técnico — lectura de usuarios, auditoría e impersonación controlada |
 
 ## Permisos (catálogo mínimo)
@@ -116,7 +128,7 @@ Todas pasan por `createHonoSecurityContext` → `getActorAccessContext` y reutil
 |--------|------|----------------------|-------------------|
 | `POST` | `/api/chat` | `ai-chat` | Sesión; body `selectedPatientId` obligatorio; `requirePatientAccess(read)` |
 | `POST` | `/api/patient-documents/upload` | `upload` | `patients.write` + `requirePatientAccess(write)` por `patientId` (multipart) |
-| `GET` | `/api/patient-documents/:documentId/download` | `download` | Autorización por `documentId` antes de revelar existencia; denegado/inexistente → `404` |
+| `GET` | `/api/patient-documents/:documentId/download` | `download` | `attachments.download` + `requirePatientAccess(read)`; autorización por `documentId` antes de revelar existencia; denegado/inexistente → `404` (sin alternativa `patients.read`) |
 | `POST` | `/api/patients/extract-from-pdf` | `pdf-autofill` | `patients.write`; error cliente genérico (`422`) |
 
 **IP:** Con `TRUST_PROXY=false` (default), Hono usa solo dirección de conexión (`getConnInfo`); no confía en `X-Forwarded-For` del cliente. Con `TRUST_PROXY=true`, cabeceras de proxy vía `resolveClientIpFromHeaders`.
@@ -136,7 +148,7 @@ Implementación: `packages/api/src/security/audit.ts`, tabla `audit_event`.
 
 **Resiliencia:** `recordAuditEventSafe`, `recordAuthorizationDenied` y `recordAuthorizationSuccess` no bloquean la respuesta si falla el insert; el `FORBIDDEN` se emite igual.
 
-**Permisos con auditoría de éxito automática (muestra):** lecturas PHI, escrituras/sign clínicas, `rips.export`, `ihce.export`, `support.impersonate` (no todos los `admin.users.manage`).
+**Permisos con auditoría de éxito automática (muestra):** lecturas PHI, escrituras/sign clínicas, `rips.export`, `ihce.export` (no todos los `admin.users.manage`). **Impersonación:** inicio/fin vía `support.impersonate.start` / `support.impersonate.end` en `impersonation.ts` (no el permiso genérico en `stop`).
 
 **Canales registrados:** `orpc`, `hono`, `ai-chat`, `upload`, `download`, `pdf-autofill`, `openapi`.
 
@@ -147,7 +159,8 @@ Implementación: Better Auth `twoFactor()` + `mfa-policy.ts` (`requireMfaForPriv
 | Acción / permiso | ¿Exige 2FA? | Criterio |
 |------------------|-------------|----------|
 | `rips.export` (`generatePayload`) | **Sí** | Cualquier actor con el permiso (p. ej. `billing`) debe tener `twoFactorEnabled` |
-| `support.impersonate` | **Sí** | Permiso + política MFA |
+| `support.impersonate` (inicio, `admin.impersonateUser`) | **Sí** | Permiso + política MFA; auditoría `support.impersonate.start` |
+| Salir de impersonación (`admin.stopImpersonating`) | **No** (permiso clínico) | Sesión activa con `session.impersonatedBy`; auditoría `support.impersonate.end` |
 | `ihce.export` (`ihceBundles.create`) | **Condicional** | Solo si el actor es Better Auth `admin` o rol activo `security_admin`, `auditor`, `support`. **`physician` puede exportar IHCE sin 2FA** |
 | Enrolamiento por rol | **UI** | Roles `security_admin`, `auditor`, `support` + `admin` BA → `requiresMfaEnrollment` vía `security.getMyAccess` |
 
@@ -159,7 +172,5 @@ Denegación: `FORBIDDEN` + mensaje `Access denied.` + auditoría `reasonCode: mf
 
 ## Próximo trabajo (post Issue #2)
 
-- Sincronizar `permission` / `clinical_role` / `role_permission` desde `ALL_PERMISSIONS` y `ROLE_PERMISSION_MATRIX`.
-- Extender enforcement a routers no-P0 con permisos acordes.
-- Alcance por sede/organización en `requirePatientAccess`.
+- Completar enforcement en routers no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, `rips-reference`).
 - Endpoints portal paciente con filtro titular.

@@ -113,6 +113,7 @@
         "zod": "catalog:",
       },
       "devDependencies": {
+        "@libsql/client": "catalog:",
         "@wellfit-emr/config": "workspace:*",
         "hono": "catalog:",
         "typescript": "catalog:",

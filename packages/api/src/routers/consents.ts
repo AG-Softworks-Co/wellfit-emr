@@ -203,7 +203,9 @@ const revokeConsentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     return updated ?? throwCreateError("consent record");
   });
 
-const createDataDisclosureProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+const createDataDisclosureProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(createDataDisclosureSchema)
   .use(
     patientScopedProcedure(
@@ -224,7 +226,9 @@ const createDataDisclosureProcedure = permissionProcedure(PERMISSIONS.PATIENTS_W
     return created ?? throwCreateError("data disclosure authorization");
   });
 
-const listDataDisclosuresProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+const listDataDisclosuresProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(listDataDisclosuresSchema)
   .use(
     patientScopedProcedure(
@@ -315,7 +319,9 @@ const getConsentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     return found;
   });
 
-const getDataDisclosureProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+const getDataDisclosureProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(deleteByIdSchema)
   .output(dataDisclosureSchema)
   .handler(async ({ context, input }) => {

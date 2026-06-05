@@ -7,6 +7,7 @@ import {
 import { and, asc, count, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { recordAuthorizationSuccess } from "../security/audit";
 import {
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
@@ -168,6 +169,13 @@ const getMedicationOrderProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, found.encounterId, "read");
 
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "medication_order",
+      entityId: found.id,
+      patientId: found.patientId,
+      encounterId: found.encounterId,
+    });
+
     return found;
   });
 
@@ -205,12 +213,21 @@ const listMedicationOrdersProcedure = permissionProcedure(
       context.db.select({ value: count() }).from(medicationOrder).where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "medication_order",
+      entityId: input.encounterId ?? input.patientId ?? null,
+      patientId: input.patientId ?? null,
+      encounterId: input.encounterId ?? null,
+    });
+
+    return result;
   });
 
 const createAdministrationProcedure = permissionProcedure(
@@ -220,7 +237,10 @@ const createAdministrationProcedure = permissionProcedure(
   .output(medicationAdministrationSchema)
   .handler(async ({ context, input }) => {
     const [order] = await context.db
-      .select({ encounterId: medicationOrder.encounterId })
+      .select({
+        encounterId: medicationOrder.encounterId,
+        patientId: medicationOrder.patientId,
+      })
       .from(medicationOrder)
       .where(eq(medicationOrder.id, input.medicationOrderId))
       .limit(1);
@@ -241,7 +261,17 @@ const createAdministrationProcedure = permissionProcedure(
       })
       .returning();
 
-    return created ?? throwCreateError("medication administration");
+    const administration =
+      created ?? throwCreateError("medication administration");
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "medication_administration",
+      entityId: administration.id,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+    });
+
+    return administration;
   });
 
 const listAdministrationsProcedure = permissionProcedure(
@@ -250,9 +280,15 @@ const listAdministrationsProcedure = permissionProcedure(
   .input(listAdministrationsSchema)
   .output(listAdministrationsResponseSchema)
   .handler(async ({ context, input }) => {
+    let auditEncounterId: string | null = null;
+    let auditPatientId: string | null = null;
+
     if (input.medicationOrderId) {
       const [order] = await context.db
-        .select({ encounterId: medicationOrder.encounterId })
+        .select({
+          encounterId: medicationOrder.encounterId,
+          patientId: medicationOrder.patientId,
+        })
         .from(medicationOrder)
         .where(eq(medicationOrder.id, input.medicationOrderId))
         .limit(1);
@@ -264,8 +300,11 @@ const listAdministrationsProcedure = permissionProcedure(
       }
 
       await requireEncounterAccess(context, order.encounterId, "read");
+      auditEncounterId = order.encounterId;
+      auditPatientId = order.patientId;
     } else if (input.encounterId) {
       await requireEncounterAccess(context, input.encounterId, "read");
+      auditEncounterId = input.encounterId;
     } else {
       throw new ORPCError("BAD_REQUEST", {
         message: "Provide either medicationOrderId or encounterId.",
@@ -318,12 +357,21 @@ const listAdministrationsProcedure = permissionProcedure(
         .where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "medication_administration",
+      entityId: input.medicationOrderId ?? auditEncounterId,
+      patientId: auditPatientId,
+      encounterId: auditEncounterId,
+    });
+
+    return result;
   });
 
 const deleteByIdSchema = z.object({
@@ -352,6 +400,14 @@ const deleteMedicationOrderProcedure = permissionProcedure(
     await context.db
       .delete(medicationOrder)
       .where(eq(medicationOrder.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "medication_order",
+      entityId: existing.id,
+      patientId: existing.patientId,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 
@@ -373,7 +429,10 @@ const deleteAdministrationProcedure = permissionProcedure(
     }
 
     const [order] = await context.db
-      .select({ encounterId: medicationOrder.encounterId })
+      .select({
+        encounterId: medicationOrder.encounterId,
+        patientId: medicationOrder.patientId,
+      })
       .from(medicationOrder)
       .where(eq(medicationOrder.id, existing.medicationOrderId))
       .limit(1);
@@ -389,6 +448,14 @@ const deleteAdministrationProcedure = permissionProcedure(
     await context.db
       .delete(medicationAdministration)
       .where(eq(medicationAdministration.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "medication_administration",
+      entityId: existing.id,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+    });
+
     return true;
   });
 

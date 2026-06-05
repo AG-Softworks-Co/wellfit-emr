@@ -86,7 +86,7 @@ export async function userRequiresMfa(context: Context): Promise<boolean> {
     return true;
   }
 
-  const actor = await getActorAccessContext(context);
+  const actor = context.actor ?? (await getActorAccessContext(context));
   if (!actor) {
     return false;
   }

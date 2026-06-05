@@ -49,6 +49,16 @@
       }
     },
     {
+      "includes": ["**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noNamespaceImport": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/api/src/index.ts"],
       "linter": {
         "rules": {

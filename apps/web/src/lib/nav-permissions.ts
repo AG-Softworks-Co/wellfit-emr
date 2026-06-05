@@ -83,6 +83,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
 };
 
 const warnedUnmappedPaths = new Set<string>();
+const ROUTE_PARENT_SEGMENT_PATTERN = /\/[^/]+$/;
 
 /** Resolve permission rule for a path, inheriting from parent segments when needed. */
 export function resolveRoutePermissionRule(
@@ -94,7 +95,7 @@ export function resolveRoutePermissionRule(
 
   let current = path;
   while (current.includes("/")) {
-    current = current.replace(/\/[^/]+$/, "") || "/";
+    current = current.replace(ROUTE_PARENT_SEGMENT_PATTERN, "") || "/";
     if (current in ROUTE_PERMISSIONS) {
       return ROUTE_PERMISSIONS[current];
     }

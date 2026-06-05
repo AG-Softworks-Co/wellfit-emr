@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Button } from "@wellfit-emr/ui/components/button";
 import {
   Card,
@@ -25,18 +25,12 @@ import {
 import { useEffect } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { authClient } from "@/lib/auth-client";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/regulatory-tasks/")({
+  beforeLoad: routeAccessBeforeLoad("/regulatory-tasks"),
   component: RegulatoryTasksPage,
-  beforeLoad: async () => {
-    const session = await authClient.getSession();
-    if (!session.data) {
-      throw redirect({ to: "/login" });
-    }
-    return { session };
-  },
 });
 
 /* ─── helpers ─── */

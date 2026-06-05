@@ -40,6 +40,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { authClient } from "@/lib/auth-client";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 /* ─── helpers ─── */
@@ -489,6 +490,7 @@ function CorrectDocumentDialog({
 export const Route = createFileRoute(
   "/_authenticated/clinical-documents/$documentId"
 )({
+  beforeLoad: routeAccessBeforeLoad("/clinical-documents"),
   component: ClinicalDocumentDetailPage,
 });
 

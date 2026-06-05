@@ -11,6 +11,9 @@ const PHI_READ_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   PERMISSIONS.ATTACHMENTS_READ,
   PERMISSIONS.ATTACHMENTS_DOWNLOAD,
+  PERMISSIONS.BILLING_READ,
+  PERMISSIONS.RIPS_READ,
+  PERMISSIONS.IHCE_READ,
 ]);
 
 function isPhiReadPermission(permission: string): boolean {
@@ -39,6 +42,7 @@ const AUTO_AUDIT_SUCCESS_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.CLINICAL_DOCUMENTS_WRITE,
   PERMISSIONS.CLINICAL_DOCUMENTS_SIGN,
   PERMISSIONS.ATTACHMENTS_WRITE,
+  PERMISSIONS.BILLING_WRITE,
   PERMISSIONS.RIPS_EXPORT,
   PERMISSIONS.IHCE_EXPORT,
   PERMISSIONS.SUPPORT_IMPERSONATE,
@@ -120,6 +124,24 @@ export function inferAuditScopeFromInput(
     return {
       entityType,
       entityId: exportId ?? id ?? null,
+      patientId: patientId ?? null,
+      encounterId: encounterId ?? null,
+    };
+  }
+
+  if (permission.startsWith("ihce.")) {
+    return {
+      entityType,
+      entityId: id ?? null,
+      patientId: patientId ?? null,
+      encounterId: encounterId ?? null,
+    };
+  }
+
+  if (permission.startsWith("billing.")) {
+    return {
+      entityType,
+      entityId: id ?? null,
       patientId: patientId ?? null,
       encounterId: encounterId ?? null,
     };

@@ -2,10 +2,7 @@ import { z } from "zod";
 
 import { protectedProcedure } from "../index";
 import { getActorAccessContext } from "../security/access-context";
-import {
-  hasTwoFactorEnabled,
-  userRequiresMfa,
-} from "../security/mfa-policy";
+import { hasTwoFactorEnabled, userRequiresMfa } from "../security/mfa-policy";
 
 const getMyAccessOutputSchema = z.object({
   permissions: z.array(z.string()),

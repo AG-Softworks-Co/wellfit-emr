@@ -7,6 +7,7 @@ import {
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { recordAuthorizationSuccess } from "../security/audit";
 import {
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
@@ -165,12 +166,21 @@ const listServiceRequestsProcedure = permissionProcedure(
       context.db.select({ value: count() }).from(serviceRequest).where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "service_request",
+      entityId: input.encounterId ?? input.patientId ?? null,
+      patientId: input.patientId ?? null,
+      encounterId: input.encounterId ?? null,
+    });
+
+    return result;
   });
 
 const createDiagnosticReportProcedure = permissionProcedure(
@@ -217,6 +227,13 @@ const getDiagnosticReportProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, found.encounterId, "read");
 
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "diagnostic_report",
+      entityId: found.id,
+      patientId: null,
+      encounterId: found.encounterId,
+    });
+
     return found;
   });
 
@@ -244,6 +261,13 @@ const getServiceRequestProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, found.encounterId, "read");
 
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "service_request",
+      entityId: found.id,
+      patientId: found.patientId,
+      encounterId: found.encounterId,
+    });
+
     return found;
   });
 
@@ -269,6 +293,14 @@ const deleteServiceRequestProcedure = permissionProcedure(
     await context.db
       .delete(serviceRequest)
       .where(eq(serviceRequest.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "service_request",
+      entityId: existing.id,
+      patientId: existing.patientId,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 
@@ -294,6 +326,14 @@ const deleteDiagnosticReportProcedure = permissionProcedure(
     await context.db
       .delete(diagnosticReport)
       .where(eq(diagnosticReport.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_WRITE, {
+      entityType: "diagnostic_report",
+      entityId: existing.id,
+      patientId: null,
+      encounterId: existing.encounterId,
+    });
+
     return true;
   });
 
@@ -309,11 +349,17 @@ const listReportsProcedure = permissionProcedure(
       });
     }
 
+    let auditEncounterId: string | null = input.encounterId ?? null;
+    let auditPatientId: string | null = null;
+
     if (input.encounterId) {
       await requireEncounterAccess(context, input.encounterId, "read");
     } else if (input.requestId) {
       const [request] = await context.db
-        .select({ encounterId: serviceRequest.encounterId })
+        .select({
+          encounterId: serviceRequest.encounterId,
+          patientId: serviceRequest.patientId,
+        })
         .from(serviceRequest)
         .where(eq(serviceRequest.id, input.requestId))
         .limit(1);
@@ -325,6 +371,8 @@ const listReportsProcedure = permissionProcedure(
       }
 
       await requireEncounterAccess(context, request.encounterId, "read");
+      auditEncounterId = request.encounterId;
+      auditPatientId = request.patientId;
     }
 
     const filters = [
@@ -353,12 +401,21 @@ const listReportsProcedure = permissionProcedure(
       context.db.select({ value: count() }).from(diagnosticReport).where(where),
     ]);
 
-    return {
+    const result = {
       items,
       limit: input.limit,
       offset: input.offset,
       total: totalRows.at(0)?.value ?? 0,
     };
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_RECORDS_READ, {
+      entityType: "diagnostic_report",
+      entityId: input.requestId ?? auditEncounterId,
+      patientId: auditPatientId,
+      encounterId: auditEncounterId,
+    });
+
+    return result;
   });
 
 export interface ServiceRequestsRouter extends Record<string, AnyRouter> {

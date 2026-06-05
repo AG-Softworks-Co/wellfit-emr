@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { encounter, patient } from "@wellfit-emr/db/schema/clinical";
+import { encounter, patient, site } from "@wellfit-emr/db/schema/clinical";
 import { eq } from "drizzle-orm";
 
 import type { Context } from "../context";
@@ -9,6 +9,12 @@ import {
   getActorAccessContext,
 } from "./access-context";
 import { recordAuthorizationDenied } from "./audit";
+import {
+  loadPatientCareSiteLinks,
+  type PatientListScopeFilter,
+  patientMatchesActorHorizontalScope,
+  resolvePatientListScopeFilter,
+} from "./patient-horizontal-scope";
 import {
   getPermissionsForRole,
   isClinicalRole,
@@ -105,10 +111,14 @@ export function patientChainPermissionForAction(
 
 export function actorCanAccessSite(
   actor: ActorAccessContext,
-  siteId: string
+  siteId: string,
+  siteOrganizationId?: string
 ): boolean {
   if (actor.siteScope.kind === "organization-wide") {
-    return true;
+    return (
+      actor.organizationId !== null &&
+      siteOrganizationId === actor.organizationId
+    );
   }
   return actor.siteScope.siteIds.includes(siteId);
 }
@@ -186,11 +196,29 @@ export function enforceSiteAccess(
   context: Context,
   actor: ActorAccessContext,
   siteId: string,
-  permission: string
+  permission: string,
+  siteOrganizationId?: string
 ): void {
-  if (!actorCanAccessSite(actor, siteId)) {
+  if (!actorCanAccessSite(actor, siteId, siteOrganizationId)) {
     throwAccessDenied(context, permission, { reasonCode: "site_scope" });
   }
+}
+
+async function loadSiteOrganizationId(
+  context: Context,
+  siteId: string
+): Promise<string> {
+  const [row] = await context.db
+    .select({ organizationId: site.organizationId })
+    .from(site)
+    .where(eq(site.id, siteId))
+    .limit(1);
+
+  if (!row) {
+    throw new ORPCError("NOT_FOUND", { message: "Site not found." });
+  }
+
+  return row.organizationId;
 }
 
 export async function requireActor(
@@ -230,7 +258,8 @@ export async function requireSiteAccess(
   permission: string = PERMISSIONS.ENCOUNTERS_READ
 ): Promise<ActorAccessContext> {
   const actor = await requireActor(context);
-  enforceSiteAccess(context, actor, siteId, permission);
+  const siteOrganizationId = await loadSiteOrganizationId(context, siteId);
+  enforceSiteAccess(context, actor, siteId, permission, siteOrganizationId);
   return actor;
 }
 
@@ -279,8 +308,52 @@ export async function requirePatientAccess(
     });
   }
 
-  // Fase 5: site/org binding on patient; patient_portal via purposeCode.
+  const careLinks = await loadPatientCareSiteLinks(context, patientId);
+  if (!patientMatchesActorHorizontalScope(actor, careLinks)) {
+    throwAccessDenied(context, patientPermission, {
+      ...patientScope,
+      reasonCode: "site_scope",
+    });
+  }
+
   return actor;
+}
+
+/**
+ * Resolves horizontal scope for `patients.list` (no global listing).
+ * Site-bound actors without `siteId` use assigned sites; org-wide actors filter by `organizationId`.
+ */
+export async function requirePatientListScope(
+  context: Context,
+  input: { siteId?: string }
+): Promise<PatientListScopeFilter> {
+  const actor = await requireActor(context);
+  const patientPermission = PERMISSIONS.PATIENTS_READ;
+  enforcePermission(context, actor, patientPermission);
+
+  const filter = resolvePatientListScopeFilter(actor, input.siteId);
+
+  if (input.siteId) {
+    await requireSiteAccess(context, input.siteId, patientPermission);
+    return filter;
+  }
+
+  if (actor.siteScope.kind === "organization-wide") {
+    if (!filter.organizationId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Provide siteId.",
+      });
+    }
+    return filter;
+  }
+
+  if (!filter.siteIds || filter.siteIds.length === 0) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Provide siteId.",
+    });
+  }
+
+  return filter;
 }
 
 /** Requires `patientId` or `encounterId` before unscoped PHI list queries. */
@@ -336,6 +409,18 @@ export async function requireEncounterListScope(
   await requireEncounterAccess(context, encounterId, action);
 }
 
+/** Requires `entityId` and `entityType` before unscoped retention list queries. */
+export function requireEntityListScope(input: {
+  entityId?: string;
+  entityType?: string;
+}): void {
+  if (!(input.entityId && input.entityType)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Provide entityId and entityType.",
+    });
+  }
+}
+
 export async function requireEncounterAccess(
   context: Context,
   encounterId: string,
@@ -347,8 +432,10 @@ export async function requireEncounterAccess(
     .select({
       patientId: encounter.patientId,
       siteId: encounter.siteId,
+      siteOrganizationId: site.organizationId,
     })
     .from(encounter)
+    .innerJoin(site, eq(encounter.siteId, site.id))
     .where(eq(encounter.id, encounterId))
     .limit(1);
 
@@ -380,7 +467,13 @@ export async function requireEncounterAccess(
     );
   }
 
-  enforceSiteAccess(context, actor, row.siteId, patientPermission);
+  enforceSiteAccess(
+    context,
+    actor,
+    row.siteId,
+    patientPermission,
+    row.siteOrganizationId
+  );
 
   return actor;
 }

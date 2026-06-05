@@ -30,11 +30,20 @@ import {
 import { stepCountIs, ToolLoopAgent, type ToolSet, tool } from "ai";
 import { and, asc, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "../context";
+import type { Context, Db } from "../context";
+import { recordAuditEventSafe } from "../security/audit";
+import { requirePatientListScope } from "../security/authorize";
+import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
+import { PERMISSIONS } from "../security/permissions";
 import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
 } from "../services/rips-validation";
+import {
+  assertChatToolAuthorized,
+  CHAT_ACCESS_DENIED_MESSAGE,
+  formatAuthFailure,
+} from "./chat-tool-auth";
 
 export const SYSTEM_PROMPT = `Eres un asistente médico de WellFit EMR, un sistema de Historia Clínica Electrónica conforme a la normativa colombiana (Ley 23 de 1981, Resolución 1995 de 1999, Ley 2015 de 2020, Resolución 866 de 2021, Resolución 1888 de 2025, Ley 1581 de 2012).
 
@@ -62,6 +71,8 @@ REGLAS IMPORTANTES:
 11. HERRAMIENTAS DE SELECCIÓN INTERACTIVA: Cuando necesites una fecha, un profesional o una atención, USA DIRECTAMENTE pick_date, pick_practitioner o pick_encounter SIN preguntar primero al usuario si quiere usar el selector. Invoca la herramienta de inmediato; el usuario verá la interfaz y seleccionará. No digas "¿quieres que muestre el selector?" ni "¿deseas que use la interfaz?"; simplemente úsala.`;
 
 interface MedicalToolOptions {
+  /** Request context with session + actor for RBAC (`authorize.ts`). */
+  securityContext?: Context;
   selectedPatientId?: string | null;
   userId?: string | null;
 }
@@ -70,7 +81,11 @@ interface MedicalAgentOptions extends MedicalToolOptions {
   instructions?: string;
 }
 
-function formatToolError(error: unknown) {
+function formatToolError(error: unknown, secureChat = false) {
+  if (secureChat) {
+    return formatAuthFailure(error);
+  }
+
   if (error instanceof Error) {
     return error.message;
   }
@@ -82,7 +97,13 @@ function logToolFailure(toolName: string, error: unknown) {
   console.error(`[ai-chat] tool ${toolName} failed`, error);
 }
 
-function withToolObservability<TTools extends ToolSet>(tools: TTools): TTools {
+function withToolObservability<TTools extends ToolSet>(
+  tools: TTools,
+  authOptions?: Pick<
+    MedicalToolOptions,
+    "securityContext" | "selectedPatientId"
+  >
+): TTools {
   const instrumented = {} as TTools;
 
   for (const [toolName, toolDefinition] of Object.entries(tools) as [
@@ -102,6 +123,24 @@ function withToolObservability<TTools extends ToolSet>(tools: TTools): TTools {
         const startedAt = performance.now();
         console.info(`[ai-chat] tool ${toolName} started`);
 
+        if (authOptions?.securityContext) {
+          const auth = await assertChatToolAuthorized(
+            authOptions.securityContext,
+            toolName,
+            input,
+            authOptions.selectedPatientId
+          );
+          if (!auth.ok) {
+            console.info(`[ai-chat] tool ${toolName} denied`, {
+              durationMs: Math.round(performance.now() - startedAt),
+            });
+            return {
+              error: auth.error,
+              success: false,
+            };
+          }
+        }
+
         try {
           const output = await execute(input, options);
           console.info(`[ai-chat] tool ${toolName} completed`, {
@@ -111,7 +150,10 @@ function withToolObservability<TTools extends ToolSet>(tools: TTools): TTools {
         } catch (error) {
           logToolFailure(toolName, error);
           return {
-            error: formatToolError(error),
+            error: formatToolError(
+              error,
+              Boolean(authOptions?.securityContext)
+            ),
             success: false,
           };
         }
@@ -355,7 +397,37 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
     };
   };
 
-  const assertPatientDocumentScope = async (documentId: string) => {
+  const denyPatientDocumentScope = (
+    reason: "document_not_found" | "document_patient_mismatch",
+    documentId: string,
+    toolName: string
+  ) => {
+    console.info(`[ai-chat] patient document scope denied: ${reason}`, {
+      documentId,
+      selectedPatientId: options.selectedPatientId,
+    });
+    const securityContext = options.securityContext;
+    if (securityContext?.session) {
+      recordAuditEventSafe(securityContext, {
+        actionCode: PERMISSIONS.CLINICAL_DOCUMENTS_READ,
+        entityType: "ai_chat_tool",
+        entityId: toolName,
+        patientId: options.selectedPatientId ?? null,
+        encounterId: null,
+        resultCode: "denied",
+        reasonCode: reason,
+      });
+    }
+    return {
+      ok: false as const,
+      error: CHAT_ACCESS_DENIED_MESSAGE,
+    };
+  };
+
+  const assertPatientDocumentScope = async (
+    documentId: string,
+    toolName: string
+  ) => {
     if (!options.selectedPatientId) {
       return {
         ok: false as const,
@@ -370,20 +442,22 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
       .limit(1);
 
     if (!doc) {
-      return {
-        ok: false as const,
-        error: "Documento no encontrado.",
-      };
+      return denyPatientDocumentScope(
+        "document_not_found",
+        documentId,
+        toolName
+      );
     }
 
     if (doc.patientId === options.selectedPatientId) {
       return { ok: true as const };
     }
 
-    return {
-      ok: false as const,
-      error: "El documento solicitado no pertenece al paciente seleccionado.",
-    };
+    return denyPatientDocumentScope(
+      "document_patient_mismatch",
+      documentId,
+      toolName
+    );
   };
 
   const computeSha256 = async (input: string) => {
@@ -534,9 +608,49 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .describe(
             "Término de búsqueda: nombre, apellido, o número de documento"
           ),
+        siteId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Sede para acotar la búsqueda cuando el perfil del usuario lo requiera"
+          ),
       }),
-      execute: async ({ search }) => {
-        const results = await db
+      execute: async ({ search, siteId }) => {
+        const queryDb = options.securityContext?.db ?? db;
+        let scopeCondition:
+          | ReturnType<typeof patientInListScopeCondition>
+          | undefined;
+
+        if (options.securityContext) {
+          try {
+            const listScope = await requirePatientListScope(
+              options.securityContext,
+              { siteId }
+            );
+            scopeCondition = patientInListScopeCondition(queryDb, listScope);
+          } catch (error) {
+            return {
+              error: formatAuthFailure(error),
+              success: false,
+            };
+          }
+        }
+
+        const searchCondition = search
+          ? or(
+              like(patient.firstName, `%${search}%`),
+              like(patient.lastName1, `%${search}%`),
+              like(patient.primaryDocumentNumber, `%${search}%`)
+            )
+          : undefined;
+
+        const where =
+          scopeCondition && searchCondition
+            ? and(scopeCondition, searchCondition)
+            : (scopeCondition ?? searchCondition);
+
+        const results = await queryDb
           .select({
             id: patient.id,
             firstName: patient.firstName,
@@ -549,15 +663,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
             sexAtBirth: patient.sexAtBirth,
           })
           .from(patient)
-          .where(
-            search
-              ? or(
-                  like(patient.firstName, `%${search}%`),
-                  like(patient.lastName1, `%${search}%`),
-                  like(patient.primaryDocumentNumber, `%${search}%`)
-                )
-              : undefined
-          )
+          .where(where)
           .orderBy(desc(patient.createdAt))
           .limit(10);
 
@@ -1561,7 +1667,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .limit(1);
 
         if (!doc) {
-          return { error: "Documento clínico no encontrado." };
+          return { error: CHAT_ACCESS_DENIED_MESSAGE };
         }
 
         const selectedPatientCheck = assertSelectedPatient(doc.patientId);
@@ -1882,7 +1988,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .limit(1);
 
         if (!request) {
-          return { error: "Orden de servicio no encontrada." };
+          return { error: CHAT_ACCESS_DENIED_MESSAGE };
         }
 
         const selectedPatientCheck = assertSelectedPatient(request.patientId);
@@ -2215,7 +2321,10 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
         documentId: z.string().describe("ID del documento adjunto"),
       }),
       execute: async ({ documentId }) => {
-        const scopeCheck = await assertPatientDocumentScope(documentId);
+        const scopeCheck = await assertPatientDocumentScope(
+          documentId,
+          "get_patient_document_summary"
+        );
         if (!scopeCheck.ok) {
           return { error: scopeCheck.error };
         }
@@ -2233,7 +2342,10 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .limit(1);
 
         if (!doc) {
-          return { error: "Documento no encontrado." };
+          console.info("[ai-chat] patient document missing after scope check", {
+            documentId,
+          });
+          return { error: CHAT_ACCESS_DENIED_MESSAGE };
         }
 
         return {
@@ -2253,7 +2365,10 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
         documentId: z.string().describe("ID del documento adjunto"),
       }),
       execute: async ({ documentId }) => {
-        const scopeCheck = await assertPatientDocumentScope(documentId);
+        const scopeCheck = await assertPatientDocumentScope(
+          documentId,
+          "get_patient_document_text"
+        );
         if (!scopeCheck.ok) {
           return { error: scopeCheck.error };
         }
@@ -2270,7 +2385,10 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .limit(1);
 
         if (!doc) {
-          return { error: "Documento no encontrado." };
+          console.info("[ai-chat] patient document missing after scope check", {
+            documentId,
+          });
+          return { error: CHAT_ACCESS_DENIED_MESSAGE };
         }
 
         const MAX_TEXT_LENGTH = 4000;
@@ -2308,7 +2426,10 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
     }),
   };
 
-  return withToolObservability(tools);
+  return withToolObservability(tools, {
+    securityContext: options.securityContext,
+    selectedPatientId: options.selectedPatientId,
+  });
 }
 
 export type MedicalTools = ReturnType<typeof createMedicalTools>;

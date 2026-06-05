@@ -20,7 +20,6 @@ import {
 } from "@wellfit-emr/api/security/audit";
 import {
   type AccessAction,
-  enforceAnyPermission,
   enforcePermission,
   requireActor,
   requirePatientAccess,
@@ -31,7 +30,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from "@wellfit-emr/api/security/permissions";
-import { patient, patientDocument } from "@wellfit-emr/db/schema/clinical";
+import { patientDocument } from "@wellfit-emr/db/schema/clinical";
 import { env } from "@wellfit-emr/env/server";
 import { eq } from "drizzle-orm";
 import type { Context as HonoContext } from "hono";
@@ -230,26 +229,9 @@ export async function requireHonoPatientDocumentDownload(
       patientId: doc.patientId,
     };
 
-    let permission: Permission;
+    const permission = PERMISSIONS.ATTACHMENTS_DOWNLOAD;
     try {
-      permission = enforceAnyPermission(context, actor, [
-        PERMISSIONS.ATTACHMENTS_DOWNLOAD,
-        PERMISSIONS.PATIENTS_READ,
-      ]);
       enforcePermission(context, actor, permission, scope);
-
-      const [patientRow] = await context.db
-        .select({ id: patient.id })
-        .from(patient)
-        .where(eq(patient.id, doc.patientId))
-        .limit(1);
-
-      if (!patientRow) {
-        throw new ORPCError("NOT_FOUND", {
-          message: PATIENT_DOCUMENT_NOT_FOUND_MESSAGE,
-        });
-      }
-
       await requirePatientAccess(context, doc.patientId, "read");
     } catch (error) {
       if (

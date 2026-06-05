@@ -19,9 +19,11 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/consents/$consentId")({
+  beforeLoad: routeAccessBeforeLoad("/consents"),
   component: ConsentDetailPage,
 });
 

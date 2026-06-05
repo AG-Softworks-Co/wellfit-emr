@@ -14,9 +14,11 @@ import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/ihce-bundles/$bundleId")({
+  beforeLoad: routeAccessBeforeLoad("/ihce-bundles"),
   component: IhceBundleDetailPage,
 });
 

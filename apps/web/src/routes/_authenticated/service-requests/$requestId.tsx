@@ -16,11 +16,13 @@ import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute(
   "/_authenticated/service-requests/$requestId"
 )({
+  beforeLoad: routeAccessBeforeLoad("/service-requests"),
   component: ServiceRequestDetailPage,
 });
 

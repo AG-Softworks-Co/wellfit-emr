@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
+import { actorFromRoleMatrix } from "../security/authorize";
+import { CLINICAL_ROLES } from "../security/permissions";
 import { appRouter } from "./index";
 
 interface RipsExportsClient {
@@ -53,6 +55,12 @@ function createMockContext(db: MockDb): Context {
     db,
     headers: new Headers(),
     session,
+    actor: {
+      ...actorFromRoleMatrix(CLINICAL_ROLES.BILLING, {
+        userId: session.user.id,
+      }),
+      organizationId: "test-organization-id",
+    },
   } as unknown as Context;
 }
 

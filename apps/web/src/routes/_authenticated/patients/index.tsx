@@ -41,7 +41,11 @@ import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { calculateAge } from "@/utils/age";
-import { orpc, queryClient, withSuppressedAccessDeniedToast } from "@/utils/orpc";
+import {
+  orpc,
+  queryClient,
+  withSuppressedAccessDeniedToast,
+} from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/patients/")({
   beforeLoad: routeAccessBeforeLoad("/patients"),

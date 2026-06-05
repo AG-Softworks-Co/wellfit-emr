@@ -387,6 +387,13 @@ const signDocumentProcedure = permissionProcedure(
       .set({ status: "signed" })
       .where(eq(clinicalDocument.id, doc.id));
 
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_SIGN, {
+      entityType: "clinical_document",
+      entityId: doc.id,
+      patientId: doc.patientId,
+      encounterId: doc.encounterId,
+    });
+
     return version;
   });
 
@@ -482,6 +489,13 @@ const correctDocumentProcedure = permissionProcedure(
       return newVersion;
     });
 
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_WRITE, {
+      entityType: "clinical_document",
+      entityId: doc.id,
+      patientId: doc.patientId,
+      encounterId: doc.encounterId,
+    });
+
     return created;
   });
 
@@ -512,6 +526,14 @@ const deleteDocumentProcedure = permissionProcedure(
     await context.db
       .delete(clinicalDocument)
       .where(eq(clinicalDocument.id, input.id));
+
+    recordAuthorizationSuccess(context, PERMISSIONS.CLINICAL_DOCUMENTS_WRITE, {
+      entityType: "clinical_document",
+      entityId: doc.id,
+      patientId: doc.patientId,
+      encounterId: doc.encounterId,
+    });
+
     return true;
   });
 

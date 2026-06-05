@@ -2,6 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import {
+  createAuthorizationAwareDb,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface ServiceRequestsClient {
@@ -51,11 +55,13 @@ const diagnosticReportRecord = {
 };
 
 function createMockContext(db: MockDb): Context {
+  const authDb = createAuthorizationAwareDb(db);
   return {
     auth: { api: {} },
-    db,
+    db: authDb,
     headers: new Headers(),
     session,
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 

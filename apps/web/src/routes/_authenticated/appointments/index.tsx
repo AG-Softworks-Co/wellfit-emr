@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 const searchSchema = z.object({
@@ -46,6 +47,7 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/appointments/")({
+  beforeLoad: routeAccessBeforeLoad("/appointments"),
   component: AppointmentsPage,
   validateSearch: searchSchema,
 });
@@ -238,6 +240,8 @@ function AppointmentForm({
           scheduledAt,
           durationMinutes: value.durationMinutes,
           excludeAppointmentId: editingId || undefined,
+          patientId: value.patientId,
+          siteId: value.siteId,
         });
         if (result.hasConflict) {
           setPendingConflicts(result.conflicts);

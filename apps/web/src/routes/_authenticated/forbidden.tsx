@@ -10,12 +10,14 @@ import {
 import { ShieldOff } from "lucide-react";
 import { useEffect } from "react";
 import { z } from "zod";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 
 const forbiddenSearchSchema = z.object({
   from: z.string().optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/forbidden")({
+  beforeLoad: routeAccessBeforeLoad("/forbidden"),
   component: ForbiddenPage,
   validateSearch: (search) =>
     forbiddenSearchSchema.parse({

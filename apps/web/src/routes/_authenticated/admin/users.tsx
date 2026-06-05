@@ -37,9 +37,9 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { useMyAccess } from "@/hooks/use-my-access";
+import { isAccessDeniedError } from "@/lib/orpc-errors";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
-import { isAccessDeniedError } from "@/lib/orpc-errors";
 import { orpc, withSuppressedAccessDeniedToast } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({

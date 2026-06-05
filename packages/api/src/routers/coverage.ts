@@ -4,7 +4,12 @@ import { coverage } from "@wellfit-emr/db/schema/clinical";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requirePatientAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -69,8 +74,14 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createCoverageProcedure = protectedProcedure
+const createCoverageProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(createCoverageSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createCoverageSchema>).patientId
+    )
+  )
   .output(coverageSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -84,7 +95,7 @@ const createCoverageProcedure = protectedProcedure
     return created ?? throwCreateError("coverage");
   });
 
-const getCoverageProcedure = protectedProcedure
+const getCoverageProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(getByIdSchema)
   .output(coverageSchema)
   .handler(async ({ context, input }) => {
@@ -100,11 +111,19 @@ const getCoverageProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, found.patientId, "read");
+
     return found;
   });
 
-const listCoverageProcedure = protectedProcedure
+const listCoverageProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(listCoverageSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof listCoverageSchema>).patientId
+    )
+  )
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     const where = eq(coverage.patientId, input.patientId);
@@ -132,11 +151,25 @@ const listCoverageProcedure = protectedProcedure
     };
   });
 
-const updateCoverageProcedure = protectedProcedure
+const updateCoverageProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(updateCoverageSchema)
   .output(coverageSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    const [existing] = await context.db
+      .select({ patientId: coverage.patientId })
+      .from(coverage)
+      .where(eq(coverage.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Coverage not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     const [updated] = await context.db
       .update(coverage)
       .set(values)
@@ -152,7 +185,7 @@ const updateCoverageProcedure = protectedProcedure
     return updated;
   });
 
-const deleteCoverageProcedure = protectedProcedure
+const deleteCoverageProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -166,6 +199,9 @@ const deleteCoverageProcedure = protectedProcedure
         message: "Coverage not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     await context.db.delete(coverage).where(eq(coverage.id, input.id));
     return true;
   });

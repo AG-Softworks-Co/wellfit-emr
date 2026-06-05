@@ -7,9 +7,11 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/catalogs/$tableName")({
+  beforeLoad: routeAccessBeforeLoad("/catalogs"),
   component: TableEntriesPage,
 });
 

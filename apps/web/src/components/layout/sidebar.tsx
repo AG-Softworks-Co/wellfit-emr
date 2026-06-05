@@ -37,6 +37,9 @@ import { useMemo, useState } from "react";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { canAccessRoute } from "@/lib/nav-permissions";
 
+const NAV_SKELETON_GROUP_KEYS = ["a", "b", "c", "d"] as const;
+const NAV_SKELETON_ITEM_KEYS = ["1", "2", "3"] as const;
+
 interface NavItem {
   icon: React.ElementType;
   label: string;
@@ -217,13 +220,13 @@ export function Sidebar() {
       <nav className="flex-1 space-y-6 overflow-auto py-5">
         {accessLoading ? (
           <div className="space-y-6 px-2">
-            {Array.from({ length: 4 }, (_, groupIndex) => (
-              <div className="space-y-2" key={`nav-skeleton-${groupIndex}`}>
+            {NAV_SKELETON_GROUP_KEYS.map((groupKey) => (
+              <div className="space-y-2" key={`nav-skeleton-${groupKey}`}>
                 {collapsed ? null : <Skeleton className="mx-2 h-4 w-24" />}
-                {Array.from({ length: 3 }, (_, itemIndex) => (
+                {NAV_SKELETON_ITEM_KEYS.map((itemKey) => (
                   <Skeleton
                     className={cn("h-9", collapsed ? "mx-auto w-10" : "w-full")}
-                    key={`nav-item-skeleton-${groupIndex}-${itemIndex}`}
+                    key={`nav-item-skeleton-${groupKey}-${itemKey}`}
                   />
                 ))}
               </div>

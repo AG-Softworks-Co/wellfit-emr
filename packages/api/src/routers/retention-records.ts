@@ -4,7 +4,9 @@ import { retentionRecord } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requireEntityListScope } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -67,7 +69,9 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createRetentionRecordProcedure = protectedProcedure
+const createRetentionRecordProcedure = permissionProcedure(
+  PERMISSIONS.AUDIT_WRITE_INTERNAL
+)
   .input(createRetentionRecordSchema)
   .output(retentionRecordSchema)
   .handler(async ({ context, input }) => {
@@ -82,7 +86,7 @@ const createRetentionRecordProcedure = protectedProcedure
     return created ?? throwCreateError("retention record");
   });
 
-const getRetentionRecordProcedure = protectedProcedure
+const getRetentionRecordProcedure = permissionProcedure(PERMISSIONS.AUDIT_READ)
   .input(getByIdSchema)
   .output(retentionRecordSchema)
   .handler(async ({ context, input }) => {
@@ -101,10 +105,14 @@ const getRetentionRecordProcedure = protectedProcedure
     return found;
   });
 
-const listRetentionRecordsProcedure = protectedProcedure
+const listRetentionRecordsProcedure = permissionProcedure(
+  PERMISSIONS.AUDIT_READ
+)
   .input(listRetentionRecordsSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
+    await requireEntityListScope(input);
+
     const filters = [
       input.entityType
         ? eq(retentionRecord.entityType, input.entityType)
@@ -140,7 +148,9 @@ const listRetentionRecordsProcedure = protectedProcedure
     };
   });
 
-const updateRetentionRecordProcedure = protectedProcedure
+const updateRetentionRecordProcedure = permissionProcedure(
+  PERMISSIONS.AUDIT_WRITE_INTERNAL
+)
   .input(updateRetentionRecordSchema)
   .output(retentionRecordSchema)
   .handler(async ({ context, input }) => {
@@ -160,7 +170,9 @@ const updateRetentionRecordProcedure = protectedProcedure
     return updated;
   });
 
-const deleteRetentionRecordProcedure = protectedProcedure
+const deleteRetentionRecordProcedure = permissionProcedure(
+  PERMISSIONS.AUDIT_WRITE_INTERNAL
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {

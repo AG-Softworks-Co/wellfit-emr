@@ -2,9 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
 import * as accessContext from "./access-context";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
 import * as audit from "./audit";
 import {
   hasTwoFactorEnabled,

@@ -4,7 +4,12 @@ import { patientIdentifier } from "@wellfit-emr/db/schema/clinical";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requirePatientAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -62,8 +67,17 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createPatientIdentifierProcedure = protectedProcedure
+const createPatientIdentifierProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(createPatientIdentifierSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) =>
+        (input as z.infer<typeof createPatientIdentifierSchema>).patientId
+    )
+  )
   .output(patientIdentifierSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -77,7 +91,9 @@ const createPatientIdentifierProcedure = protectedProcedure
     return created ?? throwCreateError("patient identifier");
   });
 
-const getPatientIdentifierProcedure = protectedProcedure
+const getPatientIdentifierProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(getByIdSchema)
   .output(patientIdentifierSchema)
   .handler(async ({ context, input }) => {
@@ -93,11 +109,22 @@ const getPatientIdentifierProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, found.patientId, "read");
+
     return found;
   });
 
-const listPatientIdentifiersProcedure = protectedProcedure
+const listPatientIdentifiersProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(listPatientIdentifiersSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) =>
+        (input as z.infer<typeof listPatientIdentifiersSchema>).patientId
+    )
+  )
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     const where = eq(patientIdentifier.patientId, input.patientId);
@@ -128,11 +155,27 @@ const listPatientIdentifiersProcedure = protectedProcedure
     };
   });
 
-const updatePatientIdentifierProcedure = protectedProcedure
+const updatePatientIdentifierProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(updatePatientIdentifierSchema)
   .output(patientIdentifierSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    const [existing] = await context.db
+      .select({ patientId: patientIdentifier.patientId })
+      .from(patientIdentifier)
+      .where(eq(patientIdentifier.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Patient identifier not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     const [updated] = await context.db
       .update(patientIdentifier)
       .set(values)
@@ -148,7 +191,9 @@ const updatePatientIdentifierProcedure = protectedProcedure
     return updated;
   });
 
-const deletePatientIdentifierProcedure = protectedProcedure
+const deletePatientIdentifierProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -162,6 +207,9 @@ const deletePatientIdentifierProcedure = protectedProcedure
         message: "Patient identifier not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     await context.db
       .delete(patientIdentifier)
       .where(eq(patientIdentifier.id, input.id));

@@ -3,13 +3,12 @@ import { ORPCError } from "@orpc/server";
 import { attachmentLink, binaryObject } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-
-import { recordAuthorizationSuccess } from "../security/audit";
 import {
   enforceAttachmentEntityAccess,
   enforceBinaryObjectAccess,
   resolveAttachmentAuditScope,
 } from "../security/attachment-scope";
+import { recordAuthorizationSuccess } from "../security/audit";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
 

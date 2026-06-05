@@ -1,5 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Button } from "@wellfit-emr/ui/components/button";
 import {
   Card,
@@ -42,7 +41,7 @@ function TwoFactorVerifyPage() {
   }, []);
 
   useEffect(() => {
-    if (!isPending && !session) {
+    if (!(isPending || session)) {
       navigate({ to: "/login" });
     }
   }, [isPending, session, navigate]);

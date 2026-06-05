@@ -4,6 +4,12 @@ import {
   SYSTEM_PROMPT,
   UI_TOOLS,
 } from "@wellfit-emr/api/ai/agent";
+import {
+  actorCanReadAttachments,
+  actorCanReadClinicalRecords,
+  actorCanReadEncounters,
+} from "@wellfit-emr/api/ai/chat-tool-auth";
+import type { ActorAccessContext } from "@wellfit-emr/api/security/access-context";
 import { PERMISSIONS } from "@wellfit-emr/api/security/permissions";
 import { db } from "@wellfit-emr/db";
 import {
@@ -89,12 +95,16 @@ export async function chatHandler(c: HonoContext): Promise<Response> {
     userId: authContext.session.user.id,
   });
 
-  const patientContext = await buildPatientContext(selectedPatientId);
+  const patientContext = await buildPatientContext(
+    selectedPatientId,
+    access.actor
+  );
   const systemMessage = `${SYSTEM_PROMPT}\n\nCONTEXTO DEL PACIENTE SELECCIONADO:\n${patientContext}`;
 
   const medicalTools = createMedicalTools(db, {
     selectedPatientId,
     userId: authContext.session.user.id,
+    securityContext: { ...authContext, actor: access.actor },
   });
 
   const allTools = { ...medicalTools, ...UI_TOOLS };
@@ -137,7 +147,34 @@ function formatStreamError(error: unknown) {
   return "Error generando la respuesta del asistente.";
 }
 
-async function buildPatientContext(patientId: string) {
+function formatContextList<T>(
+  items: T[],
+  formatItem: (item: T) => string,
+  emptyMessage: string
+): string {
+  if (items.length === 0) {
+    return emptyMessage;
+  }
+  return items.map(formatItem).join("\n");
+}
+
+function formatRoleScopedSection<T>(
+  allowed: boolean,
+  items: T[],
+  formatItem: (item: T) => string,
+  emptyMessage: string,
+  deniedMessage: string
+): string {
+  if (!allowed) {
+    return deniedMessage;
+  }
+  return formatContextList(items, formatItem, emptyMessage);
+}
+
+async function buildPatientContext(
+  patientId: string,
+  actor: ActorAccessContext
+) {
   const [found] = await db
     .select()
     .from(patient)
@@ -148,84 +185,99 @@ async function buildPatientContext(patientId: string) {
     return "No se encontró el paciente seleccionado.";
   }
 
+  const includeClinicalRecords = actorCanReadClinicalRecords(actor);
+  const includeEncounters = actorCanReadEncounters(actor);
+  const includePatientDocuments = actorCanReadAttachments(actor);
+
   const [allergies, medications, encounters, documents] = await Promise.all([
-    db
-      .select()
-      .from(allergyIntolerance)
-      .where(
-        and(
-          eq(allergyIntolerance.patientId, patientId),
-          eq(allergyIntolerance.status, "active")
-        )
-      )
-      .orderBy(desc(allergyIntolerance.recordedAt))
-      .limit(20),
-    db
-      .select()
-      .from(medicationOrder)
-      .where(eq(medicationOrder.patientId, patientId))
-      .orderBy(desc(medicationOrder.signedAt))
-      .limit(20),
-    db
-      .select()
-      .from(encounter)
-      .where(eq(encounter.patientId, patientId))
-      .orderBy(desc(encounter.startedAt))
-      .limit(10),
-    db
-      .select({
-        id: patientDocument.id,
-        originalFileName: patientDocument.originalFileName,
-        mimeType: patientDocument.mimeType,
-        status: patientDocument.status,
-        createdAt: patientDocument.createdAt,
-        hasSummary: patientDocument.summaryText,
-      })
-      .from(patientDocument)
-      .where(eq(patientDocument.patientId, patientId))
-      .orderBy(desc(patientDocument.createdAt))
-      .limit(10),
+    includeClinicalRecords
+      ? db
+          .select()
+          .from(allergyIntolerance)
+          .where(
+            and(
+              eq(allergyIntolerance.patientId, patientId),
+              eq(allergyIntolerance.status, "active")
+            )
+          )
+          .orderBy(desc(allergyIntolerance.recordedAt))
+          .limit(20)
+      : Promise.resolve([]),
+    includeClinicalRecords
+      ? db
+          .select()
+          .from(medicationOrder)
+          .where(eq(medicationOrder.patientId, patientId))
+          .orderBy(desc(medicationOrder.signedAt))
+          .limit(20)
+      : Promise.resolve([]),
+    includeEncounters
+      ? db
+          .select()
+          .from(encounter)
+          .where(eq(encounter.patientId, patientId))
+          .orderBy(desc(encounter.startedAt))
+          .limit(10)
+      : Promise.resolve([]),
+    includePatientDocuments
+      ? db
+          .select({
+            id: patientDocument.id,
+            originalFileName: patientDocument.originalFileName,
+            mimeType: patientDocument.mimeType,
+            status: patientDocument.status,
+            createdAt: patientDocument.createdAt,
+            hasSummary: patientDocument.summaryText,
+          })
+          .from(patientDocument)
+          .where(eq(patientDocument.patientId, patientId))
+          .orderBy(desc(patientDocument.createdAt))
+          .limit(10)
+      : Promise.resolve([]),
   ]);
 
   const fullName = `${found.firstName}${found.middleName ? ` ${found.middleName}` : ""} ${found.lastName1}${found.lastName2 ? ` ${found.lastName2}` : ""}`;
   const birthDate = new Date(found.birthDate).toLocaleDateString("es-CO");
-  const allergyText =
-    allergies.length > 0
-      ? allergies
-          .map(
-            (a) =>
-              `- ${a.substanceCode}; criticidad: ${a.criticality ?? "no especificada"}; reacción: ${a.reactionText ?? "sin detalle"}`
-          )
-          .join("\n")
-      : "- Sin alergias activas registradas.";
-  const medicationText =
-    medications.length > 0
-      ? medications
-          .map(
-            (m) =>
-              `- ${m.genericName} ${m.concentration}, ${m.dose} ${m.frequencyText}, duración ${m.durationText}, estado ${m.status}, id ${m.id}`
-          )
-          .join("\n")
-      : "- Sin medicamentos registrados.";
-  const encounterText =
-    encounters.length > 0
-      ? encounters
-          .map(
-            (e) =>
-              `- ${new Date(e.startedAt).toLocaleDateString("es-CO")} [${e.status}] ${e.reasonForVisit}; clase ${e.encounterClass}; id ${e.id}`
-          )
-          .join("\n")
-      : "- Sin atenciones registradas.";
+  const allergyText = formatRoleScopedSection(
+    includeClinicalRecords,
+    allergies,
+    (a) =>
+      `- ${a.substanceCode}; criticidad: ${a.criticality ?? "no especificada"}; reacción: ${a.reactionText ?? "sin detalle"}`,
+    "- Sin alergias activas registradas.",
+    "- Información de alergias no disponible para su rol."
+  );
+  const medicationText = formatRoleScopedSection(
+    includeClinicalRecords,
+    medications,
+    (m) =>
+      `- ${m.genericName} ${m.concentration}, ${m.dose} ${m.frequencyText}, duración ${m.durationText}, estado ${m.status}, id ${m.id}`,
+    "- Sin medicamentos registrados.",
+    "- Información de medicamentos no disponible para su rol."
+  );
+  const encounterText = formatRoleScopedSection(
+    includeEncounters,
+    encounters,
+    (e) =>
+      `- ${new Date(e.startedAt).toLocaleDateString("es-CO")} [${e.status}] ${e.reasonForVisit}; clase ${e.encounterClass}; id ${e.id}`,
+    "- Sin atenciones registradas.",
+    "- Información de atenciones no disponible para su rol."
+  );
 
-  const documentText =
-    documents.length > 0
-      ? documents
-          .map(
-            (d) =>
-              `- ${new Date(d.createdAt).toLocaleDateString("es-CO")}: ${d.originalFileName} (${d.mimeType}) — estado: ${d.status}${d.hasSummary ? "; resumen disponible" : ""}; id: ${d.id}`
-          )
-          .join("\n")
-      : "- Sin documentos adjuntos registrados.";
+  const documentText = formatRoleScopedSection(
+    includePatientDocuments,
+    documents,
+    (d) =>
+      `- ${new Date(d.createdAt).toLocaleDateString("es-CO")}: ${d.originalFileName} (${d.mimeType}) — estado: ${d.status}${d.hasSummary ? "; resumen disponible" : ""}; id: ${d.id}`,
+    "- Sin documentos adjuntos registrados.",
+    "- No autorizado para consultar documentos adjuntos."
+  );
+
+  const clinicalSections = [
+    `Alergias activas:\n${allergyText}`,
+    `Medicamentos:\n${medicationText}`,
+    `Atenciones recientes:\n${encounterText}`,
+    `Documentos adjuntos recientes (máx. 10):\n${documentText}`,
+  ].join("\n\n");
 
   return `Paciente:
 - ID: ${found.id}
@@ -235,15 +287,5 @@ async function buildPatientContext(patientId: string) {
 - Sexo al nacer: ${found.sexAtBirth}
 - Identidad de género: ${found.genderIdentity ?? "no registrada"}
 
-Alergias activas:
-${allergyText}
-
-Medicamentos:
-${medicationText}
-
-Atenciones recientes:
-${encounterText}
-
-Documentos adjuntos recientes (máx. 10):
-${documentText}`;
+${clinicalSections}`;
 }

@@ -2,6 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import {
+  createPatientCareSiteLinksSelectDistinct,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface AppointmentsClient {
@@ -18,6 +22,7 @@ interface AppointmentsClient {
 interface MockDb {
   insert: ReturnType<typeof mock>;
   select: ReturnType<typeof mock>;
+  selectDistinct?: ReturnType<typeof mock>;
   update: ReturnType<typeof mock>;
 }
 
@@ -25,6 +30,12 @@ interface MockWithCalls {
   mock: {
     calls: unknown[][];
   };
+}
+
+interface SqlLike {
+  columnType?: string;
+  name?: string;
+  queryChunks?: unknown[];
 }
 
 const session = {
@@ -54,6 +65,84 @@ const appointmentRecord = {
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
 };
 
+const testOrganizationId = "test-organization-id";
+
+function createPatientLookupSelect() {
+  const limit = mock(async () => [{ id: "patient-id" }]);
+  const where = mock(() => ({ limit }));
+  const from = mock(() => ({ where }));
+  return { from };
+}
+
+function createSiteLookupSelect() {
+  const limit = mock(async () => [{ organizationId: testOrganizationId }]);
+  const where = mock(() => ({ limit }));
+  const from = mock(() => ({ where }));
+  return { from };
+}
+
+function isPatientLookupProjection(projection: unknown): boolean {
+  return (
+    typeof projection === "object" &&
+    projection !== null &&
+    "id" in projection &&
+    !("organizationId" in projection)
+  );
+}
+
+function isSiteLookupProjection(projection: unknown): boolean {
+  return (
+    typeof projection === "object" &&
+    projection !== null &&
+    "organizationId" in projection
+  );
+}
+
+function withAuthorizationLookups(db: MockDb): MockDb {
+  const businessSelect = db.select;
+  const select = mock((projection?: unknown) => {
+    if (isPatientLookupProjection(projection)) {
+      return createPatientLookupSelect();
+    }
+    if (isSiteLookupProjection(projection)) {
+      return createSiteLookupSelect();
+    }
+    return businessSelect(projection);
+  });
+
+  return {
+    ...db,
+    select,
+    selectDistinct: createPatientCareSiteLinksSelectDistinct([
+      { organizationId: testOrganizationId, siteId: "site-id" },
+    ]),
+  };
+}
+
+function collectSqlColumnNames(value: unknown): string[] {
+  const names: string[] = [];
+  const visit = (chunk: unknown) => {
+    if (!(typeof chunk === "object" && chunk !== null)) {
+      return;
+    }
+
+    const sqlChunk = chunk as SqlLike;
+    if (typeof sqlChunk.name === "string" && sqlChunk.columnType) {
+      names.push(sqlChunk.name);
+      return;
+    }
+
+    if (Array.isArray(sqlChunk.queryChunks)) {
+      for (const child of sqlChunk.queryChunks) {
+        visit(child);
+      }
+    }
+  };
+
+  visit(value);
+  return names;
+}
+
 function createMockContext(db: MockDb): Context {
   return {
     auth: {
@@ -62,6 +151,7 @@ function createMockContext(db: MockDb): Context {
     db,
     headers: new Headers(),
     session,
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -76,11 +166,12 @@ describe("appointmentsRouter", () => {
     const returning = mock(async () => [appointmentRecord]);
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
-    const db = {
+    const select = mock();
+    const db = withAuthorizationLookups({
       insert,
-      select: mock(),
+      select,
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     const result = await client.appointments.create({
@@ -117,11 +208,11 @@ describe("appointmentsRouter", () => {
     const where = mock(() => ({ limit }));
     const from = mock(() => ({ where }));
     const select = mock(() => ({ from }));
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select,
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     try {
@@ -150,11 +241,11 @@ describe("appointmentsRouter", () => {
 
       return { from: appointmentFrom };
     });
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select,
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     const fromDate = new Date("2026-04-24T00:00:00.000Z");
@@ -164,6 +255,7 @@ describe("appointmentsRouter", () => {
       fromDate: fromDate.toISOString(),
       limit: 10,
       offset: 0,
+      patientId: "patient-id",
       practitionerId: "practitioner-id",
       sortBy: "scheduledAt",
       sortDirection: "asc",
@@ -185,11 +277,11 @@ describe("appointmentsRouter", () => {
     const existingLimit = mock(async () => [appointmentRecord]);
     const existingWhere = mock(() => ({ limit: existingLimit }));
     const existingFrom = mock(() => ({ where: existingWhere }));
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select: mock(() => ({ from: existingFrom })),
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     try {
@@ -209,11 +301,11 @@ describe("appointmentsRouter", () => {
     const existingLimit = mock(async () => [cancelledRecord]);
     const existingWhere = mock(() => ({ limit: existingLimit }));
     const existingFrom = mock(() => ({ where: existingWhere }));
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select: mock(() => ({ from: existingFrom })),
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     try {
@@ -246,11 +338,11 @@ describe("appointmentsRouter", () => {
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select: mock(() => ({ from: existingFrom })),
       update,
-    };
+    });
     const client = createAppointmentsClient(db);
 
     const result = await client.appointments.cancel({
@@ -269,11 +361,11 @@ describe("appointmentsRouter", () => {
     const existingLimit = mock(async () => [cancelledRecord]);
     const existingWhere = mock(() => ({ limit: existingLimit }));
     const existingFrom = mock(() => ({ where: existingWhere }));
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select: mock(() => ({ from: existingFrom })),
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     try {
@@ -290,7 +382,7 @@ describe("appointmentsRouter", () => {
     }
   });
 
-  test("detects scheduling conflicts", async () => {
+  test("detects scheduling conflicts within patient scope", async () => {
     const existingAppointment = {
       ...appointmentRecord,
       durationMinutes: 45,
@@ -300,15 +392,16 @@ describe("appointmentsRouter", () => {
     const existingWhere = mock(() => existingResult());
     const existingFrom = mock(() => ({ where: existingWhere }));
     const select = mock(() => ({ from: existingFrom }));
-    const db = {
+    const db = withAuthorizationLookups({
       insert: mock(),
       select,
       update: mock(),
-    };
+    });
     const client = createAppointmentsClient(db);
 
     const result = await client.appointments.checkConflicts({
       durationMinutes: 30,
+      patientId: "patient-id",
       practitionerId: "practitioner-id",
       scheduledAt: "2026-04-25T10:00:00.000Z",
     });
@@ -317,5 +410,63 @@ describe("appointmentsRouter", () => {
     expect(
       (result as { conflicts: unknown[] }).conflicts.length
     ).toBeGreaterThan(0);
+  });
+
+  test("checks practitioner conflicts by site when patient and site are provided", async () => {
+    const existingAppointment = {
+      ...appointmentRecord,
+      durationMinutes: 45,
+      patientId: "other-patient-id",
+      scheduledAt: new Date("2026-04-25T10:15:00.000Z"),
+      siteId: "site-id",
+    };
+    const existingResult = mock(async () => [existingAppointment]);
+    const existingWhere = mock(() => existingResult());
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const select = mock(() => ({ from: existingFrom }));
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select,
+      update: mock(),
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = await client.appointments.checkConflicts({
+      durationMinutes: 30,
+      patientId: "patient-id",
+      practitionerId: "practitioner-id",
+      scheduledAt: "2026-04-25T10:00:00.000Z",
+      siteId: "site-id",
+    });
+
+    const whereCondition = existingWhere.mock.calls.at(0)?.at(0);
+    const columnNames = collectSqlColumnNames(whereCondition);
+
+    expect((result as { hasConflict: boolean }).hasConflict).toBe(true);
+    expect(columnNames).toContain("site_id");
+    expect(columnNames).not.toContain("patient_id");
+  });
+
+  test("checkConflicts requires patientId or siteId", async () => {
+    const db = {
+      insert: mock(),
+      select: mock(),
+      update: mock(),
+    };
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.checkConflicts({
+        durationMinutes: 30,
+        practitionerId: "practitioner-id",
+        scheduledAt: "2026-04-25T10:00:00.000Z",
+      });
+      throw new Error("Expected checkConflicts to reject unscoped input");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
   });
 });

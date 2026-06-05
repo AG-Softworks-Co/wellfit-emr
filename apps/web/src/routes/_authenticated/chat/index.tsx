@@ -22,11 +22,13 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 import { MessageParts } from "./-components/message-parts";
 import { PatientSidebar } from "./-components/patient-sidebar";
 
 export const Route = createFileRoute("/_authenticated/chat/")({
+  beforeLoad: routeAccessBeforeLoad("/chat"),
   component: ChatPage,
 });
 

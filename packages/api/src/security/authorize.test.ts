@@ -2,7 +2,11 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
-// biome-ignore lint/performance/noNamespaceImport: spyOn requires the module object in tests
+import {
+  createPatientAccessDb,
+  createPatientLookupDb,
+  mockPatientCareSiteLinks,
+} from "../test-utils";
 import * as accessContext from "./access-context";
 import { buildActorAccessContext } from "./access-context";
 import {
@@ -16,9 +20,11 @@ import {
   patientChainPermissionForAction,
   permissionForResourceAction,
   requirePatientAccess,
+  requirePatientListScope,
   requirePatientOrEncounterListScope,
   requireSiteOrPatientListScope,
 } from "./authorize";
+import { patientMatchesActorHorizontalScope } from "./patient-horizontal-scope";
 import { CLINICAL_ROLES, PERMISSIONS } from "./permissions";
 
 function expectForbidden(fn: () => void): void {
@@ -45,17 +51,6 @@ async function expectForbiddenAsync(fn: () => Promise<unknown>): Promise<void> {
       "Access denied."
     );
   }
-}
-
-function createPatientLookupDb(
-  patientId: string,
-  exists: boolean
-): Context["db"] {
-  const limit = mock(async () => (exists ? [{ id: patientId }] : []));
-  const where = mock(() => ({ limit }));
-  const from = mock(() => ({ where }));
-  const select = mock(() => ({ from }));
-  return { select } as unknown as Context["db"];
 }
 
 function createContextWithSession(db: Context["db"]): Context {
@@ -324,19 +319,34 @@ describe("enforceAnyPermission", () => {
 });
 
 describe("site access", () => {
-  test("organization-wide scope allows any site", () => {
-    const actor = actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
-      siteId: null,
-    });
-    expect(actorCanAccessSite(actor, "site-remote")).toBe(true);
+  test("organization-wide scope allows only sites in the actor organization", () => {
+    const actor = {
+      ...actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
+        siteId: null,
+      }),
+      organizationId: "org-a",
+    };
+    expect(actorCanAccessSite(actor, "site-a", "org-a")).toBe(true);
+    expect(actorCanAccessSite(actor, "site-b", "org-b")).toBe(false);
+    expect(actorCanAccessSite(actor, "site-unknown")).toBe(false);
     expect(() =>
       enforceSiteAccess(
         enforceContext,
         actor,
-        "site-remote",
-        PERMISSIONS.ENCOUNTERS_READ
+        "site-a",
+        PERMISSIONS.ENCOUNTERS_READ,
+        "org-a"
       )
     ).not.toThrow();
+    expectForbidden(() =>
+      enforceSiteAccess(
+        enforceContext,
+        actor,
+        "site-b",
+        PERMISSIONS.ENCOUNTERS_READ,
+        "org-b"
+      )
+    );
   });
 
   test("site-bound scope allows only assigned sites", () => {
@@ -391,6 +401,151 @@ describe("site access", () => {
   });
 });
 
+describe("requirePatientAccess — horizontal scope (BOLA)", () => {
+  test("site-bound user cannot read patient linked only to another site", async () => {
+    const nurse = actorFromRoleMatrix(CLINICAL_ROLES.NURSE, {
+      siteId: "site-a",
+      userId: "nurse-site-a",
+    });
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(nurse);
+    const careSpy = mockPatientCareSiteLinks([
+      { siteId: "site-b", organizationId: "org-1" },
+    ]);
+
+    await expectForbiddenAsync(() =>
+      requirePatientAccess(
+        createContextWithSession(
+          createPatientAccessDb({ patientId: "patient-b", exists: true })
+        ),
+        "patient-b",
+        "read"
+      )
+    );
+
+    getActorSpy.mockRestore();
+    careSpy.mockRestore();
+  });
+
+  test("site-bound user can read patient with care at assigned site", async () => {
+    const nurse = actorFromRoleMatrix(CLINICAL_ROLES.NURSE, {
+      siteId: "site-a",
+      userId: "nurse-site-a",
+    });
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(nurse);
+    const careSpy = mockPatientCareSiteLinks([
+      { siteId: "site-a", organizationId: "org-1" },
+      { siteId: "site-b", organizationId: "org-1" },
+    ]);
+
+    const actor = await requirePatientAccess(
+      createContextWithSession(
+        createPatientAccessDb({ patientId: "patient-1", exists: true })
+      ),
+      "patient-1",
+      "read"
+    );
+
+    expect(actor).toBe(nurse);
+    getActorSpy.mockRestore();
+    careSpy.mockRestore();
+  });
+
+  test("patient_portal role is denied until titular binding exists", async () => {
+    const portal = actorFromRoleMatrix(CLINICAL_ROLES.PATIENT_PORTAL, {
+      userId: "portal-user",
+    });
+    expect(
+      patientMatchesActorHorizontalScope(portal, [
+        { siteId: "site-a", organizationId: "org-1" },
+      ])
+    ).toBe(false);
+
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(portal);
+    const careSpy = mockPatientCareSiteLinks([
+      { siteId: "site-a", organizationId: "org-1" },
+    ]);
+
+    await expectForbiddenAsync(() =>
+      requirePatientAccess(
+        createContextWithSession(
+          createPatientAccessDb({ patientId: "patient-1", exists: true })
+        ),
+        "patient-1",
+        "read"
+      )
+    );
+
+    getActorSpy.mockRestore();
+    careSpy.mockRestore();
+  });
+});
+
+describe("requirePatientListScope", () => {
+  test("org-wide actor without organizationId requires siteId", async () => {
+    const physician = actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
+      siteId: null,
+      userId: "physician-no-org",
+    });
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(physician);
+
+    try {
+      await requirePatientListScope(
+        createContextWithSession(createPatientLookupDb("p", true)),
+        {}
+      );
+      throw new Error("Expected BAD_REQUEST");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    } finally {
+      getActorSpy.mockRestore();
+    }
+  });
+
+  test("site-bound actor with empty site list requires siteId", async () => {
+    const actor = {
+      ...actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+        siteId: "site-a",
+        userId: "reception-empty-scope",
+      }),
+      siteScope: { kind: "sites" as const, siteIds: [] },
+    };
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(actor);
+
+    try {
+      await requirePatientListScope(
+        createContextWithSession(createPatientLookupDb("p", true)),
+        {}
+      );
+      throw new Error("Expected BAD_REQUEST");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    } finally {
+      getActorSpy.mockRestore();
+    }
+  });
+});
+
 describe("requirePatientAccess — sign", () => {
   test("allows physician when patient exists", async () => {
     const physician = actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN);
@@ -398,6 +553,7 @@ describe("requirePatientAccess — sign", () => {
       accessContext,
       "getActorAccessContext"
     ).mockResolvedValue(physician);
+    const careSpy = mockPatientCareSiteLinks([]);
 
     const actor = await requirePatientAccess(
       createContextWithSession(createPatientLookupDb("patient-1", true)),
@@ -407,6 +563,7 @@ describe("requirePatientAccess — sign", () => {
 
     expect(actor).toBe(physician);
     getActorSpy.mockRestore();
+    careSpy.mockRestore();
   });
 
   test("denies reception without clinical_documents.sign", async () => {
@@ -415,6 +572,7 @@ describe("requirePatientAccess — sign", () => {
       accessContext,
       "getActorAccessContext"
     ).mockResolvedValue(reception);
+    const careSpy = mockPatientCareSiteLinks([]);
 
     await expectForbiddenAsync(() =>
       requirePatientAccess(
@@ -425,6 +583,7 @@ describe("requirePatientAccess — sign", () => {
     );
 
     getActorSpy.mockRestore();
+    careSpy.mockRestore();
   });
 
   test("returns NOT_FOUND when patient does not exist", async () => {
@@ -433,6 +592,7 @@ describe("requirePatientAccess — sign", () => {
       accessContext,
       "getActorAccessContext"
     ).mockResolvedValue(physician);
+    const careSpy = mockPatientCareSiteLinks([]);
 
     try {
       await requirePatientAccess(
@@ -446,6 +606,7 @@ describe("requirePatientAccess — sign", () => {
       expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe("NOT_FOUND");
     } finally {
       getActorSpy.mockRestore();
+      careSpy.mockRestore();
     }
   });
 });

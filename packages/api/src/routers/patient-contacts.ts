@@ -4,7 +4,12 @@ import { patientContact } from "@wellfit-emr/db/schema/clinical";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { requirePatientAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+} from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -71,8 +76,16 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createPatientContactProcedure = protectedProcedure
+const createPatientContactProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(createPatientContactSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof createPatientContactSchema>).patientId
+    )
+  )
   .output(patientContactSchema)
   .handler(async ({ context, input }) => {
     const [created] = await context.db
@@ -86,7 +99,9 @@ const createPatientContactProcedure = protectedProcedure
     return created ?? throwCreateError("patient contact");
   });
 
-const getPatientContactProcedure = protectedProcedure
+const getPatientContactProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(getByIdSchema)
   .output(patientContactSchema)
   .handler(async ({ context, input }) => {
@@ -102,11 +117,21 @@ const getPatientContactProcedure = protectedProcedure
       });
     }
 
+    await requirePatientAccess(context, found.patientId, "read");
+
     return found;
   });
 
-const listPatientContactsProcedure = protectedProcedure
+const listPatientContactsProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
   .input(listPatientContactsSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof listPatientContactsSchema>).patientId
+    )
+  )
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     const where = eq(patientContact.patientId, input.patientId);
@@ -134,11 +159,27 @@ const listPatientContactsProcedure = protectedProcedure
     };
   });
 
-const updatePatientContactProcedure = protectedProcedure
+const updatePatientContactProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(updatePatientContactSchema)
   .output(patientContactSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    const [existing] = await context.db
+      .select({ patientId: patientContact.patientId })
+      .from(patientContact)
+      .where(eq(patientContact.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Patient contact not found.",
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     const [updated] = await context.db
       .update(patientContact)
       .set(values)
@@ -154,7 +195,9 @@ const updatePatientContactProcedure = protectedProcedure
     return updated;
   });
 
-const deletePatientContactProcedure = protectedProcedure
+const deletePatientContactProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -168,6 +211,9 @@ const deletePatientContactProcedure = protectedProcedure
         message: "Patient contact not found.",
       });
     }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+
     await context.db
       .delete(patientContact)
       .where(eq(patientContact.id, input.id));

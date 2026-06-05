@@ -32,10 +32,15 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { useMyAccess } from "@/hooks/use-my-access";
-import { canAccessRoute, QUICK_ACTION_PERMISSIONS } from "@/lib/nav-permissions";
+import {
+  canAccessRoute,
+  QUICK_ACTION_PERMISSIONS,
+} from "@/lib/nav-permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/")({
+  beforeLoad: routeAccessBeforeLoad("/"),
   component: DashboardPage,
 });
 

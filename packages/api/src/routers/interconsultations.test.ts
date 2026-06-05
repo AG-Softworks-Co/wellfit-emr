@@ -2,6 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import {
+  createAuthorizationAwareDb,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface InterconsultationsClient {
@@ -38,11 +42,13 @@ const interconsultationRecord = {
 };
 
 function createMockContext(db: MockDb): Context {
+  const authDb = createAuthorizationAwareDb(db);
   return {
     auth: { api: {} },
-    db,
+    db: authDb,
     headers: new Headers(),
     session,
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -115,13 +121,16 @@ describe("interconsultationsRouter", () => {
   });
 
   test("responds to an interconsultation", async () => {
+    const selectLimit = mock(async () => [{ encounterId: "encounter-id" }]);
+    const selectWhere = mock(() => ({ limit: selectLimit }));
+    const selectFrom = mock(() => ({ where: selectWhere }));
     const returning = mock(async () => [interconsultationRecord]);
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
     const db = {
       insert: mock(),
-      select: mock(),
+      select: mock(() => ({ from: selectFrom })),
       update,
     };
     const client = createInterconsultationsClient(db);
@@ -136,13 +145,16 @@ describe("interconsultationsRouter", () => {
   });
 
   test("returns NOT_FOUND when interconsultation does not exist on respond", async () => {
+    const selectLimit = mock(async () => []);
+    const selectWhere = mock(() => ({ limit: selectLimit }));
+    const selectFrom = mock(() => ({ where: selectWhere }));
     const returning = mock(async () => []);
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
     const db = {
       insert: mock(),
-      select: mock(),
+      select: mock(() => ({ from: selectFrom })),
       update,
     };
     const client = createInterconsultationsClient(db);

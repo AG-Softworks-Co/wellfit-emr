@@ -6,9 +6,11 @@ import { RefreshCw, Table } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_authenticated/catalogs/")({
+  beforeLoad: routeAccessBeforeLoad("/catalogs"),
   component: CatalogsPage,
 });
 

@@ -1,7 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import {
+  createAuthorizationAwareDb,
+  physicianActorForTests,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface IncapacityCertificatesClient {
@@ -39,11 +43,13 @@ const incapacityRecord = {
 };
 
 function createMockContext(db: MockDb): Context {
+  const authDb = createAuthorizationAwareDb(db);
   return {
     auth: { api: {} },
-    db,
+    db: authDb,
     headers: new Headers(),
     session,
+    actor: physicianActorForTests(session.user.id),
   } as unknown as Context;
 }
 
@@ -83,12 +89,48 @@ describe("incapacityCertificatesRouter", () => {
     expect(insert).toHaveBeenCalled();
   });
 
+  test("rejects create when patientId does not match encounter", async () => {
+    const db = {
+      insert: mock(),
+      select: mock(),
+      update: mock(),
+    };
+    const client = createRouterClient(appRouter, {
+      context: {
+        ...createMockContext(db),
+        db: createAuthorizationAwareDb(db, {
+          encounterPatientId: "encounter-patient-id",
+        }),
+      },
+    }) as unknown as IncapacityCertificatesClient;
+
+    try {
+      await client.incapacityCertificates.create({
+        conceptText: "Acute respiratory infection",
+        destinationEntity: "EPS Example",
+        encounterId: "encounter-id",
+        endDate: "2026-04-30T00:00:00.000Z",
+        issuedAt: "2026-04-23T00:00:00.000Z",
+        issuedBy: "practitioner-id",
+        patientId: "patient-id",
+        signedAt: "2026-04-23T00:00:00.000Z",
+        startDate: "2026-04-23T00:00:00.000Z",
+      });
+      throw new Error("Expected create to reject patientId mismatch");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
+  });
+
   test("lists incapacity certificates with pagination", async () => {
     const offset = mock(async () => [incapacityRecord]);
     const limit = mock(() => ({ offset }));
     const orderBy = mock(() => ({ limit }));
-    const where = mock(() => ({ orderBy }));
-    const from = mock(() => ({ where }));
+    const listWhere = mock(() => ({ orderBy }));
+    const listFrom = mock(() => ({ where: listWhere }));
 
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
@@ -97,7 +139,7 @@ describe("incapacityCertificatesRouter", () => {
       if (projection) {
         return { from: totalFrom };
       }
-      return { from };
+      return { from: listFrom };
     });
 
     const db = {
