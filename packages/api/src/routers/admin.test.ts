@@ -84,7 +84,7 @@ function createMockContext(api: Record<string, unknown>): Context {
       }),
       db: createAuthorizationAwareDb({
         insert: mock(),
-        select: mock(),
+        select: mock(() => ({ from: () => createSelectChain([]) })),
       }) as unknown as Context["db"],
       sessionUser: session.user,
     }),
@@ -560,6 +560,7 @@ function createSelectChain(rows: unknown[]): Promise<unknown[]> & SelectChain {
 }
 
 interface PractitionerAccessDbOptions {
+  adminRows?: unknown[];
   clinicalRoles?: unknown[];
   existingActiveLink?: boolean;
   existingActiveRole?: boolean;
@@ -569,6 +570,8 @@ interface PractitionerAccessDbOptions {
   roleCatalog?: unknown[];
   roleExists?: boolean;
   siteExists?: boolean;
+  targetBanned?: boolean;
+  targetRole?: string;
   userExists?: boolean;
 }
 
@@ -600,6 +603,23 @@ function createPractitionerAccessDb(options: PractitionerAccessDbOptions = {}) {
       };
     }
     if (table === user) {
+      const projectionKeys =
+        projection !== null && typeof projection === "object"
+          ? Object.keys(projection as object)
+          : [];
+      if (projectionKeys.includes("role")) {
+        return createSelectChain([
+          {
+            banned: options.targetBanned ?? false,
+            role: options.targetRole ?? "admin",
+          },
+        ]);
+      }
+      if (projectionKeys.includes("banned")) {
+        return createSelectChain(
+          options.adminRows ?? [{ banned: false, id: "admin-id" }]
+        );
+      }
       return createSelectChain(
         options.userExists === false
           ? []
@@ -703,7 +723,10 @@ function createPractitionerAccessDb(options: PractitionerAccessDbOptions = {}) {
   };
 }
 
-function createPractitionerAccessContext(db: Context["db"]): Context {
+function createPractitionerAccessContext(
+  db: Context["db"],
+  api: Record<string, unknown> = {}
+): Context {
   return {
     ...createTestContext({
       actor: actorFromRoleMatrix(CLINICAL_ROLES.SECURITY_ADMIN, {
@@ -712,7 +735,7 @@ function createPractitionerAccessContext(db: Context["db"]): Context {
       db,
       sessionUser: session.user,
     }),
-    auth: { api: {} },
+    auth: { api },
     headers,
     session,
   } as Context;
@@ -1069,5 +1092,111 @@ describe("adminRouter practitioner access", () => {
     } catch (error) {
       expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
     }
+  });
+});
+
+describe("adminRouter last admin softlock", () => {
+  test("setRole rejects demoting the last active admin", async () => {
+    const setRole = mock(async () => ({
+      user: { id: "admin-id", role: "user" },
+    }));
+    const { db } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db, { setRole }),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.setRole({
+        role: "user",
+        userId: "admin-id",
+      });
+      throw new Error("Expected setRole to reject");
+    } catch (error) {
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
+    expect(setRole).not.toHaveBeenCalled();
+  });
+
+  test("setRole forwards demotion when another active admin exists", async () => {
+    const setRole = mock(async () => ({
+      user: { id: "admin-id", role: "user" },
+    }));
+    const { db } = createPractitionerAccessDb({
+      adminRows: [
+        { banned: false, id: "admin-id" },
+        { banned: false, id: "other-admin" },
+      ],
+    });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db, { setRole }),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.setRole({
+      role: "user",
+      userId: "admin-id",
+    });
+
+    expect(result).toEqual({ user: { id: "admin-id", role: "user" } });
+    expect(setRole).toHaveBeenCalledWith({
+      body: { role: "user", userId: "admin-id" },
+      headers,
+    });
+  });
+
+  test("setRole skips the guard when the target is not an admin", async () => {
+    const setRole = mock(async () => ({
+      user: { id: "member-id", role: "user" },
+    }));
+    const { db } = createPractitionerAccessDb({ targetRole: "user" });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db, { setRole }),
+    }) as unknown as AdminClient;
+
+    await client.admin.setRole({ role: "user", userId: "member-id" });
+
+    expect(setRole).toHaveBeenCalledWith({
+      body: { role: "user", userId: "member-id" },
+      headers,
+    });
+  });
+
+  test("removeUser rejects deleting the last active admin", async () => {
+    const removeUser = mock(async () => ({ success: true }));
+    const { db } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db, { removeUser }),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.removeUser({ userId: "admin-id" });
+      throw new Error("Expected removeUser to reject");
+    } catch (error) {
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
+    expect(removeUser).not.toHaveBeenCalled();
+  });
+
+  test("banUser rejects banning the last active admin", async () => {
+    const banUser = mock(async () => ({
+      user: { id: "admin-id", banned: true },
+    }));
+    const { db } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db, { banUser }),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.banUser({ userId: "admin-id" });
+      throw new Error("Expected banUser to reject");
+    } catch (error) {
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
+    expect(banUser).not.toHaveBeenCalled();
   });
 });

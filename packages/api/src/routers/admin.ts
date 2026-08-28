@@ -269,6 +269,11 @@ const setRoleProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(setRoleSchema)
   .output(userResponseSchema)
   .handler(async ({ context, input }): Promise<UserResponse> => {
+    const nextRoles = Array.isArray(input.role) ? input.role : [input.role];
+    if (!nextRoles.includes("admin")) {
+      await ensureNotLastActiveAdmin(context.db, input.userId);
+    }
+
     const result = await context.auth.api.setRole({
       body: input,
       headers: context.headers,
@@ -290,17 +295,27 @@ const setUserPasswordProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
 const updateUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(updateUserSchema)
   .output(z.unknown())
-  .handler(({ context, input }) =>
-    context.auth.api.updateUser({
+  .handler(async ({ context, input }) => {
+    const nextRole = input.data.role;
+    if (typeof nextRole === "string") {
+      const nextRoles = nextRole.split(",").map((code) => code.trim());
+      if (!nextRoles.includes("admin")) {
+        await ensureNotLastActiveAdmin(context.db, input.userId);
+      }
+    }
+
+    return context.auth.api.updateUser({
       body: input,
       headers: context.headers,
-    })
-  );
+    });
+  });
 
 const banUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(banUserSchema)
   .output(userResponseSchema)
   .handler(async ({ context, input }): Promise<UserResponse> => {
+    await ensureNotLastActiveAdmin(context.db, input.userId);
+
     const result = await context.auth.api.banUser({
       body: input,
       headers: context.headers,
@@ -392,6 +407,8 @@ const removeUserProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE)
   .input(userIdSchema)
   .output(successResponseSchema)
   .handler(async ({ context, input }): Promise<SuccessResponse> => {
+    await ensureNotLastActiveAdmin(context.db, input.userId);
+
     const result = await context.auth.api.removeUser({
       body: input,
       headers: context.headers,
@@ -427,6 +444,49 @@ async function requireUserExists(
     .limit(1);
   if (!rows[0]) {
     throw new ORPCError("NOT_FOUND", { message: "User not found." });
+  }
+}
+
+function roleCodesIncludeAdmin(role: string | null | undefined): boolean {
+  return (role ?? "")
+    .split(",")
+    .map((code) => code.trim())
+    .includes("admin");
+}
+
+/**
+ * Rejects demoting, removing or banning the last active admin (account softlock).
+ * Target must currently be an admin; otherwise the operation is not a demotion.
+ */
+async function ensureNotLastActiveAdmin(
+  db: Context["db"],
+  userId: string
+): Promise<void> {
+  const targetRows = await db
+    .select({ banned: user.banned, role: user.role })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const target = targetRows[0];
+  if (!target) {
+    return;
+  }
+  if (!roleCodesIncludeAdmin(target.role)) {
+    return;
+  }
+
+  const adminRows = await db
+    .select({ banned: user.banned, id: user.id })
+    .from(user)
+    .where(eq(user.role, "admin"));
+  const otherActiveAdmins = adminRows.filter(
+    (admin) => admin.id !== userId && !admin.banned
+  );
+  if (otherActiveAdmins.length === 0) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "No se puede quitar, degradar o banear al último administrador activo.",
+    });
   }
 }
 
