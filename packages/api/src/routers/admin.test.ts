@@ -1,27 +1,56 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
+import { user } from "@wellfit-emr/db/schema/auth";
+import {
+  clinicalRole,
+  practitioner,
+  site,
+  userClinicalRole,
+  userPractitionerLink,
+} from "@wellfit-emr/db/schema/clinical";
 
 import type { Context } from "../context";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES } from "../security/permissions";
-import { createAuthorizationAwareDb, createTestContext } from "../test-utils";
+import {
+  createAuditChainSelect,
+  createAuditInsertCapture,
+  createAuthorizationAwareDb,
+  createPatientCareSiteLinksSelectDistinct,
+  createTestContext,
+  isAuditChainProjection,
+} from "../test-utils";
 import { appRouter } from "./index";
 
 interface AdminClient {
   admin: {
+    assignClinicalRole(input: unknown): Promise<unknown>;
     banUser(input: unknown): Promise<unknown>;
     createUser(input: unknown): Promise<unknown>;
+    getPractitionerAccess(input: unknown): Promise<{
+      clinicalRoles: Record<string, unknown>[];
+      links: Record<string, unknown>[];
+    }>;
     getUser(input: unknown): Promise<unknown>;
     hasPermission(input: unknown): Promise<unknown>;
     impersonateUser(input: unknown): Promise<unknown>;
+    linkPractitionerUser(input: unknown): Promise<unknown>;
+    listClinicalRoles(): Promise<{
+      roles: Record<string, unknown>[];
+    }>;
+    listUserPractitionerLinks(input: unknown): Promise<{
+      links: Record<string, unknown>[];
+    }>;
     listUserSessions(input: unknown): Promise<unknown>;
     listUsers(input: unknown): Promise<unknown>;
+    removeClinicalRole(input: unknown): Promise<unknown>;
     removeUser(input: unknown): Promise<unknown>;
     revokeUserSession(input: unknown): Promise<unknown>;
     revokeUserSessions(input: unknown): Promise<unknown>;
     setRole(input: unknown): Promise<unknown>;
     setUserPassword(input: unknown): Promise<unknown>;
     stopImpersonating(): Promise<unknown>;
+    unlinkPractitionerUser(input: unknown): Promise<unknown>;
     unbanUser(input: unknown): Promise<unknown>;
     updateUser(input: unknown): Promise<unknown>;
   };
@@ -511,5 +540,534 @@ describe("adminRouter", () => {
       },
       headers,
     });
+  });
+});
+
+interface SelectChain {
+  limit: () => Promise<unknown[]>;
+  offset: () => Promise<unknown[]>;
+  orderBy: () => unknown;
+  where: () => unknown;
+}
+
+function createSelectChain(rows: unknown[]): Promise<unknown[]> & SelectChain {
+  const chain = Promise.resolve(rows) as Promise<unknown[]> & SelectChain;
+  chain.limit = mock(async () => rows);
+  chain.offset = mock(async () => rows);
+  chain.orderBy = mock(() => chain);
+  chain.where = mock(() => chain);
+  return chain;
+}
+
+interface PractitionerAccessDbOptions {
+  clinicalRoles?: unknown[];
+  existingActiveLink?: boolean;
+  existingActiveRole?: boolean;
+  linkSummaries?: unknown[];
+  links?: unknown[];
+  practitionerExists?: boolean;
+  roleCatalog?: unknown[];
+  roleExists?: boolean;
+  siteExists?: boolean;
+  userExists?: boolean;
+}
+
+function createPractitionerAccessDb(options: PractitionerAccessDbOptions = {}) {
+  const inserted: { links: unknown[]; roles: unknown[] } = {
+    links: [],
+    roles: [],
+  };
+  const updated: { links: unknown[]; roles: unknown[] } = {
+    links: [],
+    roles: [],
+  };
+
+  const from = mock((table?: unknown, projection?: unknown) => {
+    if (table === userPractitionerLink) {
+      return {
+        innerJoin: mock((joined?: unknown) =>
+          createSelectChain(
+            joined === user
+              ? (options.links ?? [])
+              : (options.linkSummaries ?? [])
+          )
+        ),
+        where: mock(() =>
+          createSelectChain(
+            options.existingActiveLink ? [{ id: "existing-link" }] : []
+          )
+        ),
+      };
+    }
+    if (table === user) {
+      return createSelectChain(
+        options.userExists === false
+          ? []
+          : [
+              {
+                email: "dr@example.com",
+                id: "link-user-id",
+                name: "Dra. Vinculada",
+              },
+            ]
+      );
+    }
+    if (table === practitioner) {
+      return createSelectChain(
+        options.practitionerExists === false ? [] : [{ id: "practitioner-id" }]
+      );
+    }
+    if (table === clinicalRole) {
+      const isLookup =
+        projection !== null &&
+        typeof projection === "object" &&
+        "id" in (projection as object);
+      if (!isLookup) {
+        return createSelectChain(
+          options.roleCatalog ?? [
+            { code: "physician", name: "Médico" },
+            { code: "nurse", name: "Enfermería" },
+          ]
+        );
+      }
+      return createSelectChain(
+        options.roleExists === false
+          ? []
+          : [{ code: "physician", id: "role-id", name: "Médico" }]
+      );
+    }
+    if (table === site) {
+      return createSelectChain(
+        options.siteExists === false ? [] : [{ id: "site-id" }]
+      );
+    }
+    if (table === userClinicalRole) {
+      return {
+        innerJoin: mock(() => createSelectChain(options.clinicalRoles ?? [])),
+        where: mock(() =>
+          createSelectChain(
+            options.existingActiveRole ? [{ id: "existing-assignment" }] : []
+          )
+        ),
+      };
+    }
+    return createSelectChain([]);
+  });
+
+  const select = mock((projection?: unknown) => {
+    if (isAuditChainProjection(projection)) {
+      return createAuditChainSelect();
+    }
+    return { from: (table?: unknown) => from(table, projection) };
+  });
+
+  const auditCapture = createAuditInsertCapture();
+  const insert = mock((table?: unknown) => {
+    if (table === userPractitionerLink || table === userClinicalRole) {
+      return {
+        values: mock((values?: unknown) => {
+          if (table === userPractitionerLink) {
+            inserted.links.push(values);
+          } else {
+            inserted.roles.push(values);
+          }
+        }),
+      };
+    }
+    return auditCapture.insert();
+  });
+
+  const update = mock((table?: unknown) => ({
+    set: mock((values?: unknown) => ({
+      where: mock(() => {
+        if (table === userPractitionerLink) {
+          updated.links.push(values);
+        }
+        if (table === userClinicalRole) {
+          updated.roles.push(values);
+        }
+        return { changes: 1 };
+      }),
+    })),
+  }));
+
+  return {
+    db: {
+      insert,
+      select,
+      selectDistinct: createPatientCareSiteLinksSelectDistinct([]),
+      update,
+    } as unknown as Context["db"],
+    inserted,
+    updated,
+  };
+}
+
+function createPractitionerAccessContext(db: Context["db"]): Context {
+  return {
+    ...createTestContext({
+      actor: actorFromRoleMatrix(CLINICAL_ROLES.SECURITY_ADMIN, {
+        userId: session.user.id,
+      }),
+      db,
+      sessionUser: session.user,
+    }),
+    auth: { api: {} },
+    headers,
+    session,
+  } as Context;
+}
+
+describe("adminRouter practitioner access", () => {
+  test("getPractitionerAccess returns active links and clinical roles", async () => {
+    const effectiveFrom = new Date("2026-01-01T00:00:00.000Z");
+    const { db } = createPractitionerAccessDb({
+      clinicalRoles: [
+        {
+          effectiveFrom,
+          effectiveTo: null,
+          id: "assignment-id",
+          roleCode: "physician",
+          roleName: "Médico",
+          siteId: null,
+          userId: "link-user-id",
+        },
+      ],
+      links: [
+        {
+          email: "dr@example.com",
+          effectiveFrom,
+          linkType: "primary",
+          name: "Dra. Vinculada",
+          userId: "link-user-id",
+        },
+      ],
+    });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.getPractitionerAccess({
+      practitionerId: "practitioner-id",
+    });
+
+    expect(result.links).toHaveLength(1);
+    expect(result.clinicalRoles).toHaveLength(1);
+    expect(result.clinicalRoles[0]).toMatchObject({
+      roleCode: "physician",
+      userId: "link-user-id",
+    });
+  });
+
+  test("getPractitionerAccess skips clinical roles query without links", async () => {
+    const { db } = createPractitionerAccessDb({ links: [] });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.getPractitionerAccess({
+      practitionerId: "practitioner-id",
+    });
+
+    expect(result.links).toEqual([]);
+    expect(result.clinicalRoles).toEqual([]);
+  });
+
+  test("linkPractitionerUser inserts an active primary link", async () => {
+    const { db, inserted } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.linkPractitionerUser({
+      practitionerId: "practitioner-id",
+      userId: "link-user-id",
+    });
+
+    expect(result).toMatchObject({
+      email: "dr@example.com",
+      linkType: "primary",
+      userId: "link-user-id",
+    });
+    expect(inserted.links).toHaveLength(1);
+    expect(inserted.links[0]).toMatchObject({
+      linkType: "primary",
+      practitionerId: "practitioner-id",
+      userId: "link-user-id",
+    });
+  });
+
+  test("linkPractitionerUser rejects unknown practitioner", async () => {
+    const { db } = createPractitionerAccessDb({ practitionerExists: false });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.linkPractitionerUser({
+        practitionerId: "missing",
+        userId: "link-user-id",
+      });
+      throw new Error("Expected linkPractitionerUser to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("linkPractitionerUser rejects unknown user", async () => {
+    const { db } = createPractitionerAccessDb({ userExists: false });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.linkPractitionerUser({
+        practitionerId: "practitioner-id",
+        userId: "missing",
+      });
+      throw new Error("Expected linkPractitionerUser to reject");
+    } catch (error) {
+      expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("linkPractitionerUser rejects duplicate active link", async () => {
+    const { db } = createPractitionerAccessDb({ existingActiveLink: true });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.linkPractitionerUser({
+        practitionerId: "practitioner-id",
+        userId: "link-user-id",
+      });
+      throw new Error("Expected linkPractitionerUser to reject");
+    } catch (error) {
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
+  });
+
+  test("unlinkPractitionerUser closes the active link", async () => {
+    const { db, updated } = createPractitionerAccessDb({
+      existingActiveLink: true,
+    });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.unlinkPractitionerUser({
+      practitionerId: "practitioner-id",
+      userId: "link-user-id",
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(updated.links).toHaveLength(1);
+    expect(updated.links[0]).toMatchObject({ effectiveTo: expect.any(Date) });
+  });
+
+  test("unlinkPractitionerUser rejects without an active link", async () => {
+    const { db } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.unlinkPractitionerUser({
+        practitionerId: "practitioner-id",
+        userId: "link-user-id",
+      });
+      throw new Error("Expected unlinkPractitionerUser to reject");
+    } catch (error) {
+      expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("listClinicalRoles returns the synced catalog", async () => {
+    const { db } = createPractitionerAccessDb({
+      roleCatalog: [
+        { code: "nurse", name: "Enfermería" },
+        { code: "physician", name: "Médico" },
+      ],
+    });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.listClinicalRoles();
+
+    expect(result.roles).toHaveLength(2);
+  });
+
+  test("assignClinicalRole inserts an active assignment", async () => {
+    const { db, inserted } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.assignClinicalRole({
+      roleCode: "physician",
+      userId: "link-user-id",
+    });
+
+    expect(result).toMatchObject({
+      effectiveTo: null,
+      roleCode: "physician",
+      siteId: null,
+      userId: "link-user-id",
+    });
+    expect(inserted.roles).toHaveLength(1);
+    expect(inserted.roles[0]).toMatchObject({
+      roleId: "role-id",
+      siteId: null,
+    });
+  });
+
+  test("assignClinicalRole rejects unknown role code", async () => {
+    const { db } = createPractitionerAccessDb({ roleExists: false });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.assignClinicalRole({
+        roleCode: "unknown-role",
+        userId: "link-user-id",
+      });
+      throw new Error("Expected assignClinicalRole to reject");
+    } catch (error) {
+      expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("assignClinicalRole rejects duplicate active assignment", async () => {
+    const { db } = createPractitionerAccessDb({ existingActiveRole: true });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.assignClinicalRole({
+        roleCode: "physician",
+        userId: "link-user-id",
+      });
+      throw new Error("Expected assignClinicalRole to reject");
+    } catch (error) {
+      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+        "BAD_REQUEST"
+      );
+    }
+  });
+
+  test("removeClinicalRole closes the active assignment", async () => {
+    const { db, updated } = createPractitionerAccessDb({
+      existingActiveRole: true,
+    });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.removeClinicalRole({
+      roleCode: "physician",
+      userId: "link-user-id",
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(updated.roles).toHaveLength(1);
+    expect(updated.roles[0]).toMatchObject({ effectiveTo: expect.any(Date) });
+  });
+
+  test("removeClinicalRole rejects without an active assignment", async () => {
+    const { db } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.removeClinicalRole({
+        roleCode: "physician",
+        userId: "link-user-id",
+      });
+      throw new Error("Expected removeClinicalRole to reject");
+    } catch (error) {
+      expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("listUserPractitionerLinks resolves practitioner names per user", async () => {
+    const { db } = createPractitionerAccessDb({
+      linkSummaries: [
+        {
+          practitionerId: "practitioner-id",
+          practitionerName: "Dra. Carolina Mendoza",
+          userId: "user-id",
+        },
+      ],
+    });
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.listUserPractitionerLinks({
+      userIds: ["user-id", "other-user-id"],
+    });
+
+    expect(result.links).toHaveLength(1);
+    expect(result.links[0]).toMatchObject({
+      practitionerName: "Dra. Carolina Mendoza",
+      userId: "user-id",
+    });
+  });
+
+  test("listUserPractitionerLinks skips the query for empty user lists", async () => {
+    const { db } = createPractitionerAccessDb();
+    const client = createRouterClient(appRouter, {
+      context: createPractitionerAccessContext(db),
+    }) as unknown as AdminClient;
+
+    const result = await client.admin.listUserPractitionerLinks({
+      userIds: [],
+    });
+
+    expect(result.links).toEqual([]);
+  });
+
+  test("practitioner access endpoints require admin.users permissions", async () => {
+    const { db } = createPractitionerAccessDb();
+    const physicianContext = {
+      ...createTestContext({
+        actor: actorFromRoleMatrix(CLINICAL_ROLES.PHYSICIAN, {
+          userId: "physician-user-id",
+        }),
+        db,
+        sessionUser: { ...session.user, id: "physician-user-id" },
+      }),
+      auth: { api: {} },
+      headers,
+      session,
+    } as Context;
+    const client = createRouterClient(appRouter, {
+      context: physicianContext,
+    }) as unknown as AdminClient;
+
+    try {
+      await client.admin.getPractitionerAccess({ practitionerId: "p" });
+      throw new Error("Expected getPractitionerAccess to reject");
+    } catch (error) {
+      expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
+    }
+
+    try {
+      await client.admin.linkPractitionerUser({
+        practitionerId: "p",
+        userId: "u",
+      });
+      throw new Error("Expected linkPractitionerUser to reject");
+    } catch (error) {
+      expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
+    }
   });
 });

@@ -7,6 +7,7 @@ import { hasTwoFactorEnabled, userRequiresMfa } from "../security/mfa-policy";
 const getMyAccessOutputSchema = z.object({
   permissions: z.array(z.string()),
   clinicalRoleCodes: z.array(z.string()),
+  practitionerId: z.string().nullable(),
   twoFactorEnabled: z.boolean(),
   requiresMfaEnrollment: z.boolean(),
 });
@@ -26,6 +27,7 @@ const getMyAccessProcedure = protectedProcedure
     return {
       permissions,
       clinicalRoleCodes,
+      practitionerId: actor?.practitionerId ?? null,
       twoFactorEnabled,
       requiresMfaEnrollment,
     };

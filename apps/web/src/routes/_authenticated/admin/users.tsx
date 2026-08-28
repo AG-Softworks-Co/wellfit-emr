@@ -98,6 +98,19 @@ function UsersPage() {
     )
   );
 
+  const users = (data?.users as UserItem[]) ?? [];
+  const userIds = users.map((user) => user.id);
+  const { data: practitionerLinks } = useQuery({
+    ...orpc.admin.listUserPractitionerLinks.queryOptions({
+      input: { userIds },
+    }),
+    enabled: userIds.length > 0,
+    staleTime: 60 * 1000,
+  });
+  const practitionerByUserId = new Map(
+    (practitionerLinks?.links ?? []).map((link) => [link.userId, link])
+  );
+
   const isForbidden =
     error != null &&
     (error.message?.toLowerCase().includes("not allowed") ||
@@ -252,8 +265,6 @@ function UsersPage() {
       });
     }
   };
-
-  const users = (data?.users as UserItem[]) ?? [];
 
   return (
     <div className="flex flex-col">
@@ -419,6 +430,19 @@ function UsersPage() {
                 {
                   header: "Correo",
                   accessor: (row: UserItem) => row.email,
+                },
+                {
+                  header: "Profesional",
+                  accessor: (row: UserItem) => {
+                    const link = practitionerByUserId.get(row.id);
+                    return link ? (
+                      <span className="font-medium text-xs">
+                        {link.practitionerName}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    );
+                  },
                 },
                 {
                   header: "Rol",

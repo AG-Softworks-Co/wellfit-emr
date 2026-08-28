@@ -1,7 +1,19 @@
 import type { AnyRouter } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
+import { user } from "@wellfit-emr/db/schema/auth";
+import {
+  clinicalRole,
+  practitioner,
+  site,
+  userClinicalRole,
+  userPractitionerLink,
+} from "@wellfit-emr/db/schema/clinical";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
+import type { Context } from "../context";
 import { protectedProcedure } from "../index";
+import { recordAuthorizationSuccess } from "../security/audit";
 import {
   recordImpersonationEnd,
   recordImpersonationStart,
@@ -105,6 +117,69 @@ const userIdSchema = z.object({
 
 const revokeUserSessionSchema = z.object({
   sessionToken: z.string().min(1),
+});
+
+const practitionerIdSchema = z.object({
+  practitionerId: z.string().min(1),
+});
+
+const linkPractitionerUserSchema = practitionerIdSchema.extend({
+  userId: z.string().min(1),
+});
+
+const assignClinicalRoleSchema = z.object({
+  roleCode: z.string().min(1),
+  siteId: z.string().min(1).nullable().optional(),
+  userId: z.string().min(1),
+});
+
+const removeClinicalRoleSchema = z.object({
+  roleCode: z.string().min(1),
+  userId: z.string().min(1),
+});
+
+const listUserPractitionerLinksSchema = z.object({
+  userIds: z.array(z.string().min(1)).max(200),
+});
+
+const practitionerLinkSchema = z.object({
+  email: z.string(),
+  effectiveFrom: z.date(),
+  linkType: z.string(),
+  name: z.string(),
+  userId: z.string(),
+});
+
+type PractitionerLink = z.infer<typeof practitionerLinkSchema>;
+
+const clinicalRoleAssignmentSchema = z.object({
+  effectiveFrom: z.date(),
+  effectiveTo: z.date().nullable(),
+  id: z.string(),
+  roleCode: z.string(),
+  roleName: z.string(),
+  siteId: z.string().nullable(),
+  userId: z.string(),
+});
+
+type ClinicalRoleAssignment = z.infer<typeof clinicalRoleAssignmentSchema>;
+
+const clinicalRoleOptionSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+});
+
+const getPractitionerAccessResponseSchema = z.object({
+  clinicalRoles: z.array(clinicalRoleAssignmentSchema),
+  links: z.array(practitionerLinkSchema),
+});
+
+type PractitionerAccess = z.infer<typeof getPractitionerAccessResponseSchema>;
+
+const userPractitionerLinkSummarySchema = z.object({
+  practitionerId: z.string(),
+  practitionerName: z.string(),
+  userId: z.string(),
 });
 
 const hasPermissionSchema = z
@@ -341,14 +416,372 @@ const hasPermissionProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_READ)
     return result;
   });
 
+async function requireUserExists(
+  db: Context["db"],
+  userId: string
+): Promise<void> {
+  const rows = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!rows[0]) {
+    throw new ORPCError("NOT_FOUND", { message: "User not found." });
+  }
+}
+
+async function requireClinicalRoleByCode(
+  db: Context["db"],
+  roleCode: string
+): Promise<{ code: string; id: string; name: string }> {
+  const rows = await db
+    .select({
+      code: clinicalRole.code,
+      id: clinicalRole.id,
+      name: clinicalRole.name,
+    })
+    .from(clinicalRole)
+    .where(eq(clinicalRole.code, roleCode))
+    .limit(1);
+  if (!rows[0]) {
+    throw new ORPCError("NOT_FOUND", { message: "Clinical role not found." });
+  }
+  return rows[0];
+}
+
+const getPractitionerAccessProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_READ
+)
+  .input(practitionerIdSchema)
+  .output(getPractitionerAccessResponseSchema)
+  .handler(async ({ context, input }): Promise<PractitionerAccess> => {
+    const links = await context.db
+      .select({
+        email: user.email,
+        effectiveFrom: userPractitionerLink.effectiveFrom,
+        linkType: userPractitionerLink.linkType,
+        name: user.name,
+        userId: userPractitionerLink.userId,
+      })
+      .from(userPractitionerLink)
+      .innerJoin(user, eq(user.id, userPractitionerLink.userId))
+      .where(
+        and(
+          eq(userPractitionerLink.practitionerId, input.practitionerId),
+          isNull(userPractitionerLink.effectiveTo)
+        )
+      )
+      .orderBy(desc(userPractitionerLink.effectiveFrom));
+
+    const userIds = links.map((link) => link.userId);
+    const clinicalRoles =
+      userIds.length > 0
+        ? await context.db
+            .select({
+              effectiveFrom: userClinicalRole.effectiveFrom,
+              effectiveTo: userClinicalRole.effectiveTo,
+              id: userClinicalRole.id,
+              roleCode: clinicalRole.code,
+              roleName: clinicalRole.name,
+              siteId: userClinicalRole.siteId,
+              userId: userClinicalRole.userId,
+            })
+            .from(userClinicalRole)
+            .innerJoin(
+              clinicalRole,
+              eq(clinicalRole.id, userClinicalRole.roleId)
+            )
+            .where(
+              and(
+                inArray(userClinicalRole.userId, userIds),
+                isNull(userClinicalRole.effectiveTo)
+              )
+            )
+            .orderBy(desc(userClinicalRole.effectiveFrom))
+        : [];
+
+    return { clinicalRoles, links };
+  });
+
+const linkPractitionerUserProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_MANAGE
+)
+  .input(linkPractitionerUserSchema)
+  .output(practitionerLinkSchema)
+  .handler(async ({ context, input }): Promise<PractitionerLink> => {
+    const now = new Date();
+
+    const practitionerRows = await context.db
+      .select({ id: practitioner.id })
+      .from(practitioner)
+      .where(eq(practitioner.id, input.practitionerId))
+      .limit(1);
+    if (!practitionerRows[0]) {
+      throw new ORPCError("NOT_FOUND", { message: "Practitioner not found." });
+    }
+
+    const userRows = await context.db
+      .select({ email: user.email, id: user.id, name: user.name })
+      .from(user)
+      .where(eq(user.id, input.userId))
+      .limit(1);
+    const linkedUser = userRows[0];
+    if (!linkedUser) {
+      throw new ORPCError("NOT_FOUND", { message: "User not found." });
+    }
+
+    const existing = await context.db
+      .select({ id: userPractitionerLink.id })
+      .from(userPractitionerLink)
+      .where(
+        and(
+          eq(userPractitionerLink.userId, input.userId),
+          eq(userPractitionerLink.practitionerId, input.practitionerId),
+          isNull(userPractitionerLink.effectiveTo)
+        )
+      )
+      .limit(1);
+    if (existing[0]) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "User is already linked to this practitioner.",
+      });
+    }
+
+    await context.db.insert(userPractitionerLink).values({
+      effectiveFrom: now,
+      id: crypto.randomUUID(),
+      linkType: "primary",
+      practitionerId: input.practitionerId,
+      userId: input.userId,
+    });
+
+    recordAuthorizationSuccess(context, PERMISSIONS.ADMIN_USERS_MANAGE, {
+      entityId: input.practitionerId,
+      entityType: "user_practitioner_link",
+    });
+
+    return {
+      email: linkedUser.email,
+      effectiveFrom: now,
+      linkType: "primary",
+      name: linkedUser.name,
+      userId: linkedUser.id,
+    };
+  });
+
+const unlinkPractitionerUserProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_MANAGE
+)
+  .input(linkPractitionerUserSchema)
+  .output(z.object({ success: z.boolean() }))
+  .handler(async ({ context, input }): Promise<{ success: boolean }> => {
+    const now = new Date();
+
+    const active = await context.db
+      .select({ id: userPractitionerLink.id })
+      .from(userPractitionerLink)
+      .where(
+        and(
+          eq(userPractitionerLink.userId, input.userId),
+          eq(userPractitionerLink.practitionerId, input.practitionerId),
+          isNull(userPractitionerLink.effectiveTo)
+        )
+      )
+      .limit(1);
+    if (!active[0]) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "No active link between this user and practitioner.",
+      });
+    }
+
+    await context.db
+      .update(userPractitionerLink)
+      .set({ effectiveTo: now })
+      .where(
+        and(
+          eq(userPractitionerLink.userId, input.userId),
+          eq(userPractitionerLink.practitionerId, input.practitionerId),
+          isNull(userPractitionerLink.effectiveTo)
+        )
+      );
+
+    recordAuthorizationSuccess(context, PERMISSIONS.ADMIN_USERS_MANAGE, {
+      entityId: input.practitionerId,
+      entityType: "user_practitioner_link",
+    });
+
+    return { success: true };
+  });
+
+const listClinicalRolesProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_READ)
+  .output(z.object({ roles: z.array(clinicalRoleOptionSchema) }))
+  .handler(
+    async ({
+      context,
+    }): Promise<{ roles: Array<{ code: string; name: string }> }> => {
+      const roles = await context.db
+        .select({ code: clinicalRole.code, name: clinicalRole.name })
+        .from(clinicalRole)
+        .orderBy(asc(clinicalRole.name));
+      return { roles };
+    }
+  );
+
+const assignClinicalRoleProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_MANAGE
+)
+  .input(assignClinicalRoleSchema)
+  .output(clinicalRoleAssignmentSchema)
+  .handler(async ({ context, input }): Promise<ClinicalRoleAssignment> => {
+    const now = new Date();
+    const siteId = input.siteId ?? null;
+
+    await requireUserExists(context.db, input.userId);
+    const role = await requireClinicalRoleByCode(context.db, input.roleCode);
+
+    if (siteId) {
+      const siteRows = await context.db
+        .select({ id: site.id })
+        .from(site)
+        .where(eq(site.id, siteId))
+        .limit(1);
+      if (!siteRows[0]) {
+        throw new ORPCError("NOT_FOUND", { message: "Site not found." });
+      }
+    }
+
+    const duplicateWhere = siteId
+      ? and(
+          eq(userClinicalRole.userId, input.userId),
+          eq(userClinicalRole.roleId, role.id),
+          eq(userClinicalRole.siteId, siteId),
+          isNull(userClinicalRole.effectiveTo)
+        )
+      : and(
+          eq(userClinicalRole.userId, input.userId),
+          eq(userClinicalRole.roleId, role.id),
+          isNull(userClinicalRole.siteId),
+          isNull(userClinicalRole.effectiveTo)
+        );
+    const duplicates = await context.db
+      .select({ id: userClinicalRole.id })
+      .from(userClinicalRole)
+      .where(duplicateWhere)
+      .limit(1);
+    if (duplicates[0]) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This clinical role is already active for the user.",
+      });
+    }
+
+    await context.db.insert(userClinicalRole).values({
+      effectiveFrom: now,
+      effectiveTo: null,
+      id: crypto.randomUUID(),
+      roleId: role.id,
+      siteId,
+      userId: input.userId,
+    });
+
+    recordAuthorizationSuccess(context, PERMISSIONS.ADMIN_USERS_MANAGE, {
+      entityId: role.id,
+      entityType: "user_clinical_role",
+    });
+
+    return {
+      effectiveFrom: now,
+      effectiveTo: null,
+      id: crypto.randomUUID(),
+      roleCode: role.code,
+      roleName: role.name,
+      siteId,
+      userId: input.userId,
+    };
+  });
+
+const removeClinicalRoleProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_MANAGE
+)
+  .input(removeClinicalRoleSchema)
+  .output(z.object({ success: z.boolean() }))
+  .handler(async ({ context, input }): Promise<{ success: boolean }> => {
+    const now = new Date();
+
+    const role = await requireClinicalRoleByCode(context.db, input.roleCode);
+
+    const activeWhere = and(
+      eq(userClinicalRole.userId, input.userId),
+      eq(userClinicalRole.roleId, role.id),
+      isNull(userClinicalRole.effectiveTo)
+    );
+    const active = await context.db
+      .select({ id: userClinicalRole.id })
+      .from(userClinicalRole)
+      .where(activeWhere)
+      .limit(1);
+    if (!active[0]) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "No active assignment for this clinical role.",
+      });
+    }
+
+    await context.db
+      .update(userClinicalRole)
+      .set({ effectiveTo: now })
+      .where(activeWhere);
+
+    recordAuthorizationSuccess(context, PERMISSIONS.ADMIN_USERS_MANAGE, {
+      entityId: role.id,
+      entityType: "user_clinical_role",
+    });
+
+    return { success: true };
+  });
+
+const listUserPractitionerLinksProcedure = adminProcedure(
+  PERMISSIONS.ADMIN_USERS_READ
+)
+  .input(listUserPractitionerLinksSchema)
+  .output(z.object({ links: z.array(userPractitionerLinkSummarySchema) }))
+  .handler(async ({ context, input }) => {
+    if (input.userIds.length === 0) {
+      return { links: [] };
+    }
+
+    const links = await context.db
+      .select({
+        practitionerId: userPractitionerLink.practitionerId,
+        practitionerName: practitioner.fullName,
+        userId: userPractitionerLink.userId,
+      })
+      .from(userPractitionerLink)
+      .innerJoin(
+        practitioner,
+        eq(practitioner.id, userPractitionerLink.practitionerId)
+      )
+      .where(
+        and(
+          inArray(userPractitionerLink.userId, input.userIds),
+          isNull(userPractitionerLink.effectiveTo)
+        )
+      );
+    return { links };
+  });
+
 export interface AdminRouter extends Record<string, AnyRouter> {
+  assignClinicalRole: typeof assignClinicalRoleProcedure;
   banUser: typeof banUserProcedure;
   createUser: typeof createUserProcedure;
+  getPractitionerAccess: typeof getPractitionerAccessProcedure;
   getUser: typeof getUserProcedure;
   hasPermission: typeof hasPermissionProcedure;
   impersonateUser: typeof impersonateUserProcedure;
+  linkPractitionerUser: typeof linkPractitionerUserProcedure;
+  listClinicalRoles: typeof listClinicalRolesProcedure;
+  listUserPractitionerLinks: typeof listUserPractitionerLinksProcedure;
   listUserSessions: typeof listUserSessionsProcedure;
   listUsers: typeof listUsersProcedure;
+  removeClinicalRole: typeof removeClinicalRoleProcedure;
   removeUser: typeof removeUserProcedure;
   revokeUserSession: typeof revokeUserSessionProcedure;
   revokeUserSessions: typeof revokeUserSessionsProcedure;
@@ -356,23 +789,31 @@ export interface AdminRouter extends Record<string, AnyRouter> {
   setUserPassword: typeof setUserPasswordProcedure;
   stopImpersonating: typeof stopImpersonatingProcedure;
   unbanUser: typeof unbanUserProcedure;
+  unlinkPractitionerUser: typeof unlinkPractitionerUserProcedure;
   updateUser: typeof updateUserProcedure;
 }
 
 export const adminRouter: AdminRouter = {
+  assignClinicalRole: assignClinicalRoleProcedure,
   banUser: banUserProcedure,
   createUser: createUserProcedure,
+  getPractitionerAccess: getPractitionerAccessProcedure,
   getUser: getUserProcedure,
   hasPermission: hasPermissionProcedure,
   impersonateUser: impersonateUserProcedure,
+  linkPractitionerUser: linkPractitionerUserProcedure,
+  listClinicalRoles: listClinicalRolesProcedure,
+  listUserPractitionerLinks: listUserPractitionerLinksProcedure,
   listUserSessions: listUserSessionsProcedure,
   listUsers: listUsersProcedure,
+  removeClinicalRole: removeClinicalRoleProcedure,
   removeUser: removeUserProcedure,
   revokeUserSession: revokeUserSessionProcedure,
   revokeUserSessions: revokeUserSessionsProcedure,
   setRole: setRoleProcedure,
   setUserPassword: setUserPasswordProcedure,
   stopImpersonating: stopImpersonatingProcedure,
+  unlinkPractitionerUser: unlinkPractitionerUserProcedure,
   unbanUser: unbanUserProcedure,
   updateUser: updateUserProcedure,
 };

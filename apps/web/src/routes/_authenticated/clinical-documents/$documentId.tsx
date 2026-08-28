@@ -39,7 +39,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
-import { authClient } from "@/lib/auth-client";
+import { useMyAccess } from "@/hooks/use-my-access";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -385,10 +385,7 @@ function CorrectDocumentDialog({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
 
-  const { data: session } = useQuery({
-    queryKey: ["session"],
-    queryFn: () => authClient.getSession(),
-  });
+  const { practitionerId: actorPractitionerId } = useMyAccess();
 
   const correctMutation = useMutation({
     ...orpc.clinicalDocuments.correct.mutationOptions(),
@@ -408,7 +405,7 @@ function CorrectDocumentDialog({
     },
   });
 
-  const userPractitionerId = session?.data?.user?.id ?? "";
+  const userPractitionerId = actorPractitionerId ?? "";
 
   function handleCorrect() {
     if (!reason.trim()) {

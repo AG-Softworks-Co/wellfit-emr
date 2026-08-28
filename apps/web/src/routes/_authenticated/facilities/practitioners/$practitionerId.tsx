@@ -24,6 +24,7 @@ import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { PractitionerAccessCard } from "@/routes/_authenticated/facilities/-components/practitioner-access-card";
 import { orpc, queryClient } from "@/utils/orpc";
 
 export const Route = createFileRoute(
@@ -305,6 +306,8 @@ function PractitionerDetailPage() {
               </Button>
             </CardContent>
           </Card>
+
+          <PractitionerAccessCard practitionerId={practitionerId} />
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">

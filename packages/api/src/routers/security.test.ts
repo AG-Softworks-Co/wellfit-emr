@@ -12,6 +12,7 @@ interface SecurityClient {
     getMyAccess(): Promise<{
       permissions: string[];
       clinicalRoleCodes: string[];
+      practitionerId: string | null;
       twoFactorEnabled: boolean;
       requiresMfaEnrollment: boolean;
     }>;
@@ -51,6 +52,7 @@ describe("security.getMyAccess", () => {
     expect(result.permissions).toEqual(expectedPermissions);
     expect(result.twoFactorEnabled).toBe(true);
     expect(result.requiresMfaEnrollment).toBe(false);
+    expect(result.practitionerId).toBe(actor.practitionerId ?? null);
   });
 
   test("requiresMfaEnrollment when policy requires MFA and 2FA is off", async () => {

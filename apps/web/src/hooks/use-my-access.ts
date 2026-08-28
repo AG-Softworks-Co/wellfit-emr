@@ -31,6 +31,7 @@ export function useMyAccess() {
     hasAnyPermission,
     permissions: query.data?.permissions ?? [],
     clinicalRoleCodes: query.data?.clinicalRoleCodes ?? [],
+    practitionerId: query.data?.practitionerId ?? null,
     twoFactorEnabled: query.data?.twoFactorEnabled ?? false,
     requiresMfaEnrollment: query.data?.requiresMfaEnrollment ?? false,
   };

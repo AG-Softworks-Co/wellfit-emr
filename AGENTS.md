@@ -119,7 +119,7 @@ Trabajo de hardening RBAC y autorización granular (rama `codex/issue-2-healthca
 #### Criterios de aceptación Issue #2
 
 | Criterio | Estado |
-|----------|--------|
+| ---------- | -------- |
 | Matriz RBAC clínica deny-by-default documentada y en código | ✅ |
 | Contexto de actor por request (roles vigentes, sedes, IP, canal) | ✅ |
 | Librería `authorize` (paciente, encuentro, sede, PHI, mensajes genéricos) | ✅ |
@@ -149,8 +149,9 @@ Trabajo de hardening RBAC y autorización granular (rama `codex/issue-2-healthca
 - **Documentación de gobernanza (Fase 11 — hecho):** Matriz RBAC ampliada (enforcement, Hono, auditoría, MFA); `docs/governance/risk-register.md` (BOLA, MFA, auditoría); `docs/governance/compliance-matrix.md` (Ley 1581, Res 1995, OWASP API); `CONTRIBUTING.md` (tests de seguridad y `permissionProcedure`).
 
 - **Validación final (Fase 12 — 2026-06-01):** Rama `codex/issue-2-healthcare-security`. Comandos ejecutados desde la raíz del repo salvo `db:generate` en `packages/db`.
+
   | Comando | Resultado |
-  |---------|-----------|
+  | --------- | ----------- |
   | `cd packages/db && bun run db:generate` | **PASS** — «No schema changes, nothing to migrate» (sin migración nueva) |
   | `bun run check-types` | **PASS** (exit 0) |
   | `bun x ultracite check` | **PASS** (repo completo, 2026-06-01 tras punto 8) |
@@ -162,6 +163,14 @@ Trabajo de hardening RBAC y autorización granular (rama `codex/issue-2-healthca
 
 - **Pendiente (post Issue #2):** routers oRPC no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, `rips-reference`, etc.), portal titular.
 - **Esquema DB + sync RBAC:** tablas `clinical_role`, `permission`, `user_clinical_role`, `role_permission` en `packages/db/src/schema/clinical.ts`. Catálogo sincronizado desde `permissions.ts` vía `packages/api/src/security/rbac-sync.ts` (`bun run sync-rbac`; también al inicio de `bun run seed`). El sync es idempotente y soporta filas existentes por `code` con IDs legacy, preservando IDs reales de `clinical_role` / `permission` y normalizando IDs de `role_permission` sin perder grants en la primera corrida. Better Auth admin (`packages/api/src/routers/admin.ts`) usa permisos propios del plugin (`create`, `ban`, `impersonate`, etc.), distintos de los códigos clínicos anteriores.
+
+### Cambios recientes (2026-08-27)
+
+- **Gestión cuenta ↔ profesional desde la UI (vínculo + roles clínicos RBAC):** hasta ahora `user_practitioner_link` y `user_clinical_role` solo existían vía seed/DB manual y no había forma de vincular la cuenta de un profesional ni de asignarle permisos RBAC desde la app.
+- **Backend — `admin` router:** nuevos procedimientos `getPractitionerAccess({ practitionerId })` (links activos + roles clínicos activos con join a `user` / `clinicalRole`), `linkPractitionerUser` (valida profesional y usuario, rechaza duplicado activo con `BAD_REQUEST`, inserta link `primary` con `effectiveFrom: now`), `unlinkPractitionerUser` (cierra vigencia `effectiveTo`, `NOT_FOUND` sin link activo — nunca borra filas, preserva trazabilidad), `listClinicalRoles` (catálogo `clinical_role` sincronizado por rbac-sync), `assignClinicalRole` (valida usuario/rol/sede y duplicado activo; `siteId: null` = alcance organización completa) y `removeClinicalRole` (cierra vigencia). Lecturas con `ADMIN_USERS_READ`, escrituras con `ADMIN_USERS_MANAGE`; escrituras registran auditoría de éxito vía `recordAuthorizationSuccess` con `entityType: user_practitioner_link` / `user_clinical_role`. `listUserPractitionerLinks({ userIds })` resuelve el profesional vinculado por usuario (para tablas administrativas). Tests en `admin.test.ts` (bloque `adminRouter practitioner access`: 17 tests incluyendo denegación FORBIDDEN sin permisos admin).
+- **UI — detalle de profesional (`/facilities/practitioners/$practitionerId`):** nueva card "Cuenta y acceso" (`apps/web/src/routes/_authenticated/facilities/-components/practitioner-access-card.tsx`) con: estado del vínculo (usuario, correo, fecha) + desvincular; SearchSelect de usuarios (búsqueda debounced contra `admin.listUsers`) + vincular cuando no hay cuenta; roles clínicos activos con alcance ("Toda la organización" o sede) + asignar/quitar rol. Card oculta sin `admin.users.read`; acciones solo con `admin.users.manage`.
+- **UI — `/admin/users`:** columna de solo lectura "Profesional" (nombre del profesional vinculado vía `admin.listUserPractitionerLinks`, "—" si no tiene).
+- **`security.getMyAccess` ahora expone `practitionerId`:** el hook `useMyAccess` lo expone y la corrección de documentos clínicos (`/clinical-documents/$documentId`) usa el `practitionerId` real del actor como `authorPractitionerId` (antes enviaba `session.user.id`, incorrecto una vez existen links usuario↔profesional). Test actualizado en `security.test.ts`.
 
 ### Cambios recientes (2026-06-05)
 
@@ -695,7 +704,7 @@ Most formatting and common issues are automatically fixed by Biome. Run `bun x u
 Rama: `codex/issue-3-clinical-integrity` | Base: `codex/issue-2-healthcare-security`
 
 | Phase | Estado | Descripción |
-|-------|--------|-------------|
+| ------- | -------- | ------------- |
 | 1 | ✅ | Política documental (`clinical-document-policy.ts`) con estados `draft/signed/corrected/voided/archived` y reglas de transición |
 | 2 | ✅ | Firma con no repudio: `signedIpHash`, `signedUserAgent`, `signatureHashSha256`, `signatureMetadataJson` en `clinical_document_version`; `verifyClinicalDocumentSignature` helper |
 | 3 | ✅ | Correcciones inmutables: `requireCorrectable`, cadena `supersedesVersionId`, versión anterior `isCurrent=false` |
@@ -719,6 +728,7 @@ Rama: `codex/issue-3-clinical-integrity` | Base: `codex/issue-2-healthcare-secur
 ### Resumen de cambios Issue #3
 
 **Backend:**
+
 - `packages/api/src/clinical-document-policy.ts` — Política documental con estados, transiciones y validaciones
 - `packages/api/src/routers/clinical-documents.ts` — Firma con no repudio (IP, UA, hash), correcciones inmutables, anulación, eliminación física controlada, listado de versiones
 - `packages/api/src/services/clinical-record-index.ts` — Índice electrónico del expediente con 12+ fuentes de datos
@@ -728,15 +738,18 @@ Rama: `codex/issue-3-clinical-integrity` | Base: `codex/issue-2-healthcare-secur
 - `packages/api/src/routers/patients.ts` — Endpoint `getClinicalRecordIndex` para índice de paciente
 
 **Base de datos:**
+
 - Baseline regenerado `packages/db/src/migrations/0000_neat_terrax.sql` desde el schema actual; reemplaza el historial incremental previo para evitar migraciones SQLite inválidas.
 - Incluye firma de versión, campos de solicitudes de copia, tabla `legal_hold`, nulabilidad de `retention_record.disposal_eligibility_date`, cadena de auditoría en `audit_event` y campos de anulación en `clinical_document`.
 
 **Frontend:**
+
 - `apps/web/src/routes/_authenticated/clinical-documents/index.tsx` — Badges de estado completos (draft/signed/corrected/voided/archived), filtros ampliados
 - `apps/web/src/routes/_authenticated/clinical-documents/$documentId.tsx` — Badges, acciones condicionales por estado (firmar, corregir, anulación), información de versión
 - `apps/web/src/routes/_authenticated/retention-records/` — Adaptación a `disposalEligibilityDate` nullable
 
 **Tests:**
+
 - `clinical-document-policy.test.ts` (12 tests)
 - `clinical-record-index.test.ts` (10 tests)
 - `retention.test.ts` (15 tests)
