@@ -181,12 +181,24 @@ export function Sidebar() {
         collapsed ? "w-16" : "w-60"
       )}
     >
-      <div className="flex h-14 items-center justify-between border-sidebar-border border-b px-4">
-        {!collapsed && (
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground shadow-md">
-              <HeartPulse size={18} strokeWidth={2.5} />
-            </div>
+      <div
+        className={cn(
+          "flex shrink-0 items-center border-sidebar-border border-b",
+          collapsed
+            ? "flex-col justify-center gap-1.5 px-2 py-3"
+            : "h-14 justify-between px-4"
+        )}
+      >
+        <div
+          className={cn(
+            "flex shrink-0 items-center",
+            collapsed ? "flex-col gap-1.5" : "gap-2.5"
+          )}
+        >
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground shadow-md">
+            <HeartPulse size={18} strokeWidth={2.5} />
+          </div>
+          {!collapsed && (
             <div className="flex flex-col">
               <span className="font-bold text-sidebar-foreground text-sm leading-none tracking-tight">
                 WellFit EMR
@@ -195,21 +207,13 @@ export function Sidebar() {
                 Sistema Hospitalario
               </span>
             </div>
-          </div>
-        )}
-        {collapsed && (
-          <div className="mx-auto flex size-9 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground shadow-md">
-            <HeartPulse size={18} strokeWidth={2.5} />
-          </div>
-        )}
+          )}
+        </div>
         <button
           aria-label={
             collapsed ? "Expandir barra lateral" : "Colapsar barra lateral"
           }
-          className={cn(
-            "inline-flex size-7 items-center justify-center rounded-sm text-sidebar-foreground/60 transition-colors hover:bg-primary/10 hover:text-sidebar-primary",
-            collapsed && "mx-auto mt-2"
-          )}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-sidebar-foreground/60 transition-colors hover:bg-primary/10 hover:text-sidebar-primary"
           onClick={() => setCollapsed((c) => !c)}
           type="button"
         >
@@ -217,15 +221,20 @@ export function Sidebar() {
         </button>
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-auto py-5">
+      <nav
+        className={cn(
+          "flex-1 overflow-auto py-5",
+          collapsed ? "space-y-0.5" : "space-y-6"
+        )}
+      >
         {accessLoading ? (
-          <div className="space-y-6 px-2">
+          <div className={cn("px-2", collapsed ? "space-y-0.5" : "space-y-6")}>
             {NAV_SKELETON_GROUP_KEYS.map((groupKey) => (
               <div className="space-y-2" key={`nav-skeleton-${groupKey}`}>
                 {collapsed ? null : <Skeleton className="mx-2 h-4 w-24" />}
                 {NAV_SKELETON_ITEM_KEYS.map((itemKey) => (
                   <Skeleton
-                    className={cn("h-9", collapsed ? "mx-auto w-10" : "w-full")}
+                    className="h-9 w-full"
                     key={`nav-item-skeleton-${groupKey}-${itemKey}`}
                   />
                 ))}
@@ -263,7 +272,7 @@ export function Sidebar() {
                         )}
                         <div
                           className={cn(
-                            "flex items-center justify-center transition-colors",
+                            "flex size-5 shrink-0 items-center justify-center transition-colors",
                             isActive
                               ? "text-sidebar-primary"
                               : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground/80"
