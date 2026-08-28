@@ -135,6 +135,7 @@ function AppointmentForm({
   onCancel,
   onSuccess,
   defaultPatientId,
+  defaultSiteId,
   editingId,
   initialValues,
 }: {
@@ -142,6 +143,7 @@ function AppointmentForm({
   onCancel: () => void;
   onSuccess: () => void;
   defaultPatientId?: string;
+  defaultSiteId?: string;
   editingId?: string;
   initialValues?: Partial<AppointmentFormValues>;
 }) {
@@ -164,12 +166,15 @@ function AppointmentForm({
   const [siteSearch, setSiteSearch] = useState("");
   const [serviceUnitSearch, setServiceUnitSearch] = useState("");
 
+  const formSiteId = initialValues?.siteId ?? defaultSiteId;
+
   const { data: patientsData, isLoading: patientsLoading } = useQuery(
     orpc.patients.list.queryOptions({
       input: {
         limit: 20,
         offset: 0,
         search: patientSearch || undefined,
+        siteId: formSiteId || undefined,
       },
     })
   );
@@ -227,7 +232,7 @@ function AppointmentForm({
           ? `${String(initialDate.getHours()).padStart(2, "0")}:00`
           : timeStr),
       serviceUnitId: initialValues?.serviceUnitId ?? "",
-      siteId: initialValues?.siteId ?? "",
+      siteId: initialValues?.siteId ?? defaultSiteId ?? "",
     },
     onSubmit: async ({ value }) => {
       const scheduledAt = new Date(
@@ -651,6 +656,7 @@ function AppointmentsPage() {
   >(null);
   const [filterPractitionerId, setFilterPractitionerId] = useState("");
   const [practitionerSearch, setPractitionerSearch] = useState("");
+  const [filterSiteId, setFilterSiteId] = useState("");
   const [filterStatus, setFilterStatus] = useState<
     "" | "scheduled" | "confirmed" | "cancelled" | "completed" | "no-show"
   >("");
@@ -696,21 +702,35 @@ function AppointmentsPage() {
     })
   );
 
-  const { data, isLoading } = useQuery(
-    orpc.appointments.list.queryOptions({
+  const { data: sitesData } = useQuery(
+    orpc.facilities.listSites.queryOptions({
+      input: { limit: 100, offset: 0 },
+    })
+  );
+
+  useEffect(() => {
+    if (!filterSiteId && sitesData?.sites.length) {
+      setFilterSiteId(sitesData.sites[0].id);
+    }
+  }, [filterSiteId, sitesData]);
+
+  const { data, isLoading } = useQuery({
+    ...orpc.appointments.list.queryOptions({
       input: {
         fromDate,
         limit: 500,
         offset: 0,
         practitionerId: filterPractitionerId || undefined,
         search: querySearch || undefined,
+        siteId: filterSiteId || undefined,
         sortBy: "scheduledAt",
         sortDirection: "asc",
         status: filterStatus || undefined,
         toDate,
       },
-    })
-  );
+    }),
+    enabled: !!filterSiteId,
+  });
 
   const cancelMutation = useMutation({
     ...orpc.appointments.cancel.mutationOptions(),
@@ -913,6 +933,24 @@ function AppointmentsPage() {
               search={practitionerSearch}
               value={filterPractitionerId}
             />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-[10px]">Sede</Label>
+            <Select
+              onValueChange={(v) => setFilterSiteId(String(v))}
+              value={filterSiteId}
+            >
+              <SelectTrigger className="w-44">
+                <SelectValue placeholder="Selecciona..." />
+              </SelectTrigger>
+              <SelectContent>
+                {sitesData?.sites.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1">
             <Label className="text-[10px]">Estado</Label>
@@ -1132,6 +1170,7 @@ function AppointmentsPage() {
             <CardContent>
               <AppointmentForm
                 defaultPatientId={defaultPatientId}
+                defaultSiteId={filterSiteId}
                 editingId={editingAppointment?.id}
                 initialDate={selectedDate}
                 initialValues={

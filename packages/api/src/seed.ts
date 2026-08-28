@@ -202,7 +202,7 @@ const ROLE_TEST_USERS: ReadonlyArray<{
 ];
 
 /** Creates one login-enabled test user per clinical role (dev/QR matrix testing). */
-async function createRoleTestUsers(): Promise<void> {
+async function createRoleTestUsers(primarySiteId: string): Promise<void> {
   const passwordHash = await hashAuthPassword(TEST_USER_PASSWORD);
   const roles = await db.select().from(clinicalRole);
   const roleByCode = new Map(roles.map((role) => [role.code, role]));
@@ -251,9 +251,13 @@ async function createRoleTestUsers(): Promise<void> {
       id: crypto.randomUUID(),
       userId,
       roleId: role.id,
+      siteId: primarySiteId,
       effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
     });
-    log("AUTH", `Test user ${spec.email} → ${spec.role}`);
+    log(
+      "AUTH",
+      `Test user ${spec.email} → ${spec.role} @ site ${primarySiteId}`
+    );
   }
 }
 
@@ -2956,14 +2960,15 @@ export async function runSeed(
     `Seed user assigned roles: ${roles.map((r) => r.code).join(", ")}`
   );
 
-  // Test users: one per clinical role for RBAC matrix testing.
-  await createRoleTestUsers();
-
   // Sync catalogs first (REQUIRED — no hardcoded codes)
   await syncCatalogs();
 
   // Create facilities
   const facility = await createFacilities();
+
+  // Test users: one per clinical role for RBAC matrix testing (site-bound so
+  // their actor context resolves sites without needing a practitioner link).
+  await createRoleTestUsers(facility.siteId);
 
   // Create patients with narratives
   const narratives = createNarratives();
