@@ -25,6 +25,8 @@ import {
 import { useEffect } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -267,45 +269,66 @@ function RegulatoryTasksPage() {
     };
   }, []);
 
-  const docsQuery = useQuery(
-    orpc.clinicalDocuments.list.queryOptions({
+  const { hasPermission, isLoading: accessLoading } = useMyAccess();
+  const canReadClinicalDocuments = hasPermission(
+    PERMISSIONS.CLINICAL_DOCUMENTS_READ
+  );
+  const canReadRips = hasPermission(PERMISSIONS.RIPS_READ);
+  const canReadIhce = hasPermission(PERMISSIONS.IHCE_READ);
+  const canReadClinicalRecords = hasPermission(
+    PERMISSIONS.CLINICAL_RECORDS_READ
+  );
+  const canSeeAnySection =
+    accessLoading ||
+    canReadClinicalDocuments ||
+    canReadRips ||
+    canReadIhce ||
+    canReadClinicalRecords;
+
+  const docsQuery = useQuery({
+    ...orpc.clinicalDocuments.list.queryOptions({
       input: { limit: 10, offset: 0, status: "draft", sortDirection: "desc" },
-    })
-  );
+    }),
+    enabled: !accessLoading && canReadClinicalDocuments,
+  });
 
-  const ripsQuery = useQuery(
-    orpc.ripsExports.list.queryOptions({
+  const ripsQuery = useQuery({
+    ...orpc.ripsExports.list.queryOptions({
       input: { limit: 10, offset: 0, sortDirection: "desc" },
-    })
-  );
+    }),
+    enabled: !accessLoading && canReadRips,
+  });
 
-  const ihceQuery = useQuery(
-    orpc.ihceBundles.list.queryOptions({
+  const ihceQuery = useQuery({
+    ...orpc.ihceBundles.list.queryOptions({
       input: { limit: 10, offset: 0, sortDirection: "desc" },
-    })
-  );
+    }),
+    enabled: !accessLoading && canReadIhce,
+  });
 
-  const interQuery = useQuery(
-    orpc.interconsultations.list.queryOptions({
+  const interQuery = useQuery({
+    ...orpc.interconsultations.list.queryOptions({
       input: {
         limit: 10,
         offset: 0,
         status: "requested",
         sortDirection: "desc",
       },
-    })
-  );
+    }),
+    enabled: !accessLoading && canReadClinicalRecords,
+  });
 
-  const ordersQuery = useQuery(
-    orpc.serviceRequests.list.queryOptions({
+  const ordersQuery = useQuery({
+    ...orpc.serviceRequests.list.queryOptions({
       input: {
         limit: 10,
         offset: 0,
         status: "active",
         sortDirection: "desc",
       },
-    })
-  );
+    }),
+    enabled: !accessLoading && canReadClinicalRecords,
+  });
 
   const draftDocs = docsQuery.data?.documents ?? [];
   const draftDocsTotal = docsQuery.data?.total ?? 0;
@@ -382,403 +405,428 @@ function RegulatoryTasksPage() {
 
       {/* Metric strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard
-          color="bg-amber-50 text-amber-700"
-          icon={PenLine}
-          label="Firmas pendientes"
-          loading={docsQuery.isLoading}
-          value={draftDocsTotal}
-        />
-        <MetricCard
-          color="bg-blue-50 text-blue-700"
-          icon={FileOutput}
-          label="RIPS pendientes"
-          loading={ripsQuery.isLoading}
-          value={ripsPending}
-        />
-        <MetricCard
-          color="bg-indigo-50 text-indigo-700"
-          icon={Share2}
-          label="IHCE/RDA pendientes"
-          loading={ihceQuery.isLoading}
-          value={ihcePending}
-        />
-        <MetricCard
-          color="bg-emerald-50 text-emerald-700"
-          icon={Mail}
-          label="Interconsultas abiertas"
-          loading={interQuery.isLoading}
-          value={interTotal}
-        />
-        <MetricCard
-          color="bg-rose-50 text-rose-700"
-          icon={FlaskConical}
-          label="Órdenes activas"
-          loading={ordersQuery.isLoading}
-          value={orderTotal}
-        />
+        {(accessLoading || canReadClinicalDocuments) && (
+          <MetricCard
+            color="bg-amber-50 text-amber-700"
+            icon={PenLine}
+            label="Firmas pendientes"
+            loading={docsQuery.isLoading}
+            value={draftDocsTotal}
+          />
+        )}
+        {(accessLoading || canReadRips) && (
+          <MetricCard
+            color="bg-blue-50 text-blue-700"
+            icon={FileOutput}
+            label="RIPS pendientes"
+            loading={ripsQuery.isLoading}
+            value={ripsPending}
+          />
+        )}
+        {(accessLoading || canReadIhce) && (
+          <MetricCard
+            color="bg-indigo-50 text-indigo-700"
+            icon={Share2}
+            label="IHCE/RDA pendientes"
+            loading={ihceQuery.isLoading}
+            value={ihcePending}
+          />
+        )}
+        {(accessLoading || canReadClinicalRecords) && (
+          <MetricCard
+            color="bg-emerald-50 text-emerald-700"
+            icon={Mail}
+            label="Interconsultas abiertas"
+            loading={interQuery.isLoading}
+            value={interTotal}
+          />
+        )}
+        {(accessLoading || canReadClinicalRecords) && (
+          <MetricCard
+            color="bg-rose-50 text-rose-700"
+            icon={FlaskConical}
+            label="Órdenes activas"
+            loading={ordersQuery.isLoading}
+            value={orderTotal}
+          />
+        )}
       </div>
 
       {/* Sections grid */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+        {!canSeeAnySection && (
+          <p className="text-muted-foreground text-sm">
+            No tienes permisos para ver secciones de este panel.
+          </p>
+        )}
         {/* Documents */}
-        <SectionCard
-          badge={
-            draftDocsTotal > 0 ? (
-              <StatusBadge text="Firma pendiente" variant="amber" />
-            ) : null
-          }
-          cta={
-            <Link to="/clinical-documents">
-              <Button size="xs" variant="outline">
-                <Plus size={12} />
-                Nuevo documento
-              </Button>
-            </Link>
-          }
-          errorMessage={docsQuery.error?.message}
-          isError={docsQuery.isError}
-          isLoading={docsQuery.isLoading}
-          retry={retryDocs}
-          title="Documentos clínicos"
-        >
-          {draftDocs.length === 0 ? (
-            <EmptyState
-              description="No hay documentos clínicos pendientes de firma."
-              title="Sin firmas pendientes"
-            />
-          ) : (
-            <div className="space-y-2">
-              {draftDocs.map((doc) => (
-                <Link
-                  className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
-                  key={doc.id}
-                  params={{ documentId: doc.id }}
-                  to="/clinical-documents/$documentId"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <FileText size={12} />
-                      <span className="font-medium text-xs">
-                        {truncate(doc.documentType.replace(/_/g, " "), 28)}
-                      </span>
-                      <StatusBadge text="Borrador" variant="amber" />
+        {(accessLoading || canReadClinicalDocuments) && (
+          <SectionCard
+            badge={
+              draftDocsTotal > 0 ? (
+                <StatusBadge text="Firma pendiente" variant="amber" />
+              ) : null
+            }
+            cta={
+              <Link to="/clinical-documents">
+                <Button size="xs" variant="outline">
+                  <Plus size={12} />
+                  Nuevo documento
+                </Button>
+              </Link>
+            }
+            errorMessage={docsQuery.error?.message}
+            isError={docsQuery.isError}
+            isLoading={docsQuery.isLoading}
+            retry={retryDocs}
+            title="Documentos clínicos"
+          >
+            {draftDocs.length === 0 ? (
+              <EmptyState
+                description="No hay documentos clínicos pendientes de firma."
+                title="Sin firmas pendientes"
+              />
+            ) : (
+              <div className="space-y-2">
+                {draftDocs.map((doc) => (
+                  <Link
+                    className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
+                    key={doc.id}
+                    params={{ documentId: doc.id }}
+                    to="/clinical-documents/$documentId"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <FileText size={12} />
+                        <span className="font-medium text-xs">
+                          {truncate(doc.documentType.replace(/_/g, " "), 28)}
+                        </span>
+                        <StatusBadge text="Borrador" variant="amber" />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        {doc.patientId.slice(0, 8)}… ·{" "}
+                        {formatEsCODatetime(doc.createdAt)}
+                      </p>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {doc.patientId.slice(0, 8)}… ·{" "}
-                      {formatEsCODatetime(doc.createdAt)}
-                    </p>
-                  </div>
-                  <ArrowUpRight
-                    className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                    size={12}
-                  />
-                </Link>
-              ))}
-            </div>
-          )}
-        </SectionCard>
-
-        {/* RIPS */}
-        <SectionCard
-          badge={
-            ripsTotal > 0 ? (
-              <div className="flex gap-1">
-                {ripsItems.filter((r) => r.status === "draft").length > 0 && (
-                  <StatusBadge text="Borrador" variant="amber" />
-                )}
-                {ripsItems.filter((r) => r.status === "sent").length > 0 && (
-                  <StatusBadge text="Enviado" variant="blue" />
-                )}
-                {ripsItems.filter((r) => r.status === "validated").length >
-                  0 && <StatusBadge text="Validado" variant="emerald" />}
-              </div>
-            ) : null
-          }
-          cta={
-            <Link to="/rips-exports">
-              <Button size="xs" variant="outline">
-                <Plus size={12} />
-                Nueva exportación
-              </Button>
-            </Link>
-          }
-          errorMessage={ripsQuery.error?.message}
-          isError={ripsQuery.isError}
-          isLoading={ripsQuery.isLoading}
-          retry={retryRips}
-          title="Exportaciones RIPS"
-        >
-          {ripsItems.length === 0 ? (
-            <EmptyState
-              description="No se encontraron exportaciones regulatorias."
-              title="Sin exportaciones RIPS"
-            />
-          ) : (
-            <div className="space-y-2">
-              {ripsItems.slice(0, 10).map((item) => (
-                <Link
-                  className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
-                  key={item.id}
-                  params={{ exportId: item.id }}
-                  to="/rips-exports/$exportId"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <FileOutput size={12} />
-                      <span className="font-medium text-xs">
-                        {item.payerId.slice(0, 8)}…
-                      </span>
-                      <StatusBadge
-                        text={
-                          item.status === "draft"
-                            ? "Borrador"
-                            : item.status === "sent"
-                              ? "Enviado"
-                              : "Validado"
-                        }
-                        variant={
-                          item.status === "draft"
-                            ? "amber"
-                            : item.status === "sent"
-                              ? "blue"
-                              : "emerald"
-                        }
-                      />
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {formatEsCO(item.periodFrom)} -{" "}
-                      {formatEsCO(item.periodTo)} ·{" "}
-                      {formatEsCODatetime(item.generatedAt)}
-                    </p>
-                  </div>
-                  <ArrowUpRight
-                    className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                    size={12}
-                  />
-                </Link>
-              ))}
-            </div>
-          )}
-        </SectionCard>
-
-        {/* IHCE */}
-        <SectionCard
-          badge={
-            ihceTotal > 0 ? (
-              <div className="flex gap-1">
-                {ihceItems.filter((b) => b.status === "generated").length >
-                  0 && <StatusBadge text="Generado" variant="amber" />}
-                {ihceItems.filter((b) => b.status === "sent").length > 0 && (
-                  <StatusBadge text="Enviado" variant="blue" />
-                )}
-                {ihceItems.filter((b) => b.status === "acknowledged").length >
-                  0 && <StatusBadge text="Confirmado" variant="emerald" />}
-              </div>
-            ) : null
-          }
-          cta={
-            <Link to="/ihce-bundles">
-              <Button size="xs" variant="outline">
-                <Plus size={12} />
-                Nuevo bundle
-              </Button>
-            </Link>
-          }
-          errorMessage={ihceQuery.error?.message}
-          isError={ihceQuery.isError}
-          isLoading={ihceQuery.isLoading}
-          retry={retryIhce}
-          title="Bundles IHCE/RDA"
-        >
-          {ihceItems.length === 0 ? (
-            <EmptyState
-              description="No se encontraron bundles de interoperabilidad."
-              title="Sin bundles IHCE/RDA"
-            />
-          ) : (
-            <div className="space-y-2">
-              {ihceItems.slice(0, 10).map((item) => (
-                <Link
-                  className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
-                  key={item.id}
-                  params={{ bundleId: item.id }}
-                  to="/ihce-bundles/$bundleId"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <Share2 size={12} />
-                      <span className="font-medium text-xs">
-                        {truncate(item.bundleType, 20)}
-                      </span>
-                      <StatusBadge
-                        text={
-                          item.status === "generated"
-                            ? "Generado"
-                            : item.status === "sent"
-                              ? "Enviado"
-                              : "Confirmado"
-                        }
-                        variant={
-                          item.status === "generated"
-                            ? "amber"
-                            : item.status === "sent"
-                              ? "blue"
-                              : "emerald"
-                        }
-                      />
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      Atención {item.encounterId.slice(0, 8)}… ·{" "}
-                      {formatEsCODatetime(item.generatedAt)}
-                      {item.sentAt
-                        ? ` · Enviado ${formatEsCODatetime(item.sentAt)}`
-                        : " · —"}
-                    </p>
-                  </div>
-                  <ArrowUpRight
-                    className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                    size={12}
-                  />
-                </Link>
-              ))}
-            </div>
-          )}
-        </SectionCard>
-
-        {/* Interconsultations */}
-        <SectionCard
-          badge={
-            interTotal > 0 ? (
-              <StatusBadge text="Solicitada" variant="amber" />
-            ) : null
-          }
-          cta={
-            <Link to="/interconsultations">
-              <Button size="xs" variant="outline">
-                <Plus size={12} />
-                Nueva interconsulta
-              </Button>
-            </Link>
-          }
-          errorMessage={interQuery.error?.message}
-          isError={interQuery.isError}
-          isLoading={interQuery.isLoading}
-          retry={retryInter}
-          title="Interconsultas"
-        >
-          {interItems.length === 0 ? (
-            <EmptyState
-              description="No hay solicitudes de interconsulta pendientes."
-              title="Sin interconsultas abiertas"
-            />
-          ) : (
-            <div className="space-y-2">
-              {interItems.map((item) => (
-                <Link
-                  className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
-                  key={item.id}
-                  params={{ interconsultationId: item.id }}
-                  to="/interconsultations/$interconsultationId"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <Mail size={12} />
-                      <span className="font-medium text-xs">
-                        {truncate(item.requestedSpecialty, 24)}
-                      </span>
-                      <StatusBadge text="Solicitada" variant="amber" />
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {truncate(item.reasonText, 40)} ·{" "}
-                      {formatEsCODatetime(item.requestedAt)}
-                    </p>
-                  </div>
-                  <ArrowUpRight
-                    className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                    size={12}
-                  />
-                </Link>
-              ))}
-            </div>
-          )}
-        </SectionCard>
-
-        {/* Service requests */}
-        <SectionCard
-          badge={
-            orderTotal > 0 ? (
-              <StatusBadge text="Activa" variant="amber" />
-            ) : null
-          }
-          cta={
-            <Link to="/service-requests">
-              <Button size="xs" variant="outline">
-                <Plus size={12} />
-                Nueva orden
-              </Button>
-            </Link>
-          }
-          errorMessage={ordersQuery.error?.message}
-          isError={ordersQuery.isError}
-          isLoading={ordersQuery.isLoading}
-          retry={retryOrders}
-          title="Órdenes de servicio"
-        >
-          {orderItems.length === 0 ? (
-            <EmptyState
-              description="No hay órdenes de servicio pendientes."
-              title="Sin órdenes activas"
-            />
-          ) : (
-            <div className="space-y-2">
-              {orderItems.map((item) => (
-                <Link
-                  className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
-                  key={item.id}
-                  params={{ requestId: item.id }}
-                  to="/service-requests/$requestId"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <FlaskConical size={12} />
-                      <span className="font-medium text-xs">
-                        {truncate(item.requestType, 20)}
-                      </span>
-                      <StatusBadge
-                        text={
-                          item.priority === "stat"
-                            ? "STAT"
-                            : item.priority === "urgent"
-                              ? "Urgente"
-                              : "Rutina"
-                        }
-                        variant={
-                          item.priority === "stat"
-                            ? "red"
-                            : item.priority === "urgent"
-                              ? "amber"
-                              : "slate"
-                        }
-                      />
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {item.requestCode} ·{" "}
-                      {formatEsCODatetime(item.requestedAt)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <FileCheck className="text-muted-foreground" size={12} />
                     <ArrowUpRight
                       className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
                       size={12}
                     />
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </SectionCard>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
+
+        {/* RIPS */}
+        {(accessLoading || canReadRips) && (
+          <SectionCard
+            badge={
+              ripsTotal > 0 ? (
+                <div className="flex gap-1">
+                  {ripsItems.filter((r) => r.status === "draft").length > 0 && (
+                    <StatusBadge text="Borrador" variant="amber" />
+                  )}
+                  {ripsItems.filter((r) => r.status === "sent").length > 0 && (
+                    <StatusBadge text="Enviado" variant="blue" />
+                  )}
+                  {ripsItems.filter((r) => r.status === "validated").length >
+                    0 && <StatusBadge text="Validado" variant="emerald" />}
+                </div>
+              ) : null
+            }
+            cta={
+              <Link to="/rips-exports">
+                <Button size="xs" variant="outline">
+                  <Plus size={12} />
+                  Nueva exportación
+                </Button>
+              </Link>
+            }
+            errorMessage={ripsQuery.error?.message}
+            isError={ripsQuery.isError}
+            isLoading={ripsQuery.isLoading}
+            retry={retryRips}
+            title="Exportaciones RIPS"
+          >
+            {ripsItems.length === 0 ? (
+              <EmptyState
+                description="No se encontraron exportaciones regulatorias."
+                title="Sin exportaciones RIPS"
+              />
+            ) : (
+              <div className="space-y-2">
+                {ripsItems.slice(0, 10).map((item) => (
+                  <Link
+                    className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
+                    key={item.id}
+                    params={{ exportId: item.id }}
+                    to="/rips-exports/$exportId"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <FileOutput size={12} />
+                        <span className="font-medium text-xs">
+                          {item.payerId.slice(0, 8)}…
+                        </span>
+                        <StatusBadge
+                          text={
+                            item.status === "draft"
+                              ? "Borrador"
+                              : item.status === "sent"
+                                ? "Enviado"
+                                : "Validado"
+                          }
+                          variant={
+                            item.status === "draft"
+                              ? "amber"
+                              : item.status === "sent"
+                                ? "blue"
+                                : "emerald"
+                          }
+                        />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        {formatEsCO(item.periodFrom)} -{" "}
+                        {formatEsCO(item.periodTo)} ·{" "}
+                        {formatEsCODatetime(item.generatedAt)}
+                      </p>
+                    </div>
+                    <ArrowUpRight
+                      className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                      size={12}
+                    />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
+
+        {/* IHCE */}
+        {(accessLoading || canReadIhce) && (
+          <SectionCard
+            badge={
+              ihceTotal > 0 ? (
+                <div className="flex gap-1">
+                  {ihceItems.filter((b) => b.status === "generated").length >
+                    0 && <StatusBadge text="Generado" variant="amber" />}
+                  {ihceItems.filter((b) => b.status === "sent").length > 0 && (
+                    <StatusBadge text="Enviado" variant="blue" />
+                  )}
+                  {ihceItems.filter((b) => b.status === "acknowledged").length >
+                    0 && <StatusBadge text="Confirmado" variant="emerald" />}
+                </div>
+              ) : null
+            }
+            cta={
+              <Link to="/ihce-bundles">
+                <Button size="xs" variant="outline">
+                  <Plus size={12} />
+                  Nuevo bundle
+                </Button>
+              </Link>
+            }
+            errorMessage={ihceQuery.error?.message}
+            isError={ihceQuery.isError}
+            isLoading={ihceQuery.isLoading}
+            retry={retryIhce}
+            title="Bundles IHCE/RDA"
+          >
+            {ihceItems.length === 0 ? (
+              <EmptyState
+                description="No se encontraron bundles de interoperabilidad."
+                title="Sin bundles IHCE/RDA"
+              />
+            ) : (
+              <div className="space-y-2">
+                {ihceItems.slice(0, 10).map((item) => (
+                  <Link
+                    className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
+                    key={item.id}
+                    params={{ bundleId: item.id }}
+                    to="/ihce-bundles/$bundleId"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <Share2 size={12} />
+                        <span className="font-medium text-xs">
+                          {truncate(item.bundleType, 20)}
+                        </span>
+                        <StatusBadge
+                          text={
+                            item.status === "generated"
+                              ? "Generado"
+                              : item.status === "sent"
+                                ? "Enviado"
+                                : "Confirmado"
+                          }
+                          variant={
+                            item.status === "generated"
+                              ? "amber"
+                              : item.status === "sent"
+                                ? "blue"
+                                : "emerald"
+                          }
+                        />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        Atención {item.encounterId.slice(0, 8)}… ·{" "}
+                        {formatEsCODatetime(item.generatedAt)}
+                        {item.sentAt
+                          ? ` · Enviado ${formatEsCODatetime(item.sentAt)}`
+                          : " · —"}
+                      </p>
+                    </div>
+                    <ArrowUpRight
+                      className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                      size={12}
+                    />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
+
+        {/* Interconsultations */}
+        {(accessLoading || canReadClinicalRecords) && (
+          <SectionCard
+            badge={
+              interTotal > 0 ? (
+                <StatusBadge text="Solicitada" variant="amber" />
+              ) : null
+            }
+            cta={
+              <Link to="/interconsultations">
+                <Button size="xs" variant="outline">
+                  <Plus size={12} />
+                  Nueva interconsulta
+                </Button>
+              </Link>
+            }
+            errorMessage={interQuery.error?.message}
+            isError={interQuery.isError}
+            isLoading={interQuery.isLoading}
+            retry={retryInter}
+            title="Interconsultas"
+          >
+            {interItems.length === 0 ? (
+              <EmptyState
+                description="No hay solicitudes de interconsulta pendientes."
+                title="Sin interconsultas abiertas"
+              />
+            ) : (
+              <div className="space-y-2">
+                {interItems.map((item) => (
+                  <Link
+                    className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
+                    key={item.id}
+                    params={{ interconsultationId: item.id }}
+                    to="/interconsultations/$interconsultationId"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <Mail size={12} />
+                        <span className="font-medium text-xs">
+                          {truncate(item.requestedSpecialty, 24)}
+                        </span>
+                        <StatusBadge text="Solicitada" variant="amber" />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        {truncate(item.reasonText, 40)} ·{" "}
+                        {formatEsCODatetime(item.requestedAt)}
+                      </p>
+                    </div>
+                    <ArrowUpRight
+                      className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                      size={12}
+                    />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
+
+        {/* Service requests */}
+        {(accessLoading || canReadClinicalRecords) && (
+          <SectionCard
+            badge={
+              orderTotal > 0 ? (
+                <StatusBadge text="Activa" variant="amber" />
+              ) : null
+            }
+            cta={
+              <Link to="/service-requests">
+                <Button size="xs" variant="outline">
+                  <Plus size={12} />
+                  Nueva orden
+                </Button>
+              </Link>
+            }
+            errorMessage={ordersQuery.error?.message}
+            isError={ordersQuery.isError}
+            isLoading={ordersQuery.isLoading}
+            retry={retryOrders}
+            title="Órdenes de servicio"
+          >
+            {orderItems.length === 0 ? (
+              <EmptyState
+                description="No hay órdenes de servicio pendientes."
+                title="Sin órdenes activas"
+              />
+            ) : (
+              <div className="space-y-2">
+                {orderItems.map((item) => (
+                  <Link
+                    className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
+                    key={item.id}
+                    params={{ requestId: item.id }}
+                    to="/service-requests/$requestId"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <FlaskConical size={12} />
+                        <span className="font-medium text-xs">
+                          {truncate(item.requestType, 20)}
+                        </span>
+                        <StatusBadge
+                          text={
+                            item.priority === "stat"
+                              ? "STAT"
+                              : item.priority === "urgent"
+                                ? "Urgente"
+                                : "Rutina"
+                          }
+                          variant={
+                            item.priority === "stat"
+                              ? "red"
+                              : item.priority === "urgent"
+                                ? "amber"
+                                : "slate"
+                          }
+                        />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        {item.requestCode} ·{" "}
+                        {formatEsCODatetime(item.requestedAt)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <FileCheck className="text-muted-foreground" size={12} />
+                      <ArrowUpRight
+                        className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                        size={12}
+                      />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
       </div>
     </div>
   );

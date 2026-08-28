@@ -126,7 +126,7 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 - `/attachments` (+ `/$attachmentId`) — Anexos con entidad vinculada e hipervínculos
 - `/audit-events` — Bitácora de auditoría
 - `/rips-exports` (+ `/$exportId`) — Generación/validación RIPS con panel de errores accionables
-- `/regulatory-tasks` — Dashboard de cumplimiento con métricas y alertas SLA
+- `/regulatory-tasks` — Dashboard de cumplimiento con métricas y alertas SLA (permission-aware: cada sección/métrica se oculta sin el permiso de lectura correspondiente — `clinical_documents.read`, `rips.read`, `ihce.read`, `clinical_records.read` — en vez de mostrar access denied)
 - `/ihce-bundles` (+ `/$bundleId`)
 - `/facilities/{organizations,sites,service-units,practitioners}` (+ detalles; profesional incluye card "Cuenta y acceso")
 - `/admin/users` — Gestión de usuarios (maneja 403/500 sin permisos)
