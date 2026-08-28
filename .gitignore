@@ -61,3 +61,5 @@ packages/api/.pi-lens/cache/
 packages/api/.pi-lens/
 
 packages/db/.pi-lens/
+apps/server/.pi-lens
+packages/ui/.pi-lens
