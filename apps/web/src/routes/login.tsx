@@ -1,15 +1,71 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Button } from "@wellfit-emr/ui/components/button";
 import { HeartPulse, Shield } from "lucide-react";
+import { toast } from "sonner";
 
 import FirstAdminForm from "@/components/first-admin-form";
 import Loader from "@/components/loader";
 import SignInForm from "@/components/sign-in-form";
+import { authClient } from "@/lib/auth-client";
 import { orpc } from "@/utils/orpc";
 
 export const Route = createFileRoute("/login")({
   component: RouteComponent,
 });
+
+/** Mirrors the test users created by `packages/api/src/seed.ts` (ROLE_TEST_USERS). */
+const DEV_TEST_ACCOUNTS: ReadonlyArray<{ label: string; email: string }> = [
+  { label: "Médico", email: "physician@wellfit.local" },
+  { label: "Enfermera", email: "nurse@wellfit.local" },
+  { label: "Recepción", email: "reception@wellfit.local" },
+  { label: "Facturación", email: "billing@wellfit.local" },
+  { label: "Auditor", email: "auditor@wellfit.local" },
+  { label: "Seguridad", email: "security-admin@wellfit.local" },
+  { label: "Soporte", email: "support@wellfit.local" },
+  { label: "Portal Paciente", email: "patient-portal@wellfit.local" },
+];
+
+function DevQuickLogin() {
+  const navigate = useNavigate({ from: "/" });
+
+  return (
+    <div className="mt-6 border border-muted-foreground/40 border-dashed p-3">
+      <p className="mb-2 text-muted-foreground text-xs">
+        Cuentas de prueba (dev) · contraseña{" "}
+        <code className="text-foreground">Wellfit2026!</code>
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        {DEV_TEST_ACCOUNTS.map((acct) => (
+          <Button
+            className="justify-start"
+            key={acct.email}
+            onClick={async () => {
+              const { error } = await authClient.signIn.email({
+                email: acct.email,
+                password: "Wellfit2026!",
+              });
+              if (error) {
+                toast.error(error.message || "Error al iniciar sesión");
+                return;
+              }
+              navigate({ to: "/" });
+              toast.success(
+                `Sesión iniciada como ${acct.label} (${acct.email})`
+              );
+            }}
+            size="sm"
+            title={acct.email}
+            type="button"
+            variant="outline"
+          >
+            {acct.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function RouteComponent() {
   const bootstrapQuery = useQuery(orpc.bootstrap.status.queryOptions());
@@ -78,7 +134,10 @@ function RouteComponent() {
           ) : bootstrapQuery.data?.requiresBootstrap ? (
             <FirstAdminForm />
           ) : (
-            <SignInForm />
+            <>
+              <SignInForm />
+              {import.meta.env.DEV ? <DevQuickLogin /> : null}
+            </>
           )}
 
           <p className="mt-8 text-center text-muted-foreground text-xs">

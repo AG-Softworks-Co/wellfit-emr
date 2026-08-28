@@ -1,5 +1,7 @@
 import { createRouterClient } from "@orpc/server";
+import { hashAuthPassword } from "@wellfit-emr/auth";
 import { db } from "@wellfit-emr/db";
+import { account, user } from "@wellfit-emr/db/schema/auth";
 import {
   allergyIntolerance,
   appointment,
@@ -8,6 +10,7 @@ import {
   binaryObject,
   clinicalDocument,
   clinicalDocumentVersion,
+  clinicalRole,
   consentRecord,
   coverage,
   dataDisclosureAuthorization,
@@ -34,12 +37,13 @@ import {
   serviceRequest,
   serviceUnit,
   site,
+  userClinicalRole,
   userPractitionerLink,
 } from "@wellfit-emr/db/schema/clinical";
 import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
-import { and, eq, like, sql } from "drizzle-orm";
-
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { appRouter } from "./routers/index";
+import { CLINICAL_ROLES } from "./security/permissions";
 import { syncRbacMatrix } from "./security/rbac-sync";
 import {
   createSeedContext,
@@ -144,6 +148,113 @@ function getClient(): SeedClient {
     routerClient = createRouterClient(appRouter, { context });
   }
   return routerClient;
+}
+
+// ─── Test Users (one per clinical role) ────────────────────────────────────
+
+export const TEST_USER_PASSWORD = "Wellfit2026!";
+
+const ROLE_TEST_USERS: ReadonlyArray<{
+  role: string;
+  email: string;
+  name: string;
+}> = [
+  {
+    role: CLINICAL_ROLES.PHYSICIAN,
+    email: "physician@wellfit.local",
+    name: "Test Médico",
+  },
+  {
+    role: CLINICAL_ROLES.NURSE,
+    email: "nurse@wellfit.local",
+    name: "Test Enfermera",
+  },
+  {
+    role: CLINICAL_ROLES.RECEPTION,
+    email: "reception@wellfit.local",
+    name: "Test Recepción",
+  },
+  {
+    role: CLINICAL_ROLES.BILLING,
+    email: "billing@wellfit.local",
+    name: "Test Facturación",
+  },
+  {
+    role: CLINICAL_ROLES.AUDITOR,
+    email: "auditor@wellfit.local",
+    name: "Test Auditor",
+  },
+  {
+    role: CLINICAL_ROLES.SECURITY_ADMIN,
+    email: "security-admin@wellfit.local",
+    name: "Test Seguridad",
+  },
+  {
+    role: CLINICAL_ROLES.SUPPORT,
+    email: "support@wellfit.local",
+    name: "Test Soporte",
+  },
+  {
+    role: CLINICAL_ROLES.PATIENT_PORTAL,
+    email: "patient-portal@wellfit.local",
+    name: "Test Portal Paciente",
+  },
+];
+
+/** Creates one login-enabled test user per clinical role (dev/QR matrix testing). */
+async function createRoleTestUsers(): Promise<void> {
+  const passwordHash = await hashAuthPassword(TEST_USER_PASSWORD);
+  const roles = await db.select().from(clinicalRole);
+  const roleByCode = new Map(roles.map((role) => [role.code, role]));
+
+  for (const spec of ROLE_TEST_USERS) {
+    const role = roleByCode.get(spec.role);
+    if (!role) {
+      throw new Error(`RBAC sync did not create role: ${spec.role}`);
+    }
+    const userId = `test-${spec.role}-user`;
+    await db
+      .insert(user)
+      .values({
+        id: userId,
+        email: spec.email,
+        name: spec.name,
+        role: "user",
+        emailVerified: true,
+        banned: false,
+        banReason: null,
+        banExpires: null,
+        twoFactorEnabled: false,
+        image: null,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(account)
+      .values({
+        id: `test-${spec.role}-credential`,
+        accountId: userId,
+        providerId: "credential",
+        userId,
+        password: passwordHash,
+      })
+      .onConflictDoNothing();
+    // Re-grant role deterministically (no unique constraint on user+role).
+    await db
+      .delete(userClinicalRole)
+      .where(
+        and(
+          eq(userClinicalRole.userId, userId),
+          eq(userClinicalRole.roleId, role.id)
+        )
+      );
+    await db.insert(userClinicalRole).values({
+      id: crypto.randomUUID(),
+      userId,
+      roleId: role.id,
+      effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
+    });
+    log("AUTH", `Test user ${spec.email} → ${spec.role}`);
+  }
 }
 
 // ─── RIPS Code Resolver ─────────────────────────────────────────────────────
@@ -2810,6 +2921,43 @@ export async function runSeed(
     "RBAC",
     `Matrix synced (${rbacSync.permissions.inserted} permissions, ${rbacSync.roles.inserted} roles, ${rbacSync.rolePermissions.inserted} grants inserted)`
   );
+
+  // Grant the seed user the roles it needs: security_admin (rips.sync + admin
+  // perms), physician (clinical writes), and billing (rips.export + billing). Router clients must pass
+  // permissionProcedure enforcement (e.g. ripsReference.syncAll).
+  const SEED_USER_ROLES = [
+    CLINICAL_ROLES.SECURITY_ADMIN,
+    CLINICAL_ROLES.PHYSICIAN,
+    CLINICAL_ROLES.BILLING,
+  ];
+  await db
+    .delete(userClinicalRole)
+    .where(eq(userClinicalRole.userId, SEED_USER.id));
+  const roles = await db
+    .select()
+    .from(clinicalRole)
+    .where(inArray(clinicalRole.code, SEED_USER_ROLES));
+  const missing = SEED_USER_ROLES.filter(
+    (code) => !roles.some((role) => role.code === code)
+  );
+  if (missing.length > 0) {
+    throw new Error(`RBAC sync did not create roles: ${missing.join(", ")}`);
+  }
+  await db.insert(userClinicalRole).values(
+    roles.map((role) => ({
+      id: crypto.randomUUID(),
+      userId: SEED_USER.id,
+      roleId: role.id,
+      effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
+    }))
+  );
+  log(
+    "RBAC",
+    `Seed user assigned roles: ${roles.map((r) => r.code).join(", ")}`
+  );
+
+  // Test users: one per clinical role for RBAC matrix testing.
+  await createRoleTestUsers();
 
   // Sync catalogs first (REQUIRED — no hardcoded codes)
   await syncCatalogs();

@@ -8,6 +8,31 @@ import type { Db } from "../context";
 const SISPRO_STATE_URL =
   "https://fevrips.sispro.gov.co/fevrips-api/api/SincronizacionDatos/GetEstado";
 
+// Required by RVC01 preflight validation but missing from the GetEstado feed;
+// SISPRO serves it at the same TablasReferencia endpoint.
+const SISPRO_EXTRA_TABLES: SisproTableState[] = [
+  {
+    nombre: "TipoIdPISIS",
+    dbNombreTablaSISPRO: "TipoIdPISIS",
+    dbNombreTabla: "Rips.REFs_TipoIdPISIS",
+    urlTablaSISPRO:
+      "https://fevrips.sispro.gov.co/externalsync-queryapi/TablasReferencia/TipoIdPISIS",
+    fechaActualizacion: "2021-05-29T20:41:35.757-05:00",
+    id: 901,
+    estadoEntidad: true,
+  },
+  {
+    nombre: "ModalidadAtencion",
+    dbNombreTablaSISPRO: "ModalidadAtencion",
+    dbNombreTabla: "Rips.REFs_ModalidadAtencion",
+    urlTablaSISPRO:
+      "https://fevrips.sispro.gov.co/externalsync-queryapi/TablasReferencia/ModalidadAtencion",
+    fechaActualizacion: "2022-06-16T16:04:43.92-05:00",
+    id: 902,
+    estadoEntidad: true,
+  },
+];
+
 interface SisproTableState {
   dbNombreTabla: string;
   dbNombreTablaSISPRO: string;
@@ -100,7 +125,7 @@ export async function syncRipsReferenceTables(
   const errors: string[] = [];
   let synced = 0;
 
-  const states = await fetchSisproTableState();
+  const states = [...(await fetchSisproTableState()), ...SISPRO_EXTRA_TABLES];
 
   for (const state of states) {
     try {

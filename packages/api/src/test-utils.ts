@@ -271,6 +271,7 @@ export function createPatientLookupDb(
   const values = mock(() => ({ returning }));
   const insert = mock(() => ({ values }));
 
+  // SAFETY: mock Drizzle db — only the methods authorization mocks need are implemented.
   return { insert, select, selectDistinct } as unknown as Context["db"];
 }
 
@@ -335,7 +336,7 @@ export async function ensureSeedUserExists(
     banned: false,
     banReason: null,
     banExpires: null,
-    twoFactorEnabled: false,
+    twoFactorEnabled: true,
     image: null,
   });
 
@@ -343,6 +344,7 @@ export async function ensureSeedUserExists(
 }
 
 export function createSeedContext(database: typeof db = db): Context {
+  // SAFETY: synthetic session satisfies Better Auth's user shape for router middleware only.
   return {
     auth,
     db: database,
@@ -360,7 +362,9 @@ export function createSeedContext(database: typeof db = db): Context {
         banned: false,
         banReason: null,
         banExpires: null,
-        twoFactorEnabled: false,
+        // Seed user holds security_admin (MFA-required role); mark 2FA so
+        // privileged routes (ihceBundles) pass requireMfaForPrivilegedAction.
+        twoFactorEnabled: true,
       },
     },
   } as unknown as Context;
@@ -400,6 +404,7 @@ export function createTestContext(
 
   const userId = overrides?.sessionUser?.id ?? "test-user-id";
 
+  // SAFETY: synthetic session satisfies Better Auth's user shape for router middleware only.
   return {
     auth,
     db: database,

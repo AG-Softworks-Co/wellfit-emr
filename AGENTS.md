@@ -133,6 +133,7 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 - `/catalogs`, `/catalogs/$tableName` — Catálogos RIPS con sync inline
 - `/data-disclosures`, `/patient-requests` (demo en memoria con `PatientRequestsContext`), `/retention-records` (selector de entidad + alcance obligatorio)
 - `/settings/security`, `/2fa` — Enrolamiento y verificación TOTP
+- `/login` — Login con bootstrap de primer admin y, en dev, botones de acceso rápido con las cuentas test por rol (`physician@wellfit.local` etc., contraseña `Wellfit2026!`)
 - `/chat` — Asistente médico (streaming, contexto de paciente, tool cards colapsables con `TOOL_META` y categorías de color, tools UI interactivas, nuevo chat estable con `prepareSendMessagesRequest` + `ref` del paciente)
 
 ### Pendiente frontend
@@ -148,7 +149,9 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 
 ### Características del seed
 
-- **Sincronización RIPS obligatoria**: ejecuta `ripsReference.syncAll()` antes de crear datos. **Ningún código RIPS está hardcodeado**; todo se resuelve contra la DB post-sync.
+- **Sincronización RIPS obligatoria**: ejecuta `ripsReference.syncAll()` antes de crear datos. **Ningún código RIPS está hardcodeado**; todo se resuelve contra la DB post-sync. El sync (`rips-sync.ts`) además de las 34 tablas del feed `GetEstado` sincroniza `TipoIdPISIS` y `ModalidadAtencion` (obligatorios para RVC01/validación pero ausentes del feed) vía URLs directas `TablasReferencia` (`SISPRO_EXTRA_TABLES`, ids 901/902).
+- **Seed user con RBAC**: tras `syncRbacMatrix` el seed asigna al seed user (`seed-user-001`) los roles `security_admin` + `physician` + `billing` (en `user_clinical_role`) y `twoFactorEnabled: true` (DB y sesión sintética). Sin esto los router clients fallan `permissionProcedure` (p. ej. `rips.sync` en syncAll) y `requireMfaForPrivilegedAction` (p. ej. `ihce.export`, `rips.export`).
+- **Usuarios test por rol**: `createRoleTestUsers()` crea una cuenta loginable por cada rol clínico (`physician@wellfit.local`, `nurse@`, `reception@`, `billing@`, `auditor@`, `security-admin@`, `support@`, `patient-portal@wellfit.local`, contraseña `Wellfit2026!`) con su `user_clinical_role` org-wide y cuenta credential (`providerId: credential`). En dev, `/login` muestra botones de acceso rápido por rol (`DevQuickLogin` en `login.tsx`, solo `import.meta.env.DEV`).
 - 10 pacientes con narrativas realistas (diabetes, asma, prenatal, EPOC, pediatría, ortopedia, salud mental, cardiología, dermatología, gastroenterología) y cobertura completa: appointments, encounters, diagnósticos, signos vitales, procedimientos, prescripciones, administraciones, documentos, consentimientos, divulgaciones, órdenes/resultados, interconsultas, incapacidades, anexos, bundles IHCE/RDA, contactos, identificadores, coberturas y exports RIPS.
 - Infraestructura base: organización, dos sedes, unidades de servicio, 20 profesionales, pagadores reales desde `CodigoEAPByNit`, vínculo seed user ↔ profesional principal.
 - Entidades con router pasan por `createRouterClient(appRouter, { context })`; tablas administrativas sin router se crean por Drizzle manteniendo FKs.
