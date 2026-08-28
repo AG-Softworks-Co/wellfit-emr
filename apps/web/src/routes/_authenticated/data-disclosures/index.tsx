@@ -356,9 +356,9 @@ function DataDisclosuresPage() {
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -381,9 +381,9 @@ function DataDisclosuresPage() {
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -418,9 +418,9 @@ function DataDisclosuresPage() {
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -462,9 +462,9 @@ function DataDisclosuresPage() {
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -487,9 +487,9 @@ function DataDisclosuresPage() {
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>

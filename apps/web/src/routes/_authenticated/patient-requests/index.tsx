@@ -261,8 +261,8 @@ function RequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -287,8 +287,8 @@ function RequestForm({
                   </SelectContent>
                 </Select>
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -317,8 +317,8 @@ function RequestForm({
                   </SelectContent>
                 </Select>
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -339,8 +339,8 @@ function RequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -380,8 +380,8 @@ function RequestForm({
                   </SelectContent>
                 </Select>
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>

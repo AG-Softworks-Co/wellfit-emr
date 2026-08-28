@@ -431,8 +431,11 @@ function EncounterForm({
                     value={field.state.value}
                   />
                   {field.state.meta.errors.map((error) => (
-                    <p className="text-destructive text-xs" key={String(error)}>
-                      {String(error)}
+                    <p
+                      className="text-destructive text-xs"
+                      key={error?.message}
+                    >
+                      {error?.message}
                     </p>
                   ))}
                 </div>
@@ -469,8 +472,11 @@ function EncounterForm({
                     </SelectContent>
                   </Select>
                   {field.state.meta.errors.map((error) => (
-                    <p className="text-destructive text-xs" key={String(error)}>
-                      {String(error)}
+                    <p
+                      className="text-destructive text-xs"
+                      key={error?.message}
+                    >
+                      {error?.message}
                     </p>
                   ))}
                 </div>
@@ -514,8 +520,11 @@ function EncounterForm({
                     </SelectContent>
                   </Select>
                   {field.state.meta.errors.map((error) => (
-                    <p className="text-destructive text-xs" key={String(error)}>
-                      {String(error)}
+                    <p
+                      className="text-destructive text-xs"
+                      key={error?.message}
+                    >
+                      {error?.message}
                     </p>
                   ))}
                 </div>
@@ -561,9 +570,9 @@ function EncounterForm({
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -606,9 +615,9 @@ function EncounterForm({
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -630,8 +639,11 @@ function EncounterForm({
                     value={field.state.value}
                   />
                   {field.state.meta.errors.map((error) => (
-                    <p className="text-destructive text-xs" key={String(error)}>
-                      {String(error)}
+                    <p
+                      className="text-destructive text-xs"
+                      key={error?.message}
+                    >
+                      {error?.message}
                     </p>
                   ))}
                 </div>
@@ -652,8 +664,11 @@ function EncounterForm({
                     value={field.state.value}
                   />
                   {field.state.meta.errors.map((error) => (
-                    <p className="text-destructive text-xs" key={String(error)}>
-                      {String(error)}
+                    <p
+                      className="text-destructive text-xs"
+                      key={error?.message}
+                    >
+                      {error?.message}
                     </p>
                   ))}
                 </div>

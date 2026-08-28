@@ -221,8 +221,8 @@ function CreateServiceRequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -268,8 +268,8 @@ function CreateServiceRequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -295,8 +295,8 @@ function CreateServiceRequestForm({
                   </SelectContent>
                 </Select>
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -325,8 +325,8 @@ function CreateServiceRequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -351,8 +351,8 @@ function CreateServiceRequestForm({
                   </SelectContent>
                 </Select>
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -381,8 +381,8 @@ function CreateServiceRequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -404,8 +404,8 @@ function CreateServiceRequestForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p className="text-destructive text-xs" key={error?.message}>
+                    {error?.message}
                   </p>
                 ))}
               </div>
@@ -590,9 +590,9 @@ function DiagnosticReportModal({
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
@@ -631,9 +631,9 @@ function DiagnosticReportModal({
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={error?.message}
                       >
-                        {String(error)}
+                        {error?.message}
                       </p>
                     ))}
                   </div>
