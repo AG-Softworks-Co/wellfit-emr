@@ -1,12 +1,15 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ShieldAlert } from "lucide-react";
 
 import { useMyAccess } from "@/hooks/use-my-access";
 
 export function MfaEnrollmentBanner() {
   const { requiresMfaEnrollment, isLoading } = useMyAccess();
+  const { pathname } = useLocation();
 
-  if (isLoading || !requiresMfaEnrollment) {
+  // El Panel operativo ya lo muestra como alerta compacta en su cola de
+  // «Requiere atención»: el banner duplicaría el mismo aviso.
+  if (isLoading || !requiresMfaEnrollment || pathname === "/") {
     return null;
   }
 
