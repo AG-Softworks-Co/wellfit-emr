@@ -54,7 +54,6 @@ const searchSchema = z.object({
   modality: z.string().optional(),
   practitioners: z.array(z.string()).optional(),
   patientId: z.string().optional(),
-  q: z.string().optional(),
   site: z.string().optional(),
   selected: z.string().optional(),
   specialty: z.string().optional(),
@@ -92,6 +91,12 @@ function AppointmentsAgendaPage() {
     null
   );
   const [actionReason, setActionReason] = useState("");
+  /**
+   * El buscador acepta nombre y documento del paciente: se queda en memoria y
+   * NO viaja en la URL, que quedaría en el historial de estaciones compartidas
+   * (Ley 1581 de 2012). Los filtros estructurales sí son compartibles.
+   */
+  const [searchTerm, setSearchTerm] = useState("");
   const [overbooking, setOverbooking] = useState<{
     at: Date;
     practitionerId: string | null;
@@ -117,10 +122,10 @@ function AppointmentsAgendaPage() {
       specialtyCode: search.specialty ?? "",
       modality: search.modality ?? "",
       status: search.status ?? "",
-      search: search.q ?? "",
+      search: searchTerm,
       serviceUnitId: search.unit ?? "",
     }),
-    [search]
+    [search, searchTerm]
   );
   const siteId = filters.siteId;
 
@@ -154,7 +159,7 @@ function AppointmentsAgendaPage() {
         next.status = partial.status || undefined;
       }
       if (partial.search !== undefined) {
-        next.q = partial.search || undefined;
+        setSearchTerm(partial.search);
       }
       if (partial.serviceUnitId !== undefined) {
         next.unit = partial.serviceUnitId || undefined;
@@ -340,7 +345,7 @@ function AppointmentsAgendaPage() {
       list.push({
         key: "search",
         label: `“${filters.search}”`,
-        onRemove: () => updateFilters({ search: "" }),
+        onRemove: () => setSearchTerm(""),
       });
     }
     if (filters.serviceUnitId) {
@@ -495,10 +500,17 @@ function AppointmentsAgendaPage() {
             onClear={() =>
               // La sede no es un filtro removible: es el alcance obligatorio
               // de la consulta, así que sobrevive a «Limpiar filtros».
-              navigate({
-                replace: true,
-                search: { view, date: search.date, site: siteId || undefined },
-              })
+              {
+                setSearchTerm("");
+                navigate({
+                  replace: true,
+                  search: {
+                    view,
+                    date: search.date,
+                    site: siteId || undefined,
+                  },
+                });
+              }
             }
           />
         </div>

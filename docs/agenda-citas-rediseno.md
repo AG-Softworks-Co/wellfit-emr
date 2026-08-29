@@ -20,7 +20,7 @@ antes/después y las decisiones de diseño.
 | Área | Antes | Ahora |
 |------|-------|-------|
 | `/appointments` | Calendario mensual en un solo archivo de 1392 líneas, formulario de cita embebido, 5 estados con solo color | Consola con 4 vistas (Día/Semana/Mes/Lista), 11 componentes, 6 estados con color + texto + icono |
-| Filtros | Sede y profesional, en estado local | Sede, profesional (multi-select), especialidad, modalidad, estado, buscador libre y consultorio; **todo en la URL** |
+| Filtros | Sede y profesional, en estado local | Sede, profesional (multi-select), especialidad, modalidad, estado, buscador libre y consultorio; los **estructurales en la URL**, el buscador libre fuera de ella por llevar datos del paciente |
 | Detalle de cita | Navegación a otra ruta | Panel lateral sin abandonar el calendario, con acciones e historial |
 | Trazabilidad | Creación y cancelación **no** quedaban en el historial de la cita | Traza completa: creación, confirmación, llegada, atención, reprogramación, cancelación y sobrecupo |
 | Concurrencia | Sin control: el último en guardar pisaba al anterior | Aviso en pantalla + **bloqueo optimista** con `409 CONFLICT` |
@@ -190,11 +190,19 @@ imposible leer el estado de un vistazo.
 
 ### Estado en la URL
 
-`?site&date&view&practitioners&specialty&modality&status&q&unit&selected`
+`?site&date&view&practitioners&specialty&modality&status&unit&selected`
 
 Sobrevive a recargas, back/forward y cambio de vista, y hace los enlaces
 compartibles. **La sede no es un filtro removible**: es el alcance obligatorio de
 la consulta, así que sobrevive a «Limpiar filtros».
+
+**El buscador libre queda fuera de la URL a propósito.** Acepta nombre y número
+de documento del paciente; en la query string acabaría en el historial del
+navegador y en el autocompletado de estaciones clínicas compartidas, que es
+tratamiento de dato identificable fuera del expediente (Ley 1581 de 2012,
+Resolución 1995 de 1999). Vive en estado del componente y se limpia con
+«Limpiar filtros». Los filtros estructurales sí son compartibles porque solo
+contienen identificadores opacos y códigos de catálogo.
 
 ### Otros detalles
 
@@ -287,7 +295,29 @@ Ejecutada en navegador contra la base de desarrollo, no solo compilación.
 
 ---
 
-## 12. Pendientes conocidos
+## 12. Revisión de seguridad
+
+Ejecutada sobre el diff de la rama. Se verificó que toda consulta usa el query
+builder de Drizzle (sin SQL crudo), que `like()` solo recibe literales, que
+`practitionerIds` viaja por `inArray()` parametrizado, que la búsqueda se filtra
+en JS y no en SQL, y que no hay `dangerouslySetInnerHTML`.
+
+**Autorización de `bookOverbooking`:** el procedimiento exige `scheduling.manage`,
+pero el handler llama `requirePatientAccess(..., "write")`, que a su vez ejecuta
+`enforcePermission` con `patients.write`. Es decir, `scheduling_admin` —que por
+diseño no ve datos de paciente— **no** puede crear citas: queda bloqueado.
+La autorización efectiva es `scheduling.manage` ∧ `patients.write` ∧ alcance de
+sede ∧ alcance horizontal de paciente, más estricta que la de `bookSlot`.
+
+**Hallazgo corregido — PII en la URL (media).** La primera versión de este
+rediseño persistía el buscador libre como `?q=`. Como acepta documento y nombre
+del paciente, quedaba expuesto en el historial del navegador de estaciones
+compartidas. Corregido: el término vive en estado del componente y no viaja en
+la URL. Ver la sección «Estado en la URL».
+
+---
+
+## 13. Pendientes conocidos
 
 - `apps/web/src/routes/_authenticated/appointments/$appointmentId.tsx` tiene un
   aviso de formato por finales de línea **CRLF preexistente**; el archivo no se
