@@ -20,23 +20,13 @@ import { Loader2, Stethoscope } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import {
+  CARE_MODALITY_LABELS as CARE_MODALITIES,
+  ENCOUNTER_CLASS_LABELS as ENCOUNTER_CLASSES,
+} from "@/lib/clinical-labels";
 import { orpc } from "@/utils/orpc";
 
 import { ServiceUnitSelect } from "./agenda-shared";
-
-/** Clases de atención habilitadas al abrir la atención desde la cita. */
-const ENCOUNTER_CLASSES: Record<string, string> = {
-  ambulatory: "Ambulatoria",
-  emergency: "Urgencias",
-  inpatient: "Hospitalización",
-  virtual: "Virtual",
-};
-
-const CARE_MODALITIES: Record<string, string> = {
-  intramural: "Intramural",
-  extramural: "Extramural",
-  telemedicina: "Telemedicina",
-};
 
 /**
  * Abre la atención clínica desde la cita. Si la cita no trae consultorio
@@ -113,6 +103,7 @@ export function StartEncounterDialog({
             </Label>
             <ServiceUnitSelect
               onChange={setServiceUnitId}
+              placeholder="Seleccionar consultorio..."
               siteId={siteId}
               value={serviceUnitId}
             />

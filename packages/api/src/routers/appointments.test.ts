@@ -372,6 +372,68 @@ describe("appointmentsRouter", () => {
     expect(update.mock.calls.length).toBe(2);
   });
 
+  test("rejects cancelling when another user already changed the appointment", async () => {
+    // El cliente envía el `updatedAt` que tenía a la vista; la fila en base
+    // trae otro sello, así que la cancelación se rechaza en vez de pisar el
+    // cambio ajeno (bloqueo optimista).
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const update = mock();
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.cancel({
+        cancelledReason: "Cancelación con datos viejos",
+        id: "appointment-id",
+        expectedUpdatedAt: "2026-04-23T00:00:00.000Z",
+      });
+      throw new Error("Expected cancel to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
+    }
+
+    // Nada se escribió: la cita ajena queda intacta.
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test("cancels when the expected version matches", async () => {
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const returning = mock(async () => [
+      { ...appointmentRecord, status: "cancelled" },
+    ]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const transaction = mock(
+      async (run: (tx: { update: typeof update }) => Promise<unknown>) =>
+        await run({ update })
+    );
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      transaction,
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = await client.appointments.cancel({
+      cancelledReason: "Paciente solicita reprogramar",
+      id: "appointment-id",
+      expectedUpdatedAt: appointmentRecord.updatedAt.toISOString(),
+    });
+
+    expect((result as { status: string }).status).toBe("cancelled");
+  });
+
   test("rejects cancelling already cancelled appointment", async () => {
     const cancelledRecord = { ...appointmentRecord, status: "cancelled" };
     const existingLimit = mock(async () => [cancelledRecord]);

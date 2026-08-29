@@ -18,6 +18,20 @@ export const APPOINTMENT_TRANSITIONS: Record<string, readonly string[]> = {
   "no-show": [],
 };
 
+/** Etiquetas en espanol para los mensajes de error de transicion. */
+export const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
+  scheduled: "programada",
+  confirmed: "confirmada",
+  arrived: "en sala",
+  completed: "atendida",
+  cancelled: "cancelada",
+  "no-show": "no asistio",
+};
+
+export function appointmentStatusLabel(status: string): string {
+  return APPOINTMENT_STATUS_LABELS[status] ?? status;
+}
+
 export function canTransitionAppointment(from: string, to: string): boolean {
   return (APPOINTMENT_TRANSITIONS[from] ?? []).includes(to);
 }

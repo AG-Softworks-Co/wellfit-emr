@@ -18,20 +18,33 @@ import {
   UserRound,
 } from "lucide-react";
 import { useState } from "react";
-
+import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
+
+import { sexLabel } from "@/lib/clinical-labels";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
-import {
-  ageFromBirthDate,
-  SiteSelect,
-  sexLabel,
-} from "../-components/agenda-shared";
+import { ageFromBirthDate, SiteSelect } from "../-components/agenda-shared";
+
+/**
+ * Contexto opcional que llega desde un cupo del calendario de `/appointments`.
+ * Precarga sede, servicio, especialidad, modalidad, profesional, fecha y hora.
+ */
+const prefillSearchSchema = z.object({
+  date: z.string().optional(),
+  modality: z.string().optional(),
+  practitionerId: z.string().optional(),
+  serviceUnitId: z.string().optional(),
+  siteId: z.string().optional(),
+  slotId: z.string().optional(),
+  specialtyCode: z.string().optional(),
+});
 
 export const Route = createFileRoute("/_authenticated/agenda/agendar/")({
   beforeLoad: routeAccessBeforeLoad("/agenda/agendar"),
   component: PatientPickerPage,
+  validateSearch: prefillSearchSchema,
 });
 
 function initialsFor(first: string, last: string): string {
@@ -40,6 +53,7 @@ function initialsFor(first: string, last: string): string {
 
 /** Paso 1 de Admisión: elegir el paciente antes de ver la disponibilidad. */
 function PatientPickerPage() {
+  const prefill = Route.useSearch();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [siteId, setSiteId] = useState("");
@@ -124,6 +138,8 @@ function PatientPickerPage() {
                     navigate({
                       to: "/agenda/agendar/$patientId",
                       params: { patientId: item.id },
+                      // Conserva la precarga del cupo elegido en el calendario.
+                      search: prefill,
                     })
                   }
                   type="button"

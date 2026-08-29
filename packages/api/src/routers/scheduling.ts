@@ -1,7 +1,9 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
+import { user } from "@wellfit-emr/db/schema/auth";
 import {
   appointment,
+  auditEvent,
   encounter,
   patient,
   practitioner,
@@ -21,6 +23,7 @@ import {
   gte,
   inArray,
   isNull,
+  like,
   lt,
   lte,
   ne,
@@ -30,6 +33,7 @@ import { z } from "zod";
 
 import type { Context } from "../context";
 import {
+  appointmentStatusLabel,
   canTransitionAppointment,
   patientHasOverlap,
 } from "../scheduling/appointment-lifecycle";
@@ -958,6 +962,15 @@ const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
       patientId: input.patientId,
       resultCode: "success",
     });
+    // Segundo evento a nombre de la cita: el historial del panel de agenda se
+    // consulta por `entityId = appointmentId`.
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.book",
+      entityType: "appointment",
+      entityId: appointmentId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
 
     return { appointmentId, slotId: input.slotId };
   });
@@ -1645,6 +1658,24 @@ const getBookingReceiptProcedure = permissionProcedure(
 
 // ─── Ciclo de vida de la cita (Admision) ────────────────────────────────────
 
+/**
+ * Bloqueo optimista: `updated_at` se refresca en cada `update` (`$onUpdate`),
+ * así que sirve de token de version. Si el cliente envia el sello que vio y no
+ * coincide, otro usuario tocó la cita entre medias y la operacion se rechaza
+ * en vez de pisar su cambio.
+ */
+function assertAppointmentUnchanged(
+  current: Date,
+  expected: Date | undefined
+): void {
+  if (expected && current.getTime() !== expected.getTime()) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "Otro usuario modificó esta cita mientras la tenía abierta. Se recargaron los datos: revise el estado actual antes de repetir la acción.",
+    });
+  }
+}
+
 const setAppointmentStatusProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_WRITE
 )
@@ -1652,6 +1683,8 @@ const setAppointmentStatusProcedure = permissionProcedure(
     z.object({
       appointmentId: idSchema,
       status: z.enum(["confirmed", "arrived", "no-show", "completed"]),
+      /** Sello que el cliente vio; si cambió, se rechaza el cambio. */
+      expectedUpdatedAt: z.coerce.date().optional(),
     })
   )
   .output(z.object({ appointmentId: z.string(), status: z.string() }))
@@ -1673,9 +1706,11 @@ const setAppointmentStatusProcedure = permissionProcedure(
       PERMISSIONS.PATIENTS_WRITE
     );
 
+    assertAppointmentUnchanged(existing.updatedAt, input.expectedUpdatedAt);
+
     if (!canTransitionAppointment(existing.status, input.status)) {
       throw new ORPCError("BAD_REQUEST", {
-        message: `No es posible pasar la cita de "${existing.status}" a "${input.status}".`,
+        message: `No es posible pasar la cita de "${appointmentStatusLabel(existing.status)}" a "${appointmentStatusLabel(input.status)}".`,
       });
     }
 
@@ -1704,6 +1739,7 @@ const rescheduleAppointmentProcedure = permissionProcedure(
       appointmentId: idSchema,
       newSlotId: idSchema,
       reason: z.string().min(1).optional(),
+      expectedUpdatedAt: z.coerce.date().optional(),
     })
   )
   .output(
@@ -1723,6 +1759,8 @@ const rescheduleAppointmentProcedure = permissionProcedure(
     if (!existing) {
       throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
     }
+    assertAppointmentUnchanged(existing.updatedAt, input.expectedUpdatedAt);
+
     if (existing.status === "cancelled" || existing.status === "completed") {
       throw new ORPCError("BAD_REQUEST", {
         message: `No es posible reprogramar una cita ${existing.status === "cancelled" ? "cancelada" : "completada"}.`,
@@ -1899,6 +1937,13 @@ const startEncounterProcedure = permissionProcedure(
       actionCode: "scheduling.appointment.start_encounter",
       entityType: "encounter",
       entityId: encounterId,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.start_encounter",
+      entityType: "appointment",
+      entityId: input.appointmentId,
       patientId: existing.patientId,
       resultCode: "success",
     });
@@ -2247,9 +2292,648 @@ const appointmentCountsByDayProcedure = permissionProcedure(
     };
   });
 
+// ─── Agenda de citas (consola /appointments) ────────────────────────────────
+
+const agendaStatusSchema = z.enum([
+  "scheduled",
+  "confirmed",
+  "arrived",
+  "completed",
+  "cancelled",
+  "no-show",
+]);
+
+const agendaAppointmentSchema = z.object({
+  appointmentId: z.string(),
+  durationMinutes: z.number(),
+  encounterId: z.string().nullable(),
+  modality: z.string().nullable(),
+  notes: z.string().nullable(),
+  patientAge: z.number().nullable(),
+  patientDocument: z.string(),
+  patientId: z.string(),
+  patientName: z.string(),
+  patientPhone: z.string().nullable(),
+  patientSex: z.string().nullable(),
+  practitionerId: z.string().nullable(),
+  practitionerName: z.string().nullable(),
+  reason: z.string(),
+  scheduledAt: z.date(),
+  serviceUnitId: z.string().nullable(),
+  serviceUnitName: z.string().nullable(),
+  siteId: z.string(),
+  siteName: z.string().nullable(),
+  specialtyCode: z.string().nullable(),
+  specialtyName: z.string().nullable(),
+  status: z.string(),
+  /** Sello para detectar que otro usuario modifico la cita. */
+  updatedAt: z.date(),
+});
+
+function ageFrom(birthDate: Date): number {
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && today.getDate() < birthDate.getDate())
+  ) {
+    age--;
+  }
+  return age;
+}
+
+interface AgendaCountable {
+  status: string;
+}
+
+interface AgendaSearchable {
+  appointmentId: string;
+  patientDocument: string;
+  patientName: string;
+  reason: string;
+  specialtyName: string | null;
+}
+
+const AGENDA_COUNT_KEYS: Record<
+  string,
+  "arrived" | "cancelled" | "completed" | "confirmed" | "noShow" | "scheduled"
+> = {
+  scheduled: "scheduled",
+  confirmed: "confirmed",
+  arrived: "arrived",
+  completed: "completed",
+  cancelled: "cancelled",
+  "no-show": "noShow",
+};
+
+function countAgendaByStatus(rows: readonly AgendaCountable[]) {
+  const counts = {
+    total: rows.length,
+    scheduled: 0,
+    confirmed: 0,
+    arrived: 0,
+    completed: 0,
+    cancelled: 0,
+    noShow: 0,
+  };
+  for (const row of rows) {
+    const key = AGENDA_COUNT_KEYS[row.status];
+    if (key) {
+      counts[key]++;
+    }
+  }
+  return counts;
+}
+
+/** Busqueda libre: paciente, documento, motivo, especialidad o id de cita. */
+function agendaRowMatches(row: AgendaSearchable, term: string): boolean {
+  return (
+    row.patientName.toLowerCase().includes(term) ||
+    row.patientDocument.toLowerCase().includes(term) ||
+    row.reason.toLowerCase().includes(term) ||
+    (row.specialtyName?.toLowerCase().includes(term) ?? false) ||
+    row.appointmentId.toLowerCase().startsWith(term)
+  );
+}
+
+/**
+ * Tablero de la agenda por rango (vistas dia/semana/mes/lista).
+ * `dailyWorklist` resuelve un solo dia; aqui se necesita el rango completo,
+ * varios profesionales y busqueda por paciente/documento/motivo en una sola
+ * consulta (evita N peticiones por dia y el N+1 de nombres).
+ */
+const agendaBoardProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+      practitionerIds: z.array(idSchema).optional(),
+      specialtyCode: idSchema.optional(),
+      modality: modalitySchema.optional(),
+      status: agendaStatusSchema.optional(),
+      search: z.string().trim().optional(),
+      includeSlots: z.boolean().default(true),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointments: z.array(agendaAppointmentSchema),
+      blocks: z.array(
+        z.object({
+          endAt: z.date(),
+          exceptionType: z.string(),
+          id: z.string(),
+          practitionerId: z.string().nullable(),
+          reason: z.string(),
+          startAt: z.date(),
+        })
+      ),
+      counts: z.object({
+        arrived: z.number(),
+        cancelled: z.number(),
+        completed: z.number(),
+        confirmed: z.number(),
+        noShow: z.number(),
+        scheduled: z.number(),
+        total: z.number(),
+      }),
+      freeSlots: z.array(
+        z.object({
+          durationMinutes: z.number(),
+          endAt: z.date(),
+          id: z.string(),
+          modality: z.string(),
+          practitionerId: z.string().nullable(),
+          practitionerName: z.string().nullable(),
+          serviceUnitId: z.string().nullable(),
+          specialtyCode: z.string().nullable(),
+          startAt: z.date(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    if (input.toDate.getTime() < input.fromDate.getTime()) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El rango de fechas es invalido.",
+      });
+    }
+
+    const practitionerFilter =
+      input.practitionerIds && input.practitionerIds.length > 0
+        ? inArray(appointment.practitionerId, input.practitionerIds)
+        : undefined;
+
+    const rows = await context.db
+      .select({
+        appointment,
+        firstName: patient.firstName,
+        middleName: patient.middleName,
+        lastName1: patient.lastName1,
+        lastName2: patient.lastName2,
+        birthDate: patient.birthDate,
+        sexAtBirth: patient.sexAtBirth,
+        documentType: patient.primaryDocumentType,
+        documentNumber: patient.primaryDocumentNumber,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+        siteName: site.name,
+        specialtyCode: availabilitySlot.specialtyCode,
+        specialtyName: availabilitySlot.specialtyName,
+        modality: availabilitySlot.modality,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(patient.id, appointment.patientId))
+      .leftJoin(practitioner, eq(practitioner.id, appointment.practitionerId))
+      .leftJoin(serviceUnit, eq(serviceUnit.id, appointment.serviceUnitId))
+      .leftJoin(site, eq(site.id, appointment.siteId))
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          gte(appointment.scheduledAt, input.fromDate),
+          lte(appointment.scheduledAt, input.toDate),
+          practitionerFilter,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined,
+          input.status ? eq(appointment.status, input.status) : undefined
+        )
+      )
+      .orderBy(asc(appointment.scheduledAt));
+
+    const mapped = rows.map((row) => ({
+      appointmentId: row.appointment.id,
+      scheduledAt: row.appointment.scheduledAt,
+      durationMinutes: row.appointment.durationMinutes,
+      status: row.appointment.status,
+      reason: row.appointment.reason,
+      notes: row.appointment.notes,
+      modality: row.modality,
+      patientId: row.appointment.patientId,
+      patientName: patientFullName({
+        firstName: row.firstName ?? "",
+        middleName: row.middleName,
+        lastName1: row.lastName1 ?? "",
+        lastName2: row.lastName2,
+      }),
+      patientDocument: [row.documentType, row.documentNumber]
+        .filter(Boolean)
+        .join(" "),
+      patientAge: row.birthDate ? ageFrom(row.birthDate) : null,
+      patientSex: row.sexAtBirth ?? null,
+      patientPhone: null as string | null,
+      practitionerId: row.appointment.practitionerId,
+      practitionerName: row.practitionerName,
+      serviceUnitId: row.appointment.serviceUnitId,
+      serviceUnitName: row.serviceUnitName,
+      specialtyCode: row.specialtyCode,
+      specialtyName: row.specialtyName,
+      siteId: row.appointment.siteId,
+      siteName: row.siteName,
+      encounterId: row.appointment.encounterId,
+      updatedAt: row.appointment.updatedAt,
+    }));
+
+    // La busqueda se aplica sobre el resultado ya compuesto porque cubre el
+    // nombre completo del paciente, que no existe como columna.
+    const term = input.search?.toLowerCase();
+    const appointments = term
+      ? mapped.filter((row) => agendaRowMatches(row, term))
+      : mapped;
+
+    const counts = countAgendaByStatus(appointments);
+
+    const slotPractitionerFilter =
+      input.practitionerIds && input.practitionerIds.length > 0
+        ? inArray(availabilitySlot.practitionerId, input.practitionerIds)
+        : undefined;
+
+    const freeSlots = input.includeSlots
+      ? (
+          await context.db
+            .select({
+              slot: availabilitySlot,
+              practitionerName: practitioner.fullName,
+            })
+            .from(availabilitySlot)
+            .leftJoin(
+              practitioner,
+              eq(practitioner.id, availabilitySlot.practitionerId)
+            )
+            .where(
+              and(
+                eq(availabilitySlot.siteId, input.siteId),
+                eq(availabilitySlot.status, "available"),
+                gte(availabilitySlot.startAt, input.fromDate),
+                lte(availabilitySlot.startAt, input.toDate),
+                slotPractitionerFilter,
+                input.specialtyCode
+                  ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+                  : undefined,
+                input.modality
+                  ? eq(availabilitySlot.modality, input.modality)
+                  : undefined
+              )
+            )
+            .orderBy(asc(availabilitySlot.startAt))
+        ).map((row) => ({
+          id: row.slot.id,
+          startAt: row.slot.startAt,
+          endAt: row.slot.endAt,
+          durationMinutes: row.slot.durationMinutes,
+          modality: row.slot.modality,
+          practitionerId: row.slot.practitionerId,
+          practitionerName: row.practitionerName,
+          serviceUnitId: row.slot.serviceUnitId,
+          specialtyCode: row.slot.specialtyCode,
+        }))
+      : [];
+
+    const blocks = (
+      await context.db
+        .select()
+        .from(scheduleException)
+        .where(
+          and(
+            eq(scheduleException.siteId, input.siteId),
+            eq(scheduleException.status, "active"),
+            lte(scheduleException.startAt, input.toDate),
+            gte(scheduleException.endAt, input.fromDate)
+          )
+        )
+    ).map((row) => ({
+      id: row.id,
+      startAt: row.startAt,
+      endAt: row.endAt,
+      practitionerId: row.practitionerId,
+      reason: row.reason,
+      exceptionType: row.exceptionType,
+    }));
+
+    return { appointments, blocks, counts, freeSlots };
+  });
+
+/**
+ * Catalogo del selector multiple de profesionales: especialidad, consultorio y
+ * modalidad se derivan de la parrilla real (`availability_slot`), que es donde
+ * viven esos datos — `practitioner_role` no los modela.
+ */
+const agendaPractitionersProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      practitioners: z.array(
+        z.object({
+          availableSlots: z.number(),
+          bookedSlots: z.number(),
+          modalities: z.array(z.string()),
+          practitionerId: z.string(),
+          practitionerName: z.string().nullable(),
+          serviceUnitNames: z.array(z.string()),
+          specialtyCode: z.string().nullable(),
+          specialtyName: z.string().nullable(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({
+        practitionerId: availabilitySlot.practitionerId,
+        practitionerName: practitioner.fullName,
+        specialtyCode: availabilitySlot.specialtyCode,
+        specialtyName: availabilitySlot.specialtyName,
+        serviceUnitName: serviceUnit.name,
+        modality: availabilitySlot.modality,
+        status: availabilitySlot.status,
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          gte(availabilitySlot.startAt, input.fromDate),
+          lte(availabilitySlot.startAt, input.toDate)
+        )
+      );
+
+    const byPractitioner = new Map<
+      string,
+      {
+        availableSlots: number;
+        bookedSlots: number;
+        modalities: Set<string>;
+        practitionerId: string;
+        practitionerName: string | null;
+        serviceUnitNames: Set<string>;
+        specialtyCode: string | null;
+        specialtyName: string | null;
+      }
+    >();
+
+    for (const row of rows) {
+      if (!row.practitionerId) {
+        continue;
+      }
+      const entry = byPractitioner.get(row.practitionerId) ?? {
+        practitionerId: row.practitionerId,
+        practitionerName: row.practitionerName,
+        specialtyCode: row.specialtyCode,
+        specialtyName: row.specialtyName,
+        serviceUnitNames: new Set<string>(),
+        modalities: new Set<string>(),
+        availableSlots: 0,
+        bookedSlots: 0,
+      };
+      if (row.serviceUnitName) {
+        entry.serviceUnitNames.add(row.serviceUnitName);
+      }
+      entry.modalities.add(row.modality);
+      if (row.status === "available") {
+        entry.availableSlots++;
+      } else if (row.status === "booked") {
+        entry.bookedSlots++;
+      }
+      byPractitioner.set(row.practitionerId, entry);
+    }
+
+    return {
+      practitioners: [...byPractitioner.values()]
+        .map((entry) => ({
+          practitionerId: entry.practitionerId,
+          practitionerName: entry.practitionerName,
+          specialtyCode: entry.specialtyCode,
+          specialtyName: entry.specialtyName,
+          serviceUnitNames: [...entry.serviceUnitNames],
+          modalities: [...entry.modalities],
+          availableSlots: entry.availableSlots,
+          bookedSlots: entry.bookedSlots,
+        }))
+        .sort((a, b) =>
+          (a.practitionerName ?? "").localeCompare(b.practitionerName ?? "")
+        ),
+    };
+  });
+
+/**
+ * Traza de una cita para el panel de detalle. `auditEvents.list` exige
+ * `audit.read`, que Admision no tiene; aqui basta `patients.read` mas el
+ * alcance del paciente, y solo se devuelven los eventos de esa cita.
+ */
+const appointmentHistoryProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(z.object({ appointmentId: idSchema }))
+  .output(
+    z.object({
+      events: z.array(
+        z.object({
+          actionCode: z.string(),
+          actorName: z.string().nullable(),
+          id: z.number(),
+          occurredAt: z.date(),
+          resultCode: z.string(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.appointmentId))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "read");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_READ
+    );
+
+    const rows = await context.db
+      .select({
+        id: auditEvent.id,
+        actionCode: auditEvent.actionCode,
+        occurredAt: auditEvent.occurredAt,
+        resultCode: auditEvent.resultCode,
+        actorName: user.name,
+      })
+      .from(auditEvent)
+      .leftJoin(user, eq(user.id, auditEvent.userId))
+      .where(
+        and(
+          eq(auditEvent.entityId, input.appointmentId),
+          like(auditEvent.actionCode, "scheduling.%")
+        )
+      )
+      .orderBy(asc(auditEvent.occurredAt));
+
+    return {
+      events: rows.map((row) => ({
+        id: row.id,
+        actionCode: row.actionCode,
+        occurredAt: row.occurredAt,
+        resultCode: row.resultCode,
+        actorName: row.actorName,
+      })),
+    };
+  });
+
+/**
+ * Sobrecupo: agenda una cita fuera de la parrilla (sin reclamar un cupo).
+ * Exige `scheduling.manage` ademas de `patients.write` porque salta la
+ * capacidad configurada, y deja traza explicita con el motivo.
+ */
+const bookOverbookingProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    z.object({
+      patientId: idSchema,
+      siteId: idSchema,
+      practitionerId: idSchema.nullable().optional(),
+      serviceUnitId: idSchema.nullable().optional(),
+      scheduledAt: z.coerce.date(),
+      durationMinutes: z.number().int().min(5).max(480).default(30),
+      reason: z.string().min(1),
+      notes: z.string().nullable().optional(),
+      /** Justificacion obligatoria: queda en las notas y en la auditoria. */
+      overbookingReason: z.string().min(1),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_MANAGE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointmentId: z.string(),
+      conflictingAppointments: z.number(),
+      scheduledAt: z.date(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "write");
+    assertNotInThePast(input.scheduledAt);
+
+    // El sobrecupo salta la capacidad del profesional, pero NUNCA permite
+    // duplicar al mismo paciente en horarios que se cruzan.
+    await assertPatientHasNoOverlap(
+      context,
+      input.patientId,
+      input.scheduledAt,
+      input.durationMinutes
+    );
+
+    const requestedEnd = new Date(
+      input.scheduledAt.getTime() + input.durationMinutes * 60_000
+    );
+
+    const sameSlotRows = input.practitionerId
+      ? await context.db
+          .select({
+            id: appointment.id,
+            scheduledAt: appointment.scheduledAt,
+            durationMinutes: appointment.durationMinutes,
+          })
+          .from(appointment)
+          .where(
+            and(
+              eq(appointment.practitionerId, input.practitionerId),
+              inArray(appointment.status, ["scheduled", "confirmed", "arrived"])
+            )
+          )
+      : [];
+
+    const conflicting = sameSlotRows.filter((row) => {
+      const start = row.scheduledAt.getTime();
+      const end = start + row.durationMinutes * 60_000;
+      return (
+        input.scheduledAt.getTime() < end && requestedEnd.getTime() > start
+      );
+    }).length;
+
+    const appointmentId = crypto.randomUUID();
+    const notes = [input.notes, `Sobrecupo: ${input.overbookingReason}`]
+      .filter(Boolean)
+      .join(" · ");
+
+    await context.db.insert(appointment).values({
+      id: appointmentId,
+      patientId: input.patientId,
+      practitionerId: input.practitionerId ?? null,
+      siteId: input.siteId,
+      serviceUnitId: input.serviceUnitId ?? null,
+      scheduledAt: input.scheduledAt,
+      durationMinutes: input.durationMinutes,
+      status: "scheduled",
+      reason: input.reason,
+      notes,
+      createdBy: context.session.user.id,
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.overbook",
+      entityType: "appointment",
+      entityId: appointmentId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
+
+    return {
+      appointmentId,
+      conflictingAppointments: conflicting,
+      scheduledAt: input.scheduledAt,
+    };
+  });
+
 export interface SchedulingRouter extends Record<string, AnyRouter> {
+  agendaBoard: typeof agendaBoardProcedure;
+  agendaPractitioners: typeof agendaPractitionersProcedure;
   appointmentCountsByDay: typeof appointmentCountsByDayProcedure;
+  appointmentHistory: typeof appointmentHistoryProcedure;
   availabilityCalendar: typeof availabilityCalendarProcedure;
+  bookOverbooking: typeof bookOverbookingProcedure;
   bookSlot: typeof bookSlotProcedure;
   createException: typeof createExceptionProcedure;
   createSchedule: typeof createScheduleProcedure;
@@ -2274,7 +2958,11 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
 }
 
 export const schedulingRouter: SchedulingRouter = {
+  agendaBoard: agendaBoardProcedure,
+  agendaPractitioners: agendaPractitionersProcedure,
   appointmentCountsByDay: appointmentCountsByDayProcedure,
+  appointmentHistory: appointmentHistoryProcedure,
+  bookOverbooking: bookOverbookingProcedure,
   availabilityCalendar: availabilityCalendarProcedure,
   dailyWorklist: dailyWorklistProcedure,
   dayAvailability: dayAvailabilityProcedure,

@@ -42,6 +42,7 @@ import { orpc, queryClient } from "@/utils/orpc";
 
 import {
   addDays,
+  capitalizeFirst,
   formatDateLong,
   formatTime,
   PractitionerSelect,
@@ -384,8 +385,8 @@ function AdmissionWorklistPage() {
             >
               Hoy
             </Button>
-            <span className="text-muted-foreground text-xs capitalize">
-              {formatDateLong(selectedDate)}
+            <span className="text-muted-foreground text-xs">
+              {capitalizeFirst(formatDateLong(selectedDate))}
             </span>
           </div>
         </div>
@@ -471,15 +472,17 @@ function AdmissionWorklistPage() {
                       >
                         <span
                           className={cn(
-                            "block font-medium text-xs capitalize",
+                            "block font-medium text-xs",
                             active && "text-primary"
                           )}
                         >
-                          {day.toLocaleDateString("es-CO", {
-                            weekday: "short",
-                            day: "numeric",
-                            month: "short",
-                          })}
+                          {capitalizeFirst(
+                            day.toLocaleDateString("es-CO", {
+                              weekday: "short",
+                              day: "numeric",
+                              month: "short",
+                            })
+                          )}
                         </span>
                         <span className="block text-[11px] text-muted-foreground">
                           {total === 1 ? "1 cita" : `${total} citas`}
@@ -760,7 +763,10 @@ function AdmissionWorklistPage() {
       {rescheduleTarget && (
         <RescheduleDialog
           appointmentId={rescheduleTarget.appointmentId}
+          currentPractitionerId={rescheduleTarget.practitionerId}
+          currentPractitionerName={rescheduleTarget.practitionerName}
           currentScheduledAt={rescheduleTarget.scheduledAt}
+          currentServiceUnitName={rescheduleTarget.serviceUnitName}
           onClose={() => setRescheduleTarget(null)}
           onRescheduled={invalidate}
           patientName={rescheduleTarget.patientName}
@@ -983,16 +989,19 @@ function AppointmentDetails({
               <ArrowRightLeft className="mr-2" size={14} />
               Reprogramar
             </Button>
-            <Button
-              className="w-full justify-start"
-              disabled={!canWrite}
-              onClick={onNoShow}
-              type="button"
-              variant="outline"
-            >
-              <UserX className="mr-2" size={14} />
-              Marcar no asistió
-            </Button>
+            {/* `arrived` solo transiciona a `completed`: el backend rechaza no-show. */}
+            {(row.status === "scheduled" || row.status === "confirmed") && (
+              <Button
+                className="w-full justify-start"
+                disabled={!canWrite}
+                onClick={onNoShow}
+                type="button"
+                variant="outline"
+              >
+                <UserX className="mr-2" size={14} />
+                Marcar no asistió
+              </Button>
+            )}
             <Button
               className="w-full justify-start text-red-600 hover:text-red-700"
               disabled={!canWrite}

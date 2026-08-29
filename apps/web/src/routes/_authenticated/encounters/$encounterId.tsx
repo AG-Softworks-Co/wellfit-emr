@@ -43,6 +43,11 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import {
+  careModalityLabel,
+  encounterClassLabel,
+  sexLabel,
+} from "@/lib/clinical-labels";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
 import { orpc, queryClient } from "@/utils/orpc";
@@ -314,11 +319,11 @@ function EncounterDetailPage() {
                 },
                 {
                   label: "Clase de atención",
-                  value: encounter.encounterClass,
+                  value: encounterClassLabel(encounter.encounterClass),
                 },
                 {
                   label: "Modalidad",
-                  value: encounter.careModality,
+                  value: careModalityLabel(encounter.careModality),
                 },
                 {
                   label: "Fecha inicio",
@@ -433,7 +438,7 @@ function EncounterDetailPage() {
                 </div>
                 <div>
                   <p className="text-[10px] text-muted-foreground">Sexo</p>
-                  <p className="font-medium">{patient.sexAtBirth}</p>
+                  <p className="font-medium">{sexLabel(patient.sexAtBirth)}</p>
                 </div>
                 <Link
                   className="inline-block pt-2 text-[10px] text-primary hover:underline"

@@ -1,1392 +1,830 @@
-import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useSearch } from "@tanstack/react-router";
-import { Button } from "@wellfit-emr/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wellfit-emr/ui/components/card";
-import { Input } from "@wellfit-emr/ui/components/input";
-import { Label } from "@wellfit-emr/ui/components/label";
-import { SearchSelect } from "@wellfit-emr/ui/components/search-select";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@wellfit-emr/ui/components/select";
-import {
-  AlertTriangle,
-  Calendar,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Circle,
-  Clock,
-  FilterX,
-  Pencil,
-  Plus,
-  Search,
-  Stethoscope,
-  User,
-  X,
-} from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { buttonVariants } from "@wellfit-emr/ui/components/button";
+import { Textarea } from "@wellfit-emr/ui/components/textarea";
+import { cn } from "@wellfit-emr/ui/lib/utils";
+import { AlertTriangle, CalendarDays, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
+import { RescheduleDialog } from "../agenda/-components/reschedule-dialog";
+import { StartEncounterDialog } from "../agenda/-components/start-encounter-dialog";
+import {
+  AppointmentSummary,
+  CalendarNavigation,
+} from "./-components/agenda-header";
+import {
+  type AgendaAppointment,
+  type AgendaFreeSlot,
+  type AgendaView,
+  addDays,
+  formatTime,
+  periodLabel,
+  rangeForView,
+  statusMeta,
+  toDateInput,
+} from "./-components/agenda-model";
+import {
+  CalendarLegend,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "./-components/agenda-primitives";
+import { AppointmentDetailDrawer } from "./-components/appointment-detail-drawer";
+import {
+  ActiveFilterChips,
+  type AgendaFilters,
+  AppointmentFilters,
+  type FilterChip,
+} from "./-components/appointment-filters";
+import { ListView, MonthView } from "./-components/month-list-views";
+import { OverbookingDialog } from "./-components/overbooking-dialog";
+import { TimeGrid, weekColumnTitle } from "./-components/time-grid";
+
 const searchSchema = z.object({
+  date: z.string().optional(),
+  modality: z.string().optional(),
+  practitioners: z.array(z.string()).optional(),
   patientId: z.string().optional(),
+  q: z.string().optional(),
+  site: z.string().optional(),
+  selected: z.string().optional(),
+  specialty: z.string().optional(),
+  status: z.string().optional(),
+  unit: z.string().optional(),
+  view: z.enum(["day", "week", "month", "list"]).optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/appointments/")({
   beforeLoad: routeAccessBeforeLoad("/appointments"),
-  component: AppointmentsPage,
+  component: AppointmentsAgendaPage,
   validateSearch: searchSchema,
 });
 
-const WEEK_DAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-const MONTH_NAMES = [
-  "Enero",
-  "Febrero",
-  "Marzo",
-  "Abril",
-  "Mayo",
-  "Junio",
-  "Julio",
-  "Agosto",
-  "Septiembre",
-  "Octubre",
-  "Noviembre",
-  "Diciembre",
-];
+type PendingAction =
+  | { kind: "cancel"; item: AgendaAppointment }
+  | { kind: "no-show"; item: AgendaAppointment };
 
-function getMonthData(year: number, month: number) {
-  const firstDayOfMonth = new Date(year, month, 1);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const startDayOfWeek = firstDayOfMonth.getDay();
-  const daysInPrevMonth = new Date(year, month, 0).getDate();
+function AppointmentsAgendaPage() {
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const { hasPermission } = useMyAccess();
 
-  const prevMonthDays = Array.from({ length: startDayOfWeek }, (_, i) => ({
-    date: new Date(year, month - 1, daysInPrevMonth - startDayOfWeek + i + 1),
-    isCurrentMonth: false,
-  }));
+  const canWrite = hasPermission(PERMISSIONS.PATIENTS_WRITE);
+  const canReadEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_READ);
+  const canOpenEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_WRITE);
+  const canManagePractitioners = hasPermission(PERMISSIONS.SCHEDULING_MANAGE);
 
-  const currentMonthDays = Array.from({ length: daysInMonth }, (_, i) => ({
-    date: new Date(year, month, i + 1),
-    isCurrentMonth: true,
-  }));
-
-  const remainingCells =
-    (7 - ((prevMonthDays.length + currentMonthDays.length) % 7)) % 7;
-  const nextMonthDays = Array.from({ length: remainingCells }, (_, i) => ({
-    date: new Date(year, month + 1, i + 1),
-    isCurrentMonth: false,
-  }));
-
-  return [...prevMonthDays, ...currentMonthDays, ...nextMonthDays];
-}
-
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString("es-CO", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
+  const [rescheduling, setRescheduling] = useState<AgendaAppointment | null>(
+    null
   );
-}
-
-const statusConfig: Record<string, { color: string; label: string }> = {
-  scheduled: { color: "bg-blue-500", label: "Programada" },
-  confirmed: { color: "bg-emerald-500", label: "Confirmada" },
-  cancelled: { color: "bg-slate-400", label: "Cancelada" },
-  completed: { color: "bg-slate-700", label: "Completada" },
-  "no-show": { color: "bg-amber-500", label: "No asistió" },
-};
-
-interface AppointmentFormValues {
-  durationMinutes: number;
-  notes: string;
-  patientId: string;
-  practitionerId: string;
-  reason: string;
-  scheduledAtDate: string;
-  scheduledAtTime: string;
-  serviceUnitId: string;
-  siteId: string;
-}
-
-function AppointmentForm({
-  initialDate,
-  onCancel,
-  onSuccess,
-  defaultPatientId,
-  defaultSiteId,
-  editingId,
-  initialValues,
-}: {
-  initialDate?: Date;
-  onCancel: () => void;
-  onSuccess: () => void;
-  defaultPatientId?: string;
-  defaultSiteId?: string;
-  editingId?: string;
-  initialValues?: Partial<AppointmentFormValues>;
-}) {
-  const now = new Date();
-  const dateStr = now.toISOString().split("T")[0];
-  const timeStr = `${String(now.getHours()).padStart(2, "0")}:00`;
-  const [pendingConflicts, setPendingConflicts] = useState<
-    Array<{
-      appointmentId: string;
-      scheduledAt: Date;
-      durationMinutes: number;
-      reason: string;
-    }>
-  >([]);
-  const [confirmedDespiteConflicts, setConfirmedDespiteConflicts] =
-    useState(false);
-
-  const [patientSearch, setPatientSearch] = useState("");
-  const [practitionerSearch, setPractitionerSearch] = useState("");
-  const [siteSearch, setSiteSearch] = useState("");
-  const [serviceUnitSearch, setServiceUnitSearch] = useState("");
-
-  const formSiteId = initialValues?.siteId ?? defaultSiteId;
-
-  const { data: patientsData, isLoading: patientsLoading } = useQuery(
-    orpc.patients.list.queryOptions({
-      input: {
-        limit: 20,
-        offset: 0,
-        search: patientSearch || undefined,
-        siteId: formSiteId || undefined,
-      },
-    })
+  const [startingEncounter, setStartingEncounter] =
+    useState<AgendaAppointment | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(
+    null
   );
+  const [actionReason, setActionReason] = useState("");
+  const [overbooking, setOverbooking] = useState<{
+    at: Date;
+    practitionerId: string | null;
+    practitionerName: string | null;
+    serviceUnitId: string | null;
+  } | null>(null);
+  /** `updatedAt` de la cita abierta la última vez que el usuario la vio. */
+  const [seenUpdatedAt, setSeenUpdatedAt] = useState<string | null>(null);
 
-  const { data: defaultPatientData } = useQuery({
-    ...orpc.patients.get.queryOptions({
-      input: { id: defaultPatientId ?? "" },
+  // ── Estado en la URL: sobrevive recargas, back/forward y cambio de vista ──
+  // En móvil la semana de 7 columnas es ilegible: se abre en Día.
+  const defaultView: AgendaView =
+    typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week";
+  const view: AgendaView = search.view ?? defaultView;
+  const anchor = useMemo(
+    () => (search.date ? new Date(`${search.date}T12:00:00`) : new Date()),
+    [search.date]
+  );
+  const filters: AgendaFilters = useMemo(
+    () => ({
+      siteId: search.site ?? "",
+      practitionerIds: search.practitioners ?? [],
+      specialtyCode: search.specialty ?? "",
+      modality: search.modality ?? "",
+      status: search.status ?? "",
+      search: search.q ?? "",
+      serviceUnitId: search.unit ?? "",
     }),
-    enabled: !!defaultPatientId,
-  });
-
-  const { data: practitionersData, isLoading: practitionersLoading } = useQuery(
-    orpc.facilities.listPractitioners.queryOptions({
-      input: {
-        limit: 20,
-        offset: 0,
-        search: practitionerSearch || undefined,
-      },
-    })
+    [search]
   );
+  const siteId = filters.siteId;
 
-  const { data: sitesData, isLoading: sitesLoading } = useQuery(
-    orpc.facilities.listSites.queryOptions({
-      input: {
-        limit: 20,
-        offset: 0,
-        search: siteSearch || undefined,
-      },
-    })
-  );
-
-  const { data: serviceUnitsData, isLoading: serviceUnitsLoading } = useQuery(
-    orpc.facilities.listServiceUnits.queryOptions({
-      input: {
-        limit: 20,
-        offset: 0,
-        search: serviceUnitSearch || undefined,
-      },
-    })
-  );
-
-  const form = useForm({
-    defaultValues: {
-      durationMinutes: initialValues?.durationMinutes ?? 30,
-      notes: initialValues?.notes ?? "",
-      patientId: initialValues?.patientId ?? defaultPatientId ?? "",
-      practitionerId: initialValues?.practitionerId ?? "",
-      reason: initialValues?.reason ?? "",
-      scheduledAtDate:
-        initialValues?.scheduledAtDate ??
-        (initialDate ? initialDate.toISOString().split("T")[0] : dateStr),
-      scheduledAtTime:
-        initialValues?.scheduledAtTime ??
-        (initialDate
-          ? `${String(initialDate.getHours()).padStart(2, "0")}:00`
-          : timeStr),
-      serviceUnitId: initialValues?.serviceUnitId ?? "",
-      siteId: initialValues?.siteId ?? defaultSiteId ?? "",
+  const patch = useCallback(
+    (next: Record<string, unknown>) => {
+      navigate({ replace: true, search: (prev) => ({ ...prev, ...next }) });
     },
-    onSubmit: async ({ value }) => {
-      const scheduledAt = new Date(
-        `${value.scheduledAtDate}T${value.scheduledAtTime}:00`
-      );
+    [navigate]
+  );
 
-      if (value.practitionerId && !confirmedDespiteConflicts) {
-        const result = await checkConflictsMutation.mutateAsync({
-          practitionerId: value.practitionerId,
-          scheduledAt,
-          durationMinutes: value.durationMinutes,
-          excludeAppointmentId: editingId || undefined,
-          patientId: value.patientId,
-          siteId: value.siteId,
-        });
-        if (result.hasConflict) {
-          setPendingConflicts(result.conflicts);
-          return;
-        }
+  /** Mapea el filtro al parámetro de URL; el valor vacío lo borra. */
+  const updateFilters = useCallback(
+    (partial: Partial<AgendaFilters>) => {
+      const next: Record<string, unknown> = {};
+      if (partial.siteId !== undefined) {
+        next.site = partial.siteId || undefined;
       }
-
-      if (editingId) {
-        await updateMutation.mutateAsync({
-          id: editingId,
-          durationMinutes: value.durationMinutes,
-          notes: value.notes || null,
-          patientId: value.patientId,
-          practitionerId: value.practitionerId || null,
-          reason: value.reason,
-          scheduledAt,
-          serviceUnitId: value.serviceUnitId || null,
-          siteId: value.siteId,
-        });
-      } else {
-        await createMutation.mutateAsync({
-          durationMinutes: value.durationMinutes,
-          notes: value.notes || null,
-          patientId: value.patientId,
-          practitionerId: value.practitionerId || null,
-          reason: value.reason,
-          scheduledAt,
-          serviceUnitId: value.serviceUnitId || null,
-          siteId: value.siteId,
-        });
+      if (partial.practitionerIds !== undefined) {
+        next.practitioners =
+          partial.practitionerIds.length > 0
+            ? partial.practitionerIds
+            : undefined;
       }
-    },
-    validators: {
-      onSubmit: z.object({
-        durationMinutes: z.number().min(5).max(480),
-        notes: z.string(),
-        patientId: z.string().min(1, "Requerido"),
-        practitionerId: z.string(),
-        reason: z.string().min(1, "Requerido"),
-        scheduledAtDate: z.string().min(1, "Requerido"),
-        scheduledAtTime: z.string().min(1, "Requerido"),
-        serviceUnitId: z.string(),
-        siteId: z.string().min(1, "Requerido"),
-      }),
-    },
-  });
-
-  const createMutation = useMutation({
-    ...orpc.appointments.create.mutationOptions(),
-    onSuccess: () => {
-      toast.success("Cita creada correctamente");
-      queryClient.invalidateQueries({
-        queryKey: orpc.appointments.list.key({ type: "query" }),
-      });
-      onSuccess();
-    },
-    onError: (error) => {
-      toast.error(error.message || "Error al crear cita");
-    },
-  });
-
-  const updateMutation = useMutation({
-    ...orpc.appointments.update.mutationOptions(),
-    onSuccess: () => {
-      toast.success("Cita actualizada correctamente");
-      queryClient.invalidateQueries({
-        queryKey: orpc.appointments.list.key({ type: "query" }),
-      });
-      onSuccess();
-    },
-    onError: (error) => {
-      toast.error(error.message || "Error al actualizar cita");
-    },
-  });
-
-  const checkConflictsMutation = useMutation({
-    ...orpc.appointments.checkConflicts.mutationOptions(),
-  });
-
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        form.handleSubmit();
-      }}
-    >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <form.Field name="patientId">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Paciente *</Label>
-              <SearchSelect
-                emptyMessage="Escribe para buscar pacientes"
-                loading={patientsLoading}
-                onChange={(v) => field.handleChange(v)}
-                onSearchChange={setPatientSearch}
-                options={[
-                  ...(defaultPatientData && defaultPatientId
-                    ? [
-                        {
-                          value: defaultPatientData.id,
-                          label: `${defaultPatientData.firstName} ${defaultPatientData.lastName1}`,
-                          description: `${defaultPatientData.primaryDocumentType} ${defaultPatientData.primaryDocumentNumber}`,
-                        },
-                      ]
-                    : []),
-                  ...(patientsData?.patients ?? [])
-                    .filter((p) => p.id !== defaultPatientId)
-                    .map((p) => ({
-                      value: p.id,
-                      label: `${p.firstName} ${p.lastName1}`,
-                      description: `${p.primaryDocumentType} ${p.primaryDocumentNumber}`,
-                    })),
-                ]}
-                placeholder="Buscar paciente..."
-                required
-                search={patientSearch}
-                value={field.state.value}
-              />
-              {field.state.meta.errors.map((error) => (
-                <p className="text-destructive text-xs" key={String(error)}>
-                  {String(error)}
-                </p>
-              ))}
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="practitionerId">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Profesional (opcional)</Label>
-              <SearchSelect
-                clearable
-                emptyMessage="Escribe para buscar profesionales"
-                loading={practitionersLoading}
-                onChange={(v) => field.handleChange(v)}
-                onSearchChange={setPractitionerSearch}
-                options={
-                  practitionersData?.practitioners.map((p) => ({
-                    value: p.id,
-                    label: p.fullName,
-                    description: p.documentNumber,
-                  })) ?? []
-                }
-                placeholder="Buscar profesional..."
-                search={practitionerSearch}
-                value={field.state.value}
-              />
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="siteId">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Sede *</Label>
-              <SearchSelect
-                emptyMessage="Escribe para buscar sedes"
-                loading={sitesLoading}
-                onChange={(v) => field.handleChange(v)}
-                onSearchChange={setSiteSearch}
-                options={
-                  sitesData?.sites.map((s) => ({
-                    value: s.id,
-                    label: s.name,
-                    description: s.siteCode,
-                  })) ?? []
-                }
-                placeholder="Buscar sede..."
-                required
-                search={siteSearch}
-                value={field.state.value}
-              />
-              {field.state.meta.errors.map((error) => (
-                <p className="text-destructive text-xs" key={String(error)}>
-                  {String(error)}
-                </p>
-              ))}
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="serviceUnitId">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Unidad de servicio (opcional)</Label>
-              <SearchSelect
-                clearable
-                emptyMessage="Escribe para buscar unidades"
-                loading={serviceUnitsLoading}
-                onChange={(v) => field.handleChange(v)}
-                onSearchChange={setServiceUnitSearch}
-                options={
-                  serviceUnitsData?.serviceUnits.map((u) => ({
-                    value: u.id,
-                    label: u.name,
-                    description: u.serviceCode,
-                  })) ?? []
-                }
-                placeholder="Buscar unidad..."
-                search={serviceUnitSearch}
-                value={field.state.value}
-              />
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="scheduledAtDate">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Fecha *</Label>
-              <Input
-                autoFocus
-                id={field.name}
-                name={field.name}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                type="date"
-                value={field.state.value}
-              />
-              {field.state.meta.errors.map((error) => (
-                <p className="text-destructive text-xs" key={String(error)}>
-                  {String(error)}
-                </p>
-              ))}
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="scheduledAtTime">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Hora *</Label>
-              <Input
-                id={field.name}
-                name={field.name}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                type="time"
-                value={field.state.value}
-              />
-              {field.state.meta.errors.map((error) => (
-                <p className="text-destructive text-xs" key={String(error)}>
-                  {String(error)}
-                </p>
-              ))}
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="durationMinutes">
-          {(field) => (
-            <div className="space-y-1.5">
-              <Label htmlFor={field.name}>Duración (minutos) *</Label>
-              <Input
-                id={field.name}
-                name={field.name}
-                onBlur={field.handleBlur}
-                onChange={(e) =>
-                  field.handleChange(Number.parseInt(e.target.value, 10) || 30)
-                }
-                type="number"
-                value={field.state.value}
-              />
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="reason">
-          {(field) => (
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor={field.name}>Motivo de consulta *</Label>
-              <Input
-                id={field.name}
-                name={field.name}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder="Motivo de la cita"
-                value={field.state.value}
-              />
-              {field.state.meta.errors.map((error) => (
-                <p className="text-destructive text-xs" key={String(error)}>
-                  {String(error)}
-                </p>
-              ))}
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="notes">
-          {(field) => (
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor={field.name}>Notas (opcional)</Label>
-              <Input
-                id={field.name}
-                name={field.name}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder="Notas adicionales"
-                value={field.state.value}
-              />
-            </div>
-          )}
-        </form.Field>
-      </div>
-
-      {pendingConflicts.length > 0 && (
-        <div className="space-y-2 border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950">
-          <p className="flex items-center gap-1.5 font-medium text-amber-800 text-sm dark:text-amber-200">
-            <AlertTriangle size={14} />
-            Se encontraron conflictos de agenda
-          </p>
-          <div className="space-y-1">
-            {pendingConflicts.map((c) => (
-              <div
-                className="text-amber-700 text-xs dark:text-amber-300"
-                key={c.appointmentId}
-              >
-                <p className="font-medium">{c.reason}</p>
-                <p className="text-amber-600 dark:text-amber-400">
-                  {new Date(c.scheduledAt).toLocaleString("es-CO")} (
-                  {c.durationMinutes} min)
-                </p>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2 pt-1">
-            <Button
-              onClick={() => {
-                setPendingConflicts([]);
-                setConfirmedDespiteConflicts(false);
-              }}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              Modificar datos
-            </Button>
-            <Button
-              onClick={() => {
-                setConfirmedDespiteConflicts(true);
-                form.handleSubmit();
-              }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              Confirmar de todos modos
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <div className="flex justify-end gap-3 pt-2">
-        <Button
-          className="shadow-sm"
-          onClick={onCancel}
-          type="button"
-          variant="outline"
-        >
-          Cancelar
-        </Button>
-        <form.Subscribe
-          selector={(state) => ({
-            canSubmit: state.canSubmit,
-            isSubmitting: state.isSubmitting,
-          })}
-        >
-          {({ canSubmit, isSubmitting }) => (
-            <Button
-              className="shadow-md"
-              disabled={
-                !canSubmit || isSubmitting || pendingConflicts.length > 0
-              }
-              type="submit"
-            >
-              {isSubmitting
-                ? "Guardando..."
-                : editingId
-                  ? "Actualizar cita"
-                  : "Guardar cita"}
-            </Button>
-          )}
-        </form.Subscribe>
-      </div>
-    </form>
-  );
-}
-
-function AppointmentsPage() {
-  const { patientId: defaultPatientId } = useSearch({
-    from: "/_authenticated/appointments/",
-  });
-  const today = new Date();
-  const [currentYear, setCurrentYear] = useState(today.getFullYear());
-  const [currentMonth, setCurrentMonth] = useState(today.getMonth());
-  const [showForm, setShowForm] = useState(!!defaultPatientId);
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>();
-  const [selectedAppointmentId, setSelectedAppointmentId] = useState<
-    string | null
-  >(null);
-  const [editingAppointment, setEditingAppointment] = useState<
-    NonNullable<typeof data>["appointments"][number] | null
-  >(null);
-  const [filterPractitionerId, setFilterPractitionerId] = useState("");
-  const [practitionerSearch, setPractitionerSearch] = useState("");
-  const [filterSiteId, setFilterSiteId] = useState("");
-  const [filterStatus, setFilterStatus] = useState<
-    "" | "scheduled" | "confirmed" | "cancelled" | "completed" | "no-show"
-  >("");
-  const [searchValue, setSearchValue] = useState("");
-  const [querySearch, setQuerySearch] = useState("");
-
-  useEffect(() => {
-    document.title = "Agenda | WellFit EMR";
-    return () => {
-      document.title = "WellFit EMR";
-    };
-  }, []);
-
-  useEffect(() => {
-    function handleEscape(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setShowForm(false);
-        setSelectedAppointmentId(null);
-        setEditingAppointment(null);
+      if (partial.specialtyCode !== undefined) {
+        next.specialty = partial.specialtyCode || undefined;
       }
-    }
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setQuerySearch(searchValue);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchValue]);
-
-  const fromDate = new Date(currentYear, currentMonth, 1);
-  const toDate = new Date(currentYear, currentMonth + 1, 0, 23, 59, 59);
-
-  const { data: practitionersData, isLoading: practitionersLoading } = useQuery(
-    orpc.facilities.listPractitioners.queryOptions({
-      input: {
-        limit: 20,
-        offset: 0,
-        search: practitionerSearch || undefined,
-      },
-    })
+      if (partial.modality !== undefined) {
+        next.modality = partial.modality || undefined;
+      }
+      if (partial.status !== undefined) {
+        next.status = partial.status || undefined;
+      }
+      if (partial.search !== undefined) {
+        next.q = partial.search || undefined;
+      }
+      if (partial.serviceUnitId !== undefined) {
+        next.unit = partial.serviceUnitId || undefined;
+      }
+      // Cambiar de sede invalida el profesional y el consultorio elegidos.
+      if (partial.siteId !== undefined) {
+        next.practitioners = undefined;
+        next.unit = undefined;
+      }
+      patch(next);
+    },
+    [patch]
   );
 
-  const { data: sitesData } = useQuery(
-    orpc.facilities.listSites.queryOptions({
-      input: { limit: 100, offset: 0 },
-    })
+  const { days, from, to } = useMemo(
+    () => rangeForView(view, anchor),
+    [view, anchor]
   );
 
-  useEffect(() => {
-    if (!filterSiteId && sitesData?.sites.length) {
-      setFilterSiteId(sitesData.sites[0].id);
-    }
-  }, [filterSiteId, sitesData]);
-
-  const { data, isLoading } = useQuery({
-    ...orpc.appointments.list.queryOptions({
+  const boardQuery = useQuery({
+    ...orpc.scheduling.agendaBoard.queryOptions({
       input: {
-        fromDate,
-        limit: 500,
-        offset: 0,
-        practitionerId: filterPractitionerId || undefined,
-        search: querySearch || undefined,
-        siteId: filterSiteId || undefined,
-        sortBy: "scheduledAt",
-        sortDirection: "asc",
-        status: filterStatus || undefined,
-        toDate,
+        siteId,
+        fromDate: from,
+        toDate: to,
+        practitionerIds:
+          filters.practitionerIds.length > 0
+            ? filters.practitionerIds
+            : undefined,
+        specialtyCode: filters.specialtyCode || undefined,
+        modality: (filters.modality || undefined) as
+          | "presencial"
+          | "telemedicina"
+          | "domiciliaria"
+          | undefined,
+        status: (filters.status || undefined) as
+          | "scheduled"
+          | "confirmed"
+          | "arrived"
+          | "completed"
+          | "cancelled"
+          | "no-show"
+          | undefined,
+        search: filters.search || undefined,
+        includeSlots: view === "day" || view === "week",
       },
     }),
-    enabled: !!filterSiteId,
+    enabled: Boolean(siteId),
+    placeholderData: (previous) => previous,
+    // Otro usuario puede mover la agenda: se refresca en segundo plano y al
+    // volver a la pestaña, sin descartar lo que el usuario está viendo.
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const practitionersQuery = useQuery({
+    ...orpc.scheduling.agendaPractitioners.queryOptions({
+      input: { siteId, fromDate: from, toDate: to },
+    }),
+    enabled: Boolean(siteId),
+    meta: { suppressAccessDeniedToast: true },
+  });
+
+  const board = boardQuery.data;
+  const appointments = useMemo(() => {
+    let rows = (board?.appointments ?? []) as AgendaAppointment[];
+    if (filters.serviceUnitId) {
+      rows = rows.filter((row) => row.serviceUnitId === filters.serviceUnitId);
+    }
+    // La ficha del paciente enlaza aquí con `?patientId=`.
+    if (search.patientId) {
+      rows = rows.filter((row) => row.patientId === search.patientId);
+    }
+    return rows;
+  }, [board, filters.serviceUnitId, search.patientId]);
+
+  const selected =
+    appointments.find((item) => item.appointmentId === search.selected) ?? null;
+
+  // Al abrir una cita se guarda su sello; si el refetch trae uno distinto,
+  // significa que alguien más la modificó mientras estaba abierta.
+  useEffect(() => {
+    if (!selected) {
+      setSeenUpdatedAt(null);
+      return;
+    }
+    setSeenUpdatedAt((previous) =>
+      previous === null ? selected.updatedAt.toISOString() : previous
+    );
+  }, [selected]);
+
+  const staleSelection =
+    selected !== null &&
+    seenUpdatedAt !== null &&
+    seenUpdatedAt !== selected.updatedAt.toISOString();
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({
+      queryKey: orpc.scheduling.agendaBoard.key({ type: "query" }),
+    });
+    queryClient.invalidateQueries({
+      queryKey: orpc.scheduling.appointmentHistory.key({ type: "query" }),
+    });
+    queryClient.invalidateQueries({
+      queryKey: orpc.appointments.list.key({ type: "query" }),
+    });
+  };
+
+  const statusMutation = useMutation({
+    ...orpc.scheduling.setAppointmentStatus.mutationOptions(),
+    onSuccess: (result) => {
+      toast.success(`Cita actualizada a "${statusMeta(result.status).label}".`);
+      setSeenUpdatedAt(null);
+      setPendingAction(null);
+      setActionReason("");
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error(error.message || "No fue posible actualizar la cita.");
+      // Un CONFLICT significa datos viejos: se recargan de inmediato.
+      invalidate();
+    },
   });
 
   const cancelMutation = useMutation({
     ...orpc.appointments.cancel.mutationOptions(),
     onSuccess: () => {
-      toast.success("Cita cancelada");
-      queryClient.invalidateQueries({
-        queryKey: orpc.appointments.list.key({ type: "query" }),
-      });
-      setSelectedAppointmentId(null);
+      toast.success("Cita cancelada y cupo liberado.");
+      setPendingAction(null);
+      setActionReason("");
+      patch({ selected: undefined });
+      invalidate();
     },
     onError: (error) => {
-      toast.error(error.message || "Error al cancelar cita");
+      toast.error(error.message || "No fue posible cancelar la cita.");
+      invalidate();
     },
   });
 
-  const calendarDays = useMemo(
-    () => getMonthData(currentYear, currentMonth),
-    [currentMonth, currentYear]
-  );
-
-  const appointmentsByDay = useMemo(() => {
-    const map = new Map<
-      string,
-      NonNullable<typeof data>["appointments"][number][]
-    >();
-    if (!data) {
-      return map;
-    }
-
-    for (const appt of data.appointments) {
-      const dateKey = new Date(appt.scheduledAt).toDateString();
-      const existing = map.get(dateKey) ?? [];
-      existing.push(appt);
-      map.set(dateKey, existing);
-    }
-    return map;
-  }, [data]);
-
-  function goToPrevMonth() {
-    if (currentMonth === 0) {
-      setCurrentMonth(11);
-      setCurrentYear((y) => y - 1);
-    } else {
-      setCurrentMonth((m) => m - 1);
-    }
-  }
-
-  function goToNextMonth() {
-    if (currentMonth === 11) {
-      setCurrentMonth(0);
-      setCurrentYear((y) => y + 1);
-    } else {
-      setCurrentMonth((m) => m + 1);
-    }
-  }
-
-  function goToToday() {
-    setCurrentYear(today.getFullYear());
-    setCurrentMonth(today.getMonth());
-  }
-
-  const selectedAppointment = useMemo(() => {
-    if (!(selectedAppointmentId && data)) {
-      return null;
-    }
-    return (
-      data.appointments.find((a) => a.id === selectedAppointmentId) ?? null
-    );
-  }, [selectedAppointmentId, data]);
-
-  const { data: selectedPatient } = useQuery({
-    ...orpc.patients.get.queryOptions({
-      input: { id: selectedAppointment?.patientId ?? "" },
-    }),
-    enabled: !!selectedAppointment?.patientId,
-  });
-
-  const { data: selectedPractitioner } = useQuery({
-    ...orpc.facilities.getPractitioner.queryOptions({
-      input: { id: selectedAppointment?.practitionerId ?? "" },
-    }),
-    enabled: !!selectedAppointment?.practitionerId,
-  });
-
-  const createEncounterMutation = useMutation({
-    ...orpc.encounters.create.mutationOptions(),
-    onSuccess: (encounter) => {
-      if (!selectedAppointment) {
-        toast.error("No se encontró la cita para vincular la atención");
-        return;
-      }
-      updateAppointmentMutation.mutate({
-        id: selectedAppointment.id,
-        encounterId: encounter.id,
+  // ── Chips de filtros activos ─────────────────────────────────────────────
+  const chips = useMemo<FilterChip[]>(() => {
+    const list: FilterChip[] = [];
+    for (const id of filters.practitionerIds) {
+      const found = practitionersQuery.data?.practitioners.find(
+        (item) => item.practitionerId === id
+      );
+      list.push({
+        key: `practitioner-${id}`,
+        label: found?.practitionerName ?? "Profesional",
+        onRemove: () =>
+          updateFilters({
+            practitionerIds: filters.practitionerIds.filter(
+              (value) => value !== id
+            ),
+          }),
       });
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Error al crear atención");
-    },
-  });
-
-  const updateAppointmentMutation = useMutation({
-    ...orpc.appointments.update.mutationOptions(),
-    onSuccess: () => {
-      toast.success("Cita convertida a atención");
-      queryClient.invalidateQueries({
-        queryKey: orpc.appointments.list.key({ type: "query" }),
-      });
-      queryClient.invalidateQueries({
-        queryKey: orpc.encounters.list.key({ type: "query" }),
-      });
-      setSelectedAppointmentId(null);
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Error al actualizar cita");
-    },
-  });
-
-  function handleConvertToEncounter() {
-    if (!selectedAppointment) {
-      return;
     }
-    if (!selectedAppointment.serviceUnitId) {
-      toast.error("La cita no tiene unidad de servicio asignada");
-      return;
+    if (filters.specialtyCode) {
+      list.push({
+        key: "specialty",
+        label:
+          appointments.find(
+            (item) => item.specialtyCode === filters.specialtyCode
+          )?.specialtyName ?? "Especialidad",
+        onRemove: () => updateFilters({ specialtyCode: "" }),
+      });
     }
-    createEncounterMutation.mutate({
-      patientId: selectedAppointment.patientId,
-      siteId: selectedAppointment.siteId,
-      serviceUnitId: selectedAppointment.serviceUnitId,
-      encounterClass: "01",
-      careModality: "01",
-      reasonForVisit: selectedAppointment.reason,
-      startedAt: new Date(),
-      status: "in-progress",
-      admissionSource: null,
-      causeExternalCode: null,
-      finalidadConsultaCode: null,
-      modalidadAtencionCode: null,
-      vidaCode: null,
-      condicionDestinoCode: null,
+    if (filters.modality) {
+      list.push({
+        key: "modality",
+        label: filters.modality,
+        onRemove: () => updateFilters({ modality: "" }),
+      });
+    }
+    if (filters.status) {
+      list.push({
+        key: "status",
+        label: statusMeta(filters.status).label,
+        onRemove: () => updateFilters({ status: "" }),
+      });
+    }
+    if (filters.search) {
+      list.push({
+        key: "search",
+        label: `“${filters.search}”`,
+        onRemove: () => updateFilters({ search: "" }),
+      });
+    }
+    if (filters.serviceUnitId) {
+      list.push({
+        key: "unit",
+        label: "Consultorio",
+        onRemove: () => updateFilters({ serviceUnitId: "" }),
+      });
+    }
+    if (search.patientId) {
+      list.push({
+        key: "patient",
+        label:
+          appointments.find((item) => item.patientId === search.patientId)
+            ?.patientName ?? "Paciente",
+        onRemove: () => patch({ patientId: undefined }),
+      });
+    }
+    return list;
+  }, [
+    filters,
+    practitionersQuery.data,
+    appointments,
+    updateFilters,
+    search.patientId,
+    patch,
+  ]);
+
+  const shift = (direction: number) => {
+    const step = view === "day" ? 1 : view === "month" ? 0 : 7;
+    const next =
+      view === "month"
+        ? new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1)
+        : addDays(anchor, direction * step);
+    patch({ date: toDateInput(next) });
+  };
+
+  /** Abre Admisión con el cupo precargado (sede, servicio, profesional, hora). */
+  const openSlotBooking = (slot: AgendaFreeSlot) => {
+    navigate({
+      to: "/agenda/agendar",
+      search: {
+        slotId: slot.id,
+        siteId,
+        date: toDateInput(slot.startAt),
+        practitionerId: slot.practitionerId ?? undefined,
+        serviceUnitId: slot.serviceUnitId ?? undefined,
+        specialtyCode: slot.specialtyCode ?? undefined,
+        modality: slot.modality,
+      },
     });
-  }
+  };
+
+  /**
+   * Vista Día: una columna por profesional con agenda ese día (así se comparan
+   * consultorios lado a lado). Semana: una columna por día.
+   */
+  const columns = useMemo(() => {
+    if (view !== "day") {
+      return days.map((day) => ({ day, title: weekColumnTitle(day) }));
+    }
+    const catalog = practitionersQuery.data?.practitioners ?? [];
+    const active = new Map<string, { name: string | null; unit: string }>();
+    for (const item of appointments) {
+      if (item.practitionerId) {
+        active.set(item.practitionerId, {
+          name: item.practitionerName,
+          unit: item.serviceUnitName ?? "",
+        });
+      }
+    }
+    for (const slot of board?.freeSlots ?? []) {
+      if (slot.practitionerId && !active.has(slot.practitionerId)) {
+        const meta = catalog.find(
+          (row) => row.practitionerId === slot.practitionerId
+        );
+        active.set(slot.practitionerId, {
+          name: slot.practitionerName,
+          unit: meta?.serviceUnitNames.join(", ") ?? "",
+        });
+      }
+    }
+    if (active.size === 0) {
+      return [
+        {
+          day: anchor,
+          title: weekColumnTitle(anchor),
+          subtitle:
+            appointments.length === 1
+              ? "1 cita"
+              : `${appointments.length} citas`,
+        },
+      ];
+    }
+    return [...active.entries()]
+      .sort(([, a], [, b]) => (a.name ?? "").localeCompare(b.name ?? ""))
+      .map(([practitionerId, meta]) => ({
+        day: anchor,
+        practitionerId,
+        title: meta.name ?? "Sin asignar",
+        subtitle: meta.unit || undefined,
+      }));
+  }, [view, anchor, days, appointments, board, practitionersQuery.data]);
+
+  const hasFilters = chips.length > 0;
+  const isEmpty = !boardQuery.isLoading && appointments.length === 0;
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col">
       <PageHeader
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              className="shadow-sm"
-              onClick={goToToday}
-              size="sm"
-              variant="outline"
+          canWrite ? (
+            <Link
+              className={buttonVariants({ size: "sm" })}
+              to="/agenda/agendar"
             >
-              <CalendarDays size={14} />
-              <span className="ml-1.5">Hoy</span>
-            </Button>
-            <Button
-              className="shadow-md"
-              onClick={() => {
-                setEditingAppointment(null);
-                setSelectedDate(new Date());
-                setShowForm(true);
-              }}
-              size="sm"
-            >
-              <Plus size={14} />
+              <Plus className="mr-1.5" size={16} />
               Nueva cita
-            </Button>
-          </div>
+            </Link>
+          ) : undefined
         }
-        description="Gestión de citas médicas programadas"
-        icon={Calendar}
-        iconBgClass="bg-rose-100 text-rose-600"
-        title="Agenda"
+        description="Consulta, filtra y gestiona las citas programadas."
+        icon={CalendarDays}
+        title="Agenda de citas"
       />
 
-      <Card className="shadow-sm">
-        <CardContent className="flex flex-wrap items-end gap-3 py-3">
-          <div className="flex items-center gap-2">
-            <div className="flex size-7 items-center justify-center rounded-sm bg-primary/10 text-primary shadow-sm">
-              <Search size={14} />
-            </div>
-            <SearchSelect
-              className="max-w-xs"
-              clearable
-              emptyMessage="Escribe para buscar profesionales"
-              loading={practitionersLoading}
-              onChange={(v) => setFilterPractitionerId(v)}
-              onSearchChange={setPractitionerSearch}
-              options={
-                practitionersData?.practitioners.map((p) => ({
-                  value: p.id,
-                  label: p.fullName,
-                  description: p.documentNumber,
-                })) ?? []
-              }
-              placeholder="Filtrar por profesional..."
-              search={practitionerSearch}
-              value={filterPractitionerId}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[10px]">Sede</Label>
-            <Select
-              onValueChange={(v) => setFilterSiteId(String(v))}
-              value={filterSiteId}
-            >
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="Selecciona..." />
-              </SelectTrigger>
-              <SelectContent>
-                {sitesData?.sites.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[10px]">Estado</Label>
-            <Select
-              onValueChange={(v) => setFilterStatus(v as typeof filterStatus)}
-              value={filterStatus}
-            >
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="Todos" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">Todos</SelectItem>
-                <SelectItem value="scheduled">Programada</SelectItem>
-                <SelectItem value="confirmed">Confirmada</SelectItem>
-                <SelectItem value="completed">Completada</SelectItem>
-                <SelectItem value="cancelled">Cancelada</SelectItem>
-                <SelectItem value="no-show">No asistió</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[10px]">Buscar</Label>
-            <Input
-              className="w-48"
-              onChange={(e) => setSearchValue(e.target.value)}
-              placeholder="Motivo o notas..."
-              value={searchValue}
-            />
-          </div>
-          {(filterPractitionerId || filterStatus || searchValue) && (
-            <Button
-              onClick={() => {
-                setFilterPractitionerId("");
-                setPractitionerSearch("");
-                setFilterStatus("");
-                setSearchValue("");
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              <FilterX size={14} />
-              Limpiar filtros
-            </Button>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="shadow-md">
-        <CardHeader className="pb-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Button
-                aria-label="Mes anterior"
-                className="hover:bg-primary/10 hover:text-primary"
-                onClick={goToPrevMonth}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronLeft size={18} />
-              </Button>
-              <h2 className="min-w-40 text-center font-semibold text-xl">
-                {MONTH_NAMES[currentMonth]} {currentYear}
-              </h2>
-              <Button
-                aria-label="Mes siguiente"
-                className="hover:bg-primary/10 hover:text-primary"
-                onClick={goToNextMonth}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronRight size={18} />
-              </Button>
-            </div>
-            <div className="hidden items-center gap-4 text-xs sm:flex">
-              {Object.entries(statusConfig).map(([key, cfg]) => (
-                <div className="flex items-center gap-1.5" key={key}>
-                  <Circle className={cfg.color} fill="currentColor" size={12} />
-                  <span className="font-medium">{cfg.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-7">
-            {WEEK_DAYS.map((day) => (
-              <div
-                className="border-r border-b bg-muted/30 py-3 text-center font-medium text-muted-foreground text-sm uppercase tracking-wider shadow-md last:border-r-0"
-                key={day}
-              >
-                {day}
-              </div>
-            ))}
-            {isLoading
-              ? Array.from({ length: 35 }).map((_, i) => (
-                  <div
-                    className="min-h-28 border-r border-b bg-background p-2 shadow-sm last:border-r-0"
-                    key={`sk-${i}`}
-                  >
-                    <div className="mb-2 h-4 w-6 animate-pulse rounded-sm bg-muted" />
-                    <div className="space-y-1">
-                      <div className="h-4 w-full animate-pulse rounded-sm bg-muted" />
-                      <div className="h-4 w-3/4 animate-pulse rounded-sm bg-muted" />
-                    </div>
-                  </div>
-                ))
-              : calendarDays.map(({ date, isCurrentMonth }) => {
-                  const isToday = isSameDay(date, today);
-                  const dateKey = date.toDateString();
-                  const dayAppointments = appointmentsByDay.get(dateKey) ?? [];
-
-                  function getDayNumberClass() {
-                    if (isToday) {
-                      return "inline-flex size-7 items-center justify-center bg-primary font-bold text-sm text-primary-foreground shadow-sm";
-                    }
-                    if (isCurrentMonth) {
-                      return "font-medium text-sm text-foreground";
-                    }
-                    return "text-sm text-muted-foreground";
-                  }
-
-                  return (
-                    <button
-                      className={`min-h-28 cursor-pointer border-r border-b p-2 text-left shadow-sm transition-all duration-200 last:border-r-0 hover:-translate-y-px hover:shadow-md ${
-                        isCurrentMonth ? "bg-background" : "bg-muted/30"
-                      } ${isToday ? "bg-primary/5 dark:bg-primary/10" : ""} hover:bg-muted/40`}
-                      key={dateKey}
-                      onClick={() => {
-                        setEditingAppointment(null);
-                        setSelectedDate(date);
-                        setShowForm(true);
-                      }}
-                      type="button"
-                    >
-                      <div
-                        className={`mb-1 text-right text-xs ${getDayNumberClass()}`}
-                      >
-                        {date.getDate()}
-                      </div>
-                      <div className="space-y-1">
-                        {dayAppointments.slice(0, 3).map((appt) => {
-                          const cfg = statusConfig[appt.status] ?? {
-                            color: "bg-slate-500",
-                            label: appt.status,
-                          };
-                          return (
-                            <button
-                              className={`flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-[10px] shadow-sm transition-all duration-200 hover:-translate-y-px hover:opacity-80 hover:shadow-md ${
-                                appt.status === "cancelled"
-                                  ? "bg-muted line-through opacity-60 hover:opacity-100"
-                                  : appt.status === "scheduled"
-                                    ? "bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
-                                    : appt.status === "confirmed"
-                                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                                      : appt.status === "no-show"
-                                        ? "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                                        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                              }`}
-                              key={appt.id}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedAppointmentId(appt.id);
-                              }}
-                              type="button"
-                            >
-                              <span
-                                className={`size-2.5 shrink-0 rounded-full ${cfg.color}`}
-                              />
-                              <span className="truncate">
-                                {formatTime(new Date(appt.scheduledAt))}{" "}
-                                {appt.reason}
-                              </span>
-                            </button>
-                          );
-                        })}
-                        {dayAppointments.length > 3 && (
-                          <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-1 font-medium text-[10px] text-primary shadow-sm">
-                            +{dayAppointments.length - 3} más
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Create Modal */}
-      {showForm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-          role="dialog"
-        >
-          <Card className="mx-4 max-h-[90vh] w-full max-w-lg overflow-auto shadow-lg">
-            <CardHeader className="flex flex-row items-center justify-between pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-sm bg-rose-100 text-rose-600 shadow-md">
-                  <Calendar size={16} />
-                </div>
-                <CardTitle>
-                  {editingAppointment ? "Editar cita" : "Nueva cita"}
-                </CardTitle>
-              </div>
-              <Button
-                aria-label="Cerrar"
-                onClick={() => {
-                  setShowForm(false);
-                  setEditingAppointment(null);
-                }}
-                size="icon"
-                variant="ghost"
-              >
-                <X size={18} />
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <AppointmentForm
-                defaultPatientId={defaultPatientId}
-                defaultSiteId={filterSiteId}
-                editingId={editingAppointment?.id}
-                initialDate={selectedDate}
-                initialValues={
-                  editingAppointment
-                    ? {
-                        durationMinutes: editingAppointment.durationMinutes,
-                        notes: editingAppointment.notes ?? "",
-                        patientId: editingAppointment.patientId,
-                        practitionerId: editingAppointment.practitionerId ?? "",
-                        reason: editingAppointment.reason,
-                        scheduledAtDate: new Date(
-                          editingAppointment.scheduledAt
-                        )
-                          .toISOString()
-                          .split("T")[0],
-                        scheduledAtTime: formatTime(
-                          new Date(editingAppointment.scheduledAt)
-                        ),
-                        serviceUnitId: editingAppointment.serviceUnitId ?? "",
-                        siteId: editingAppointment.siteId,
-                      }
-                    : undefined
-                }
-                key={editingAppointment?.id || "new"}
-                onCancel={() => {
-                  setShowForm(false);
-                  setEditingAppointment(null);
-                }}
-                onSuccess={() => {
-                  setShowForm(false);
-                  setEditingAppointment(null);
-                }}
-              />
-            </CardContent>
-          </Card>
+      <div className="space-y-4 p-6" data-print-area>
+        <div data-print-hidden="true">
+          <CalendarNavigation
+            onPrint={() => window.print()}
+            onShift={shift}
+            onToday={() => patch({ date: undefined })}
+            onViewChange={(next) => patch({ view: next })}
+            periodLabel={periodLabel(view, anchor)}
+            view={view}
+          />
         </div>
-      )}
 
-      {/* Detail Modal */}
-      {selectedAppointment && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-          role="dialog"
+          className="space-y-3 rounded-sm border bg-card p-3"
+          data-print-hidden="true"
         >
-          <Card className="mx-4 w-full max-w-sm shadow-lg">
-            <CardHeader className="flex flex-row items-center justify-between pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-sm bg-rose-100 text-rose-600 shadow-md">
-                  <Calendar size={16} />
-                </div>
-                <CardTitle>Detalle de cita</CardTitle>
+          <AppointmentFilters
+            canManagePractitioners={canManagePractitioners}
+            filters={filters}
+            onChange={updateFilters}
+            practitioners={practitionersQuery.data?.practitioners ?? []}
+            practitionersLoading={practitionersQuery.isLoading}
+          />
+          <ActiveFilterChips
+            chips={chips}
+            onClear={() =>
+              // La sede no es un filtro removible: es el alcance obligatorio
+              // de la consulta, así que sobrevive a «Limpiar filtros».
+              navigate({
+                replace: true,
+                search: { view, date: search.date, site: siteId || undefined },
+              })
+            }
+          />
+        </div>
+
+        {!siteId && (
+          <EmptyState
+            description="Seleccione una sede para consultar la agenda de citas."
+            title="Sin sede seleccionada"
+          />
+        )}
+
+        {siteId && (
+          <>
+            <AppointmentSummary
+              activeStatus={filters.status}
+              counts={
+                board?.counts ?? {
+                  total: 0,
+                  scheduled: 0,
+                  confirmed: 0,
+                  arrived: 0,
+                  completed: 0,
+                  cancelled: 0,
+                  noShow: 0,
+                }
+              }
+              onToggleStatus={(status) =>
+                updateFilters({
+                  status: filters.status === status ? "" : status,
+                })
+              }
+            />
+
+            <div
+              className={cn(
+                "grid gap-4",
+                selected ? "lg:grid-cols-[minmax(0,1fr)_330px]" : "grid-cols-1"
+              )}
+            >
+              <div className="min-w-0 space-y-3">
+                {boardQuery.isLoading && <LoadingState />}
+
+                {boardQuery.isError && (
+                  <ErrorState
+                    message={(boardQuery.error as Error | null)?.message}
+                    onRetry={() => boardQuery.refetch()}
+                  />
+                )}
+
+                {!(boardQuery.isLoading || boardQuery.isError) && (
+                  <>
+                    {isEmpty && (
+                      <EmptyState
+                        description={
+                          hasFilters
+                            ? "Ninguna cita coincide con los filtros aplicados. Ajuste o limpie los filtros."
+                            : "No hay citas programadas en el periodo seleccionado."
+                        }
+                        icon={hasFilters ? "search" : "calendar"}
+                        title={
+                          hasFilters
+                            ? "Sin resultados"
+                            : "Agenda vacía en este periodo"
+                        }
+                      />
+                    )}
+
+                    {!isEmpty && (view === "day" || view === "week") && (
+                      <TimeGrid
+                        appointments={appointments}
+                        blocks={board?.blocks ?? []}
+                        canCreate={canWrite}
+                        canOverbook={canManagePractitioners && canWrite}
+                        columns={columns}
+                        freeSlots={board?.freeSlots ?? []}
+                        onCreate={openSlotBooking}
+                        onOverbook={(at, practitionerId) =>
+                          setOverbooking({
+                            at,
+                            practitionerId,
+                            practitionerName:
+                              practitionersQuery.data?.practitioners.find(
+                                (row) => row.practitionerId === practitionerId
+                              )?.practitionerName ?? null,
+                            serviceUnitId: null,
+                          })
+                        }
+                        onSelect={(item) =>
+                          patch({ selected: item.appointmentId })
+                        }
+                        selectedId={search.selected ?? null}
+                      />
+                    )}
+
+                    {!isEmpty && view === "month" && (
+                      <MonthView
+                        appointments={appointments}
+                        days={days}
+                        onSelectAppointment={(item) =>
+                          patch({ selected: item.appointmentId })
+                        }
+                        onSelectDay={(day) =>
+                          patch({ view: "day", date: toDateInput(day) })
+                        }
+                      />
+                    )}
+
+                    {!isEmpty && view === "list" && (
+                      <ListView
+                        appointments={appointments}
+                        onSelect={(item) =>
+                          patch({ selected: item.appointmentId })
+                        }
+                        selectedId={search.selected ?? null}
+                      />
+                    )}
+                  </>
+                )}
+
+                <CalendarLegend className="py-1" />
               </div>
-              <Button
-                aria-label="Cerrar"
-                onClick={() => setSelectedAppointmentId(null)}
-                size="icon"
-                variant="ghost"
-              >
-                <X size={18} />
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm">
-                  <div className="flex size-7 items-center justify-center rounded-sm bg-primary/10 text-primary shadow-md">
-                    <Clock size={14} />
-                  </div>
-                  <span>
-                    {new Date(
-                      selectedAppointment.scheduledAt
-                    ).toLocaleDateString("es-CO", {
-                      day: "2-digit",
-                      month: "long",
-                      year: "numeric",
-                    })}
-                    , {formatTime(new Date(selectedAppointment.scheduledAt))} (
-                    {selectedAppointment.durationMinutes} min)
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <div className="flex size-7 items-center justify-center rounded-sm bg-teal-100 text-teal-600 shadow-md">
-                    <User size={14} />
-                  </div>
-                  <span>
-                    Paciente:{" "}
-                    {selectedPatient
-                      ? `${selectedPatient.firstName} ${selectedPatient.lastName1}`
-                      : `${selectedAppointment.patientId.slice(0, 8)}…`}
-                  </span>
-                </div>
-                {selectedAppointment.practitionerId && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <div className="flex size-7 items-center justify-center rounded-sm bg-violet-100 text-violet-600 shadow-md">
-                      <Stethoscope size={14} />
-                    </div>
-                    <span>
-                      Profesional:{" "}
-                      {selectedPractitioner
-                        ? selectedPractitioner.fullName
-                        : `${selectedAppointment.practitionerId.slice(0, 8)}…`}
-                    </span>
-                  </div>
-                )}
-                <div className="flex items-center gap-2 text-sm">
-                  <div className="flex size-7 items-center justify-center rounded-sm bg-slate-100 text-slate-600 shadow-md">
-                    <span
-                      className={`size-2.5 rounded-full ${
-                        statusConfig[selectedAppointment.status]?.color ??
-                        "bg-slate-500"
-                      }`}
-                    />
-                  </div>
-                  <span>
-                    Estado:{" "}
-                    {statusConfig[selectedAppointment.status]?.label ??
-                      selectedAppointment.status}
-                  </span>
-                </div>
-                <div className="rounded-sm border bg-card p-4 text-sm shadow-sm">
-                  <p className="font-medium text-muted-foreground text-sm">
-                    Motivo
-                  </p>
-                  <p className="mt-1">{selectedAppointment.reason}</p>
-                </div>
-                {selectedAppointment.notes && (
-                  <div className="rounded-sm border bg-card p-4 text-sm shadow-sm">
-                    <p className="font-medium text-muted-foreground text-sm">
-                      Notas
-                    </p>
-                    <p className="mt-1 text-muted-foreground">
-                      {selectedAppointment.notes}
-                    </p>
-                  </div>
-                )}
-                {selectedAppointment.cancelledReason && (
-                  <div className="border border-red-200 bg-red-50 p-4 text-sm shadow-sm dark:border-red-900 dark:bg-red-950">
-                    <p className="font-medium text-red-700 text-sm dark:text-red-300">
-                      Motivo de cancelación
-                    </p>
-                    <p className="mt-1 text-red-600 dark:text-red-300">
-                      {selectedAppointment.cancelledReason}
-                    </p>
-                  </div>
-                )}
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <Button
-                  className="shadow-sm"
-                  onClick={() => setSelectedAppointmentId(null)}
-                  size="sm"
-                  variant="outline"
-                >
-                  Cerrar
-                </Button>
-                {selectedAppointment.status !== "cancelled" &&
-                  selectedAppointment.status !== "completed" && (
-                    <Button
-                      className="shadow-sm"
-                      onClick={() => {
-                        setSelectedAppointmentId(null);
-                        setEditingAppointment(selectedAppointment);
-                        setShowForm(true);
-                      }}
-                      size="sm"
-                      variant="outline"
-                    >
-                      <Pencil size={14} />
-                      <span className="ml-1.5">Editar</span>
-                    </Button>
-                  )}
-                {selectedAppointment.status !== "cancelled" &&
-                  selectedAppointment.status !== "completed" &&
-                  !selectedAppointment.encounterId && (
-                    <Button
-                      className="shadow-md"
-                      disabled={
-                        createEncounterMutation.isPending ||
-                        updateAppointmentMutation.isPending
-                      }
-                      onClick={handleConvertToEncounter}
-                      size="sm"
-                      variant="default"
-                    >
-                      <Stethoscope size={14} />
-                      <span className="ml-1.5">
-                        {createEncounterMutation.isPending ||
-                        updateAppointmentMutation.isPending
-                          ? "Convirtiendo..."
-                          : "Convertir a atención"}
-                      </span>
-                    </Button>
-                  )}
-                {selectedAppointment.status !== "cancelled" &&
-                  selectedAppointment.status !== "completed" && (
-                    <Button
-                      className="shadow-md"
-                      disabled={cancelMutation.isPending}
-                      onClick={() =>
-                        cancelMutation.mutate({
-                          cancelledReason: "Cancelada por el usuario",
-                          id: selectedAppointment.id,
+
+              {/* Escritorio: columna. Tablet/móvil: drawer superpuesto. */}
+              {selected && (
+                <>
+                  <button
+                    aria-label="Cerrar detalle"
+                    className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+                    onClick={() => patch({ selected: undefined })}
+                    type="button"
+                  />
+                  <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[360px] flex-col bg-card shadow-2xl lg:static lg:z-auto lg:w-auto lg:max-w-none lg:shadow-none">
+                    {staleSelection && (
+                      <div
+                        className="flex items-start gap-2 border-amber-500/40 border-b bg-amber-500/10 px-4 py-2.5 text-amber-800 text-xs dark:text-amber-300"
+                        role="status"
+                      >
+                        <AlertTriangle className="mt-0.5 shrink-0" size={14} />
+                        <span className="min-w-0 flex-1">
+                          Otro usuario modificó esta cita. Los datos mostrados
+                          ya se actualizaron.
+                        </span>
+                        <button
+                          className="shrink-0 font-medium underline"
+                          onClick={() =>
+                            setSeenUpdatedAt(selected.updatedAt.toISOString())
+                          }
+                          type="button"
+                        >
+                          Entendido
+                        </button>
+                      </div>
+                    )}
+                    <AppointmentDetailDrawer
+                      item={selected}
+                      onArrive={() =>
+                        statusMutation.mutate({
+                          appointmentId: selected.appointmentId,
+                          status: "arrived",
+                          expectedUpdatedAt: selected.updatedAt,
                         })
                       }
-                      size="sm"
-                      variant="destructive"
-                    >
-                      {cancelMutation.isPending
-                        ? "Cancelando..."
-                        : "Cancelar cita"}
-                    </Button>
-                  )}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+                      onCancel={() =>
+                        setPendingAction({ kind: "cancel", item: selected })
+                      }
+                      onClose={() => patch({ selected: undefined })}
+                      onComplete={() =>
+                        statusMutation.mutate({
+                          appointmentId: selected.appointmentId,
+                          status: "completed",
+                          expectedUpdatedAt: selected.updatedAt,
+                        })
+                      }
+                      onConfirm={() =>
+                        statusMutation.mutate({
+                          appointmentId: selected.appointmentId,
+                          status: "confirmed",
+                          expectedUpdatedAt: selected.updatedAt,
+                        })
+                      }
+                      onNoShow={() =>
+                        setPendingAction({ kind: "no-show", item: selected })
+                      }
+                      onReschedule={() => setRescheduling(selected)}
+                      onStartEncounter={() => setStartingEncounter(selected)}
+                      pending={statusMutation.isPending}
+                      permissions={{
+                        canWrite,
+                        canOpenEncounter,
+                        canReadEncounter,
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {rescheduling && (
+        <RescheduleDialog
+          appointmentId={rescheduling.appointmentId}
+          currentPractitionerId={rescheduling.practitionerId}
+          currentPractitionerName={rescheduling.practitionerName}
+          currentScheduledAt={rescheduling.scheduledAt}
+          currentServiceUnitName={rescheduling.serviceUnitName}
+          expectedUpdatedAt={rescheduling.updatedAt}
+          onClose={() => setRescheduling(null)}
+          onRescheduled={invalidate}
+          patientName={rescheduling.patientName}
+          siteId={rescheduling.siteId}
+        />
       )}
+
+      {overbooking && (
+        <OverbookingDialog
+          onClose={() => setOverbooking(null)}
+          onCreated={invalidate}
+          practitionerId={overbooking.practitionerId}
+          practitionerName={overbooking.practitionerName}
+          practitioners={practitionersQuery.data?.practitioners ?? []}
+          scheduledAt={overbooking.at}
+          serviceUnitId={overbooking.serviceUnitId}
+          siteId={siteId}
+        />
+      )}
+
+      {startingEncounter && (
+        <StartEncounterDialog
+          appointmentId={startingEncounter.appointmentId}
+          defaultServiceUnitId={startingEncounter.serviceUnitId}
+          onClose={() => setStartingEncounter(null)}
+          onStarted={invalidate}
+          patientName={startingEncounter.patientName}
+          reason={startingEncounter.reason}
+          siteId={startingEncounter.siteId}
+        />
+      )}
+
+      <ConfirmDialog
+        confirmLabel={
+          pendingAction?.kind === "cancel"
+            ? "Cancelar cita"
+            : "Marcar no asistió"
+        }
+        description={
+          pendingAction?.kind === "cancel"
+            ? "El cupo vuelve a quedar disponible y el paciente deberá reagendar. La acción queda registrada en el historial."
+            : "El cupo se considera consumido: no vuelve a quedar disponible. La acción queda registrada en el historial."
+        }
+        destructive
+        details={
+          pendingAction && (
+            <div className="space-y-2">
+              <p>
+                <span className="text-muted-foreground">Paciente: </span>
+                <span className="font-medium">
+                  {pendingAction.item.patientName}
+                </span>
+              </p>
+              <p>
+                <span className="text-muted-foreground">Horario: </span>
+                <span className="font-medium">
+                  {formatTime(pendingAction.item.scheduledAt)}
+                </span>
+              </p>
+              {pendingAction.kind === "cancel" && (
+                <div className="space-y-1">
+                  <label
+                    className="block text-muted-foreground"
+                    htmlFor="cancel-reason"
+                  >
+                    Motivo de la cancelación *
+                  </label>
+                  <Textarea
+                    id="cancel-reason"
+                    onChange={(event) => setActionReason(event.target.value)}
+                    placeholder="Indique el motivo…"
+                    rows={2}
+                    value={actionReason}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Se notificará al paciente solo después de confirmar.
+                  </p>
+                </div>
+              )}
+            </div>
+          )
+        }
+        loading={statusMutation.isPending || cancelMutation.isPending}
+        onConfirm={() => {
+          if (!pendingAction) {
+            return;
+          }
+          if (pendingAction.kind === "cancel") {
+            if (!actionReason.trim()) {
+              toast.error("Indique el motivo de la cancelación.");
+              return;
+            }
+            cancelMutation.mutate({
+              id: pendingAction.item.appointmentId,
+              cancelledReason: actionReason.trim(),
+              expectedUpdatedAt: pendingAction.item.updatedAt,
+            });
+            return;
+          }
+          statusMutation.mutate({
+            appointmentId: pendingAction.item.appointmentId,
+            status: "no-show",
+            expectedUpdatedAt: pendingAction.item.updatedAt,
+          });
+        }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingAction(null);
+            setActionReason("");
+          }
+        }}
+        open={pendingAction !== null}
+        title={
+          pendingAction?.kind === "cancel"
+            ? "¿Cancelar esta cita?"
+            : "¿Registrar inasistencia?"
+        }
+      />
     </div>
   );
 }

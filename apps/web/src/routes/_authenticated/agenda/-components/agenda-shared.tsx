@@ -107,6 +107,11 @@ export function formatDateLong(date: Date): string {
   });
 }
 
+/** Mayuscula inicial sin tocar el resto (los meses en es-CO van en minuscula). */
+export function capitalizeFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function formatDateShort(date: Date): string {
   return date.toLocaleDateString("es-CO", {
     day: "2-digit",
@@ -210,11 +215,13 @@ export function ServiceUnitSelect({
   value,
   onChange,
   id = "agenda-unit-select",
+  placeholder = "Consultorio / área (opcional)",
 }: {
   siteId: string;
   value: string;
   onChange: (unitId: string) => void;
   id?: string;
+  placeholder?: string;
 }) {
   const [search, setSearch] = useState("");
   const { data, isLoading } = useQuery({
@@ -243,7 +250,7 @@ export function ServiceUnitSelect({
         label: unit.name,
         description: unit.serviceCode,
       }))}
-      placeholder="Consultorio / área (opcional)"
+      placeholder={placeholder}
       search={search}
       value={value}
     />
@@ -276,17 +283,6 @@ export function SectionLabel({
       {children}
     </p>
   );
-}
-
-/** Etiquetas de sexo al nacer (códigos RIPS: `H` hombre, `M` mujer). */
-export const SEX_AT_BIRTH_LABELS: Record<string, string> = {
-  H: "Hombre",
-  M: "Mujer",
-  I: "Indeterminado",
-};
-
-export function sexLabel(code: string): string {
-  return SEX_AT_BIRTH_LABELS[code] ?? code;
 }
 
 /** Edad cumplida a partir de la fecha de nacimiento. */

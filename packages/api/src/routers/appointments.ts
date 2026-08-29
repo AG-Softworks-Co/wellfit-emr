@@ -16,7 +16,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
-
+import { recordAuditEventSafe } from "../security/audit";
 import {
   requirePatientAccess,
   requireSiteAccess,
@@ -94,6 +94,8 @@ const getAppointmentSchema = z.object({
 const cancelAppointmentSchema = z.object({
   id: nonEmptyStringSchema,
   cancelledReason: nonEmptyStringSchema,
+  /** Bloqueo optimista: sello `updatedAt` que el cliente tenía a la vista. */
+  expectedUpdatedAt: z.coerce.date().optional(),
 });
 
 const listAppointmentsSchema = z.object({
@@ -337,6 +339,16 @@ const cancelAppointmentProcedure = permissionProcedure(
       PERMISSIONS.PATIENTS_WRITE
     );
 
+    if (
+      input.expectedUpdatedAt &&
+      existing.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Otro usuario modificó esta cita mientras la tenía abierta. Se recargaron los datos: revise el estado actual antes de repetir la acción.",
+      });
+    }
+
     if (existing.status === "cancelled") {
       throw new ORPCError("BAD_REQUEST", {
         message: "Appointment is already cancelled.",
@@ -374,6 +386,14 @@ const cancelAppointmentProcedure = permissionProcedure(
         message: "Appointment not found.",
       });
     }
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.cancel",
+      entityType: "appointment",
+      entityId: input.id,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
 
     return cancelled;
   });

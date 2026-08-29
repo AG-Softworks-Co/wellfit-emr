@@ -32,31 +32,48 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-
+import { z } from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { useMyAccess } from "@/hooks/use-my-access";
+import { sexLabel } from "@/lib/clinical-labels";
 import { PERMISSIONS } from "@/lib/permissions";
+
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
 import {
   addDays,
   ageFromBirthDate,
+  capitalizeFirst,
   formatDateLong,
   formatTime,
   MODALITY_LABELS,
   SiteSelect,
-  sexLabel,
   toDateInput,
 } from "../-components/agenda-shared";
 import { AppointmentHistoryDrawer } from "../-components/appointment-history-drawer";
+
+/**
+ * Contexto opcional que llega desde un cupo del calendario de `/appointments`.
+ * Precarga sede, servicio, especialidad, modalidad, profesional, fecha y hora.
+ */
+const prefillSearchSchema = z.object({
+  date: z.string().optional(),
+  modality: z.string().optional(),
+  practitionerId: z.string().optional(),
+  serviceUnitId: z.string().optional(),
+  siteId: z.string().optional(),
+  slotId: z.string().optional(),
+  specialtyCode: z.string().optional(),
+});
 
 export const Route = createFileRoute(
   "/_authenticated/agenda/agendar/$patientId"
 )({
   beforeLoad: routeAccessBeforeLoad("/agenda/agendar"),
   component: AssignAppointmentPage,
+  validateSearch: prefillSearchSchema,
 });
 
 const WEEK_HEADERS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
@@ -103,20 +120,35 @@ function AssignAppointmentPage() {
   const canBook = hasPermission(PERMISSIONS.PATIENTS_WRITE);
 
   // Los filtros se completan en orden: cada paso acota el siguiente.
-  const [siteId, setSiteId] = useState("");
-  const [serviceUnitId, setServiceUnitId] = useState("");
-  const [specialtyCode, setSpecialtyCode] = useState("");
-  const [modality, setModality] = useState("");
-  const [anyPractitioner, setAnyPractitioner] = useState(true);
-  const [practitionerId, setPractitionerId] = useState("");
+  // Precarga del cupo elegido en el calendario de `/appointments`.
+  const prefill = Route.useSearch();
+  const [siteId, setSiteId] = useState(prefill.siteId ?? "");
+  const [serviceUnitId, setServiceUnitId] = useState(
+    prefill.serviceUnitId ?? ""
+  );
+  const [specialtyCode, setSpecialtyCode] = useState(
+    prefill.specialtyCode ?? ""
+  );
+  const [modality, setModality] = useState(prefill.modality ?? "");
+  const [anyPractitioner, setAnyPractitioner] = useState(
+    !prefill.practitionerId
+  );
+  const [practitionerId, setPractitionerId] = useState(
+    prefill.practitionerId ?? ""
+  );
   const [practitionerSearch, setPractitionerSearch] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
 
-  const [month, setMonth] = useState(() => startOfMonth(new Date()));
-  const [selectedDate, setSelectedDate] = useState(() =>
-    toDateInput(new Date())
+  const prefillDate = prefill.date
+    ? new Date(`${prefill.date}T12:00:00`)
+    : null;
+  const [month, setMonth] = useState(() =>
+    startOfMonth(prefillDate ?? new Date())
   );
-  const [selectedSlotId, setSelectedSlotId] = useState("");
+  const [selectedDate, setSelectedDate] = useState(() =>
+    toDateInput(prefillDate ?? new Date())
+  );
+  const [selectedSlotId, setSelectedSlotId] = useState(prefill.slotId ?? "");
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -704,11 +736,13 @@ function AssignAppointmentPage() {
                     >
                       <ChevronLeft size={14} />
                     </Button>
-                    <span className="font-medium text-sm capitalize">
-                      {month.toLocaleDateString("es-CO", {
-                        month: "long",
-                        year: "numeric",
-                      })}
+                    <span className="font-medium text-sm">
+                      {capitalizeFirst(
+                        month.toLocaleDateString("es-CO", {
+                          month: "long",
+                          year: "numeric",
+                        })
+                      )}
                     </span>
                     <Button
                       onClick={() =>
@@ -858,8 +892,8 @@ function AssignAppointmentPage() {
                 <CalendarCheck2 size={18} />
               </span>
               <div>
-                <p className="font-semibold text-sm capitalize">
-                  {formatDateLong(selectedSlot.startAt)} ·{" "}
+                <p className="font-semibold text-sm">
+                  {capitalizeFirst(formatDateLong(selectedSlot.startAt))} ·{" "}
                   {formatTime(selectedSlot.startAt)}
                 </p>
                 <p className="text-muted-foreground text-xs">

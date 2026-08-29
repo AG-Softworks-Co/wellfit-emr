@@ -10,7 +10,7 @@ import {
 import { Input } from "@wellfit-emr/ui/components/input";
 import { Label } from "@wellfit-emr/ui/components/label";
 import { cn } from "@wellfit-emr/ui/lib/utils";
-import { ArrowRightLeft, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -23,12 +23,21 @@ export function RescheduleDialog({
   appointmentId,
   patientName,
   currentScheduledAt,
+  currentPractitionerId,
+  currentPractitionerName,
+  currentServiceUnitName,
+  expectedUpdatedAt,
   siteId,
   onClose,
   onRescheduled,
 }: {
   appointmentId: string;
+  currentPractitionerId?: string | null;
+  currentPractitionerName?: string | null;
   currentScheduledAt: Date;
+  currentServiceUnitName?: string | null;
+  /** Bloqueo optimista: sello `updatedAt` que el usuario tenía a la vista. */
+  expectedUpdatedAt?: Date;
   onClose: () => void;
   onRescheduled: () => void;
   patientName: string;
@@ -37,6 +46,7 @@ export function RescheduleDialog({
   const [date, setDate] = useState(() => toDateInput(currentScheduledAt));
   const [selectedSlotId, setSelectedSlotId] = useState("");
   const [reason, setReason] = useState("");
+  const [touched, setTouched] = useState(false);
 
   const dayStart = useMemo(() => new Date(`${date}T00:00:00`), [date]);
   const dayEnd = useMemo(() => {
@@ -58,6 +68,12 @@ export function RescheduleDialog({
   });
 
   const slots = data?.slots ?? [];
+  const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) ?? null;
+  // La sede no cambia (la búsqueda está acotada a `siteId`); el profesional sí.
+  const practitionerChanges =
+    selectedSlot !== null &&
+    (currentPractitionerId ?? null) !== (selectedSlot.practitionerId ?? null);
+  const reasonMissing = touched && reason.trim().length === 0;
 
   const mutation = useMutation({
     ...orpc.scheduling.rescheduleAppointment.mutationOptions(),
@@ -152,14 +168,76 @@ export function RescheduleDialog({
             </div>
           </div>
 
+          {selectedSlot && (
+            <div className="grid gap-2 rounded-sm border bg-muted/30 p-3 text-xs sm:grid-cols-[1fr_auto_1fr]">
+              <div>
+                <p className="font-semibold text-[11px] text-muted-foreground uppercase">
+                  Actual
+                </p>
+                <p className="mt-0.5">{formatDateLong(currentScheduledAt)}</p>
+                <p className="font-medium tabular-nums">
+                  {formatTime(currentScheduledAt)}
+                </p>
+                <p className="text-muted-foreground">
+                  {currentPractitionerName ?? "Sin profesional"}
+                  {currentServiceUnitName ? ` · ${currentServiceUnitName}` : ""}
+                </p>
+              </div>
+              <div className="flex items-center justify-center text-muted-foreground">
+                <ArrowRightLeft size={16} />
+              </div>
+              <div>
+                <p className="font-semibold text-[11px] text-primary uppercase">
+                  Nueva
+                </p>
+                <p className="mt-0.5">{formatDateLong(selectedSlot.startAt)}</p>
+                <p className="font-medium tabular-nums">
+                  {formatTime(selectedSlot.startAt)}
+                </p>
+                <p className="text-muted-foreground">
+                  {selectedSlot.practitionerName ?? "Sin profesional"}
+                  {selectedSlot.serviceUnitName
+                    ? ` · ${selectedSlot.serviceUnitName}`
+                    : ""}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {practitionerChanges && (
+            <p className="flex items-start gap-2 rounded-sm border border-amber-500/50 bg-amber-500/10 p-2.5 text-amber-800 text-xs dark:text-amber-300">
+              <AlertTriangle className="mt-0.5 shrink-0" size={14} />
+              <span>
+                El profesional cambia de{" "}
+                <strong>{currentPractitionerName ?? "sin asignar"}</strong> a{" "}
+                <strong>
+                  {selectedSlot?.practitionerName ?? "sin asignar"}
+                </strong>
+                . Confirme que el paciente acepta el cambio.
+              </span>
+            </p>
+          )}
+
           <div className="space-y-1">
-            <Label htmlFor="reschedule-reason">Motivo (opcional)</Label>
+            <Label htmlFor="reschedule-reason">
+              Motivo de la reprogramación{" "}
+              <span className="text-red-600">*</span>
+            </Label>
             <Input
+              aria-invalid={reasonMissing}
               id="reschedule-reason"
               onChange={(event) => setReason(event.target.value)}
               placeholder="Ej. Solicitud del paciente"
               value={reason}
             />
+            {reasonMissing && (
+              <p className="text-red-600 text-xs">
+                Indique el motivo: queda registrado en el historial de la cita.
+              </p>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              El paciente se notifica solo después de confirmar el cambio.
+            </p>
           </div>
         </div>
 
@@ -169,13 +247,18 @@ export function RescheduleDialog({
           </Button>
           <Button
             disabled={!selectedSlotId || mutation.isPending}
-            onClick={() =>
+            onClick={() => {
+              setTouched(true);
+              if (!reason.trim()) {
+                return;
+              }
               mutation.mutate({
                 appointmentId,
                 newSlotId: selectedSlotId,
-                reason: reason.trim() || undefined,
-              })
-            }
+                reason: reason.trim(),
+                expectedUpdatedAt,
+              });
+            }}
             type="button"
           >
             {mutation.isPending && (
