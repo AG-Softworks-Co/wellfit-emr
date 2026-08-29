@@ -1,6 +1,7 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { appointment } from "@wellfit-emr/db/schema/clinical";
+import { availabilitySlot } from "@wellfit-emr/db/schema/scheduling";
 import {
   and,
   asc,
@@ -34,6 +35,7 @@ const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 const appointmentStatusSchema = z.enum([
   "scheduled",
   "confirmed",
+  "arrived",
   "cancelled",
   "completed",
   "no-show",
@@ -347,15 +349,25 @@ const cancelAppointmentProcedure = permissionProcedure(
       });
     }
 
-    const [cancelled] = await context.db
-      .update(appointment)
-      .set({
-        status: "cancelled",
-        cancelledAt: new Date(),
-        cancelledReason: input.cancelledReason,
-      })
-      .where(eq(appointment.id, input.id))
-      .returning();
+    // El cupo de la agenda vuelve a quedar disponible junto con la cancelacion.
+    const cancelled = await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(appointment)
+        .set({
+          status: "cancelled",
+          cancelledAt: new Date(),
+          cancelledReason: input.cancelledReason,
+        })
+        .where(eq(appointment.id, input.id))
+        .returning();
+
+      await tx
+        .update(availabilitySlot)
+        .set({ status: "available", appointmentId: null, patientId: null })
+        .where(eq(availabilitySlot.appointmentId, input.id));
+
+      return row;
+    });
 
     if (!cancelled) {
       throw new ORPCError("NOT_FOUND", {

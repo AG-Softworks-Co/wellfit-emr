@@ -12,6 +12,8 @@ export const PERMISSIONS = {
   ATTACHMENTS_READ: "attachments.read",
   ATTACHMENTS_WRITE: "attachments.write",
   ATTACHMENTS_DOWNLOAD: "attachments.download",
+  SCHEDULING_READ: "scheduling.read",
+  SCHEDULING_MANAGE: "scheduling.manage",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
   RIPS_READ: "rips.read",

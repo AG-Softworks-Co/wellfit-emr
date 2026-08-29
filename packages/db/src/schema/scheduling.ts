@@ -1,0 +1,228 @@
+import { relations, sql } from "drizzle-orm";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { user } from "./auth";
+import {
+  appointment,
+  patient,
+  practitioner,
+  serviceUnit,
+  site,
+} from "./clinical";
+
+const createdAt = () =>
+  integer("created_at", { mode: "timestamp_ms" })
+    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    .notNull();
+
+const updatedAt = () =>
+  integer("updated_at", { mode: "timestamp_ms" })
+    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    .$onUpdate(() => new Date())
+    .notNull();
+
+const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+const requiredTimestamp = (name: string) =>
+  integer(name, { mode: "timestamp_ms" }).notNull();
+
+/**
+ * Plantilla de disponibilidad (Maestro de Agenda). Define la parrilla horaria
+ * recurrente de un profesional en una sede/consultorio; los slots concretos se
+ * materializan en `availability_slot` mediante `scheduling.generateSlots`.
+ */
+export const availabilitySchedule = sqliteTable(
+  "availability_schedule",
+  {
+    id: text("id").primaryKey(),
+    practitionerId: text("practitioner_id")
+      .notNull()
+      .references(() => practitioner.id),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    specialtyCode: text("specialty_code"),
+    specialtyName: text("specialty_name"),
+    /** Fecha local `YYYY-MM-DD` de inicio/fin de vigencia de la parrilla. */
+    startDate: text("start_date").notNull(),
+    endDate: text("end_date").notNull(),
+    /** Envolvente `HH:MM` de la jornada (primera apertura / último cierre). */
+    startTime: text("start_time").notNull(),
+    endTime: text("end_time").notNull(),
+    /**
+     * Bloques de jornada del día, p. ej. mañana y tarde:
+     * `[{"label":"Turno Mañana","startTime":"08:00","endTime":"13:00"}]`.
+     */
+    timeBlocksJson: text("time_blocks_json", { mode: "json" })
+      .$type<{ label: string; startTime: string; endTime: string }[]>()
+      .notNull(),
+    slotDurationMinutes: integer("slot_duration_minutes").notNull().default(30),
+    /** Minutos de desinfeccion/preparacion entre consultas. */
+    bufferMinutes: integer("buffer_minutes").notNull().default(0),
+    /** Dias activos codificados `0`=domingo … `6`=sabado, p. ej. `1,2,3,4,5`. */
+    weekdays: text("weekdays").notNull().default("1,2,3,4,5"),
+    /** `presencial` | `telemedicina` | `domiciliaria`. */
+    modality: text("modality").notNull().default("presencial"),
+    allowOverbooking: integer("allow_overbooking", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    status: text("status").notNull().default("active"),
+    notes: text("notes"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("availability_schedule_practitioner_idx").on(
+      table.practitionerId,
+      table.startDate
+    ),
+    index("availability_schedule_site_idx").on(table.siteId, table.startDate),
+    index("availability_schedule_status_idx").on(table.status, table.startDate),
+  ]
+);
+
+/** Slot materializado: unidad reservable de la agenda. */
+export const availabilitySlot = sqliteTable(
+  "availability_slot",
+  {
+    id: text("id").primaryKey(),
+    scheduleId: text("schedule_id").references(() => availabilitySchedule.id, {
+      onDelete: "cascade",
+    }),
+    practitionerId: text("practitioner_id")
+      .notNull()
+      .references(() => practitioner.id),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    specialtyCode: text("specialty_code"),
+    specialtyName: text("specialty_name"),
+    startAt: requiredTimestamp("start_at"),
+    endAt: requiredTimestamp("end_at"),
+    durationMinutes: integer("duration_minutes").notNull(),
+    modality: text("modality").notNull().default("presencial"),
+    /** `available` | `booked` | `blocked` | `cancelled`. */
+    status: text("status").notNull().default("available"),
+    appointmentId: text("appointment_id").references(() => appointment.id, {
+      onDelete: "set null",
+    }),
+    patientId: text("patient_id").references(() => patient.id),
+    blockedByExceptionId: text("blocked_by_exception_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("availability_slot_practitioner_start_idx").on(
+      table.practitionerId,
+      table.startAt
+    ),
+    index("availability_slot_site_start_idx").on(table.siteId, table.startAt),
+    index("availability_slot_status_start_idx").on(table.status, table.startAt),
+    index("availability_slot_schedule_idx").on(table.scheduleId),
+    index("availability_slot_appointment_idx").on(table.appointmentId),
+  ]
+);
+
+/**
+ * Excepcion/bloqueo de agenda: feriado, vacaciones, capacitacion o
+ * mantenimiento. `practitionerId` nulo aplica a todos los profesionales de la sede.
+ */
+export const scheduleException = sqliteTable(
+  "schedule_exception",
+  {
+    id: text("id").primaryKey(),
+    practitionerId: text("practitioner_id").references(() => practitioner.id),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    /** `holiday` | `vacation` | `training` | `maintenance` | `sick_leave` | `other`. */
+    exceptionType: text("exception_type").notNull(),
+    startAt: requiredTimestamp("start_at"),
+    endAt: requiredTimestamp("end_at"),
+    reason: text("reason").notNull(),
+    /** Citas afectadas y slots bloqueados al aplicar la excepcion. */
+    affectedAppointments: integer("affected_appointments").notNull().default(0),
+    blockedSlots: integer("blocked_slots").notNull().default(0),
+    status: text("status").notNull().default("active"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    releasedAt: timestamp("released_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("schedule_exception_site_start_idx").on(table.siteId, table.startAt),
+    index("schedule_exception_practitioner_start_idx").on(
+      table.practitionerId,
+      table.startAt
+    ),
+    index("schedule_exception_status_idx").on(table.status, table.startAt),
+  ]
+);
+
+export const availabilityScheduleRelations = relations(
+  availabilitySchedule,
+  ({ one, many }) => ({
+    practitioner: one(practitioner, {
+      fields: [availabilitySchedule.practitionerId],
+      references: [practitioner.id],
+    }),
+    site: one(site, {
+      fields: [availabilitySchedule.siteId],
+      references: [site.id],
+    }),
+    serviceUnit: one(serviceUnit, {
+      fields: [availabilitySchedule.serviceUnitId],
+      references: [serviceUnit.id],
+    }),
+    slots: many(availabilitySlot),
+  })
+);
+
+export const availabilitySlotRelations = relations(
+  availabilitySlot,
+  ({ one }) => ({
+    schedule: one(availabilitySchedule, {
+      fields: [availabilitySlot.scheduleId],
+      references: [availabilitySchedule.id],
+    }),
+    practitioner: one(practitioner, {
+      fields: [availabilitySlot.practitionerId],
+      references: [practitioner.id],
+    }),
+    site: one(site, {
+      fields: [availabilitySlot.siteId],
+      references: [site.id],
+    }),
+    serviceUnit: one(serviceUnit, {
+      fields: [availabilitySlot.serviceUnitId],
+      references: [serviceUnit.id],
+    }),
+    appointment: one(appointment, {
+      fields: [availabilitySlot.appointmentId],
+      references: [appointment.id],
+    }),
+    patient: one(patient, {
+      fields: [availabilitySlot.patientId],
+      references: [patient.id],
+    }),
+  })
+);
+
+export const scheduleExceptionRelations = relations(
+  scheduleException,
+  ({ one }) => ({
+    practitioner: one(practitioner, {
+      fields: [scheduleException.practitionerId],
+      references: [practitioner.id],
+    }),
+    site: one(site, {
+      fields: [scheduleException.siteId],
+      references: [site.id],
+    }),
+  })
+);

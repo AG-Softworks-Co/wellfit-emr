@@ -26,6 +26,7 @@ interface MockDb {
   insert: ReturnType<typeof mock>;
   select: ReturnType<typeof mock>;
   selectDistinct?: ReturnType<typeof mock>;
+  transaction?: ReturnType<typeof mock>;
   update: ReturnType<typeof mock>;
 }
 
@@ -345,9 +346,15 @@ describe("appointmentsRouter", () => {
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
+    // La cancelación corre en transacción: cancela la cita y libera el cupo.
+    const transaction = mock(
+      async (run: (tx: { update: typeof update }) => Promise<unknown>) =>
+        await run({ update })
+    );
     const db = withAuthorizationLookups({
       insert: mock(),
       select: mock(() => ({ from: existingFrom })),
+      transaction,
       update,
     });
     const client = createAppointmentsClient(db);
@@ -361,6 +368,8 @@ describe("appointmentsRouter", () => {
     expect((result as { cancelledReason: string }).cancelledReason).toBe(
       "Paciente solicita reprogramar"
     );
+    // Dos updates dentro de la transacción: la cita y su cupo en la agenda.
+    expect(update.mock.calls.length).toBe(2);
   });
 
   test("rejects cancelling already cancelled appointment", async () => {

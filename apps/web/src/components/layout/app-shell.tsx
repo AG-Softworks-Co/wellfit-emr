@@ -10,11 +10,16 @@ import { Sidebar } from "./sidebar";
 export function AppShell({ children }: { children?: React.ReactNode }) {
   return (
     <div className="flex h-svh">
-      <Sidebar />
+      {/* `contents` mantiene intacto el layout flex; al imprimir se ocultan. */}
+      <div className="contents" data-print-hidden="true">
+        <Sidebar />
+      </div>
       <div className="flex flex-1 flex-col overflow-hidden bg-background">
-        <Topbar />
-        <ImpersonationBanner />
-        <MfaEnrollmentBanner />
+        <div className="contents" data-print-hidden="true">
+          <Topbar />
+          <ImpersonationBanner />
+          <MfaEnrollmentBanner />
+        </div>
         <main className="flex-1 overflow-auto">{children ?? <Outlet />}</main>
       </div>
       <CommandPalette />

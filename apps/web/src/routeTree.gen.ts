@@ -56,12 +56,19 @@ import { Route as AuthenticatedClinicalDocumentsDocumentIdRouteImport } from './
 import { Route as AuthenticatedCatalogsTableNameRouteImport } from './routes/_authenticated/catalogs/$tableName'
 import { Route as AuthenticatedAttachmentsAttachmentIdRouteImport } from './routes/_authenticated/attachments/$attachmentId'
 import { Route as AuthenticatedAppointmentsAppointmentIdRouteImport } from './routes/_authenticated/appointments/$appointmentId'
+import { Route as AuthenticatedAgendaMaestroRouteImport } from './routes/_authenticated/agenda/maestro'
+import { Route as AuthenticatedAgendaDisponibilidadRouteImport } from './routes/_authenticated/agenda/disponibilidad'
+import { Route as AuthenticatedAgendaBloqueosRouteImport } from './routes/_authenticated/agenda/bloqueos'
+import { Route as AuthenticatedAgendaAdmisionRouteImport } from './routes/_authenticated/agenda/admision'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
+import { Route as AuthenticatedAgendaAgendarIndexRouteImport } from './routes/_authenticated/agenda/agendar/index'
 import { Route as AuthenticatedFacilitiesSitesSiteIdRouteImport } from './routes/_authenticated/facilities/sites/$siteId'
 import { Route as AuthenticatedFacilitiesServiceUnitsUnitIdRouteImport } from './routes/_authenticated/facilities/service-units/$unitId'
 import { Route as AuthenticatedFacilitiesPractitionersPractitionerIdRouteImport } from './routes/_authenticated/facilities/practitioners/$practitionerId'
 import { Route as AuthenticatedFacilitiesPayersPayerIdRouteImport } from './routes/_authenticated/facilities/payers.$payerId'
 import { Route as AuthenticatedFacilitiesOrganizationsOrganizationIdRouteImport } from './routes/_authenticated/facilities/organizations/$organizationId'
+import { Route as AuthenticatedAgendaConfirmacionAppointmentIdRouteImport } from './routes/_authenticated/agenda/confirmacion.$appointmentId'
+import { Route as AuthenticatedAgendaAgendarPatientIdRouteImport } from './routes/_authenticated/agenda/agendar/$patientId'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -338,11 +345,41 @@ const AuthenticatedAppointmentsAppointmentIdRoute =
     path: '/appointments/$appointmentId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAgendaMaestroRoute =
+  AuthenticatedAgendaMaestroRouteImport.update({
+    id: '/agenda/maestro',
+    path: '/agenda/maestro',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAgendaDisponibilidadRoute =
+  AuthenticatedAgendaDisponibilidadRouteImport.update({
+    id: '/agenda/disponibilidad',
+    path: '/agenda/disponibilidad',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAgendaBloqueosRoute =
+  AuthenticatedAgendaBloqueosRouteImport.update({
+    id: '/agenda/bloqueos',
+    path: '/agenda/bloqueos',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAgendaAdmisionRoute =
+  AuthenticatedAgendaAdmisionRouteImport.update({
+    id: '/agenda/admision',
+    path: '/agenda/admision',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAdminUsersRoute = AuthenticatedAdminUsersRouteImport.update({
   id: '/admin/users',
   path: '/admin/users',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedAgendaAgendarIndexRoute =
+  AuthenticatedAgendaAgendarIndexRouteImport.update({
+    id: '/agenda/agendar/',
+    path: '/agenda/agendar/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedFacilitiesSitesSiteIdRoute =
   AuthenticatedFacilitiesSitesSiteIdRouteImport.update({
     id: '/$siteId',
@@ -373,6 +410,18 @@ const AuthenticatedFacilitiesOrganizationsOrganizationIdRoute =
     path: '/$organizationId',
     getParentRoute: () => AuthenticatedFacilitiesOrganizationsRoute,
   } as any)
+const AuthenticatedAgendaConfirmacionAppointmentIdRoute =
+  AuthenticatedAgendaConfirmacionAppointmentIdRouteImport.update({
+    id: '/agenda/confirmacion/$appointmentId',
+    path: '/agenda/confirmacion/$appointmentId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAgendaAgendarPatientIdRoute =
+  AuthenticatedAgendaAgendarPatientIdRouteImport.update({
+    id: '/agenda/agendar/$patientId',
+    path: '/agenda/agendar/$patientId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/2fa': typeof R2faRoute
@@ -380,6 +429,10 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/forbidden': typeof AuthenticatedForbiddenRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
+  '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
+  '/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
+  '/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
+  '/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
@@ -422,11 +475,14 @@ export interface FileRoutesByFullPath {
   '/retention-records/': typeof AuthenticatedRetentionRecordsIndexRoute
   '/rips-exports/': typeof AuthenticatedRipsExportsIndexRoute
   '/service-requests/': typeof AuthenticatedServiceRequestsIndexRoute
+  '/agenda/agendar/$patientId': typeof AuthenticatedAgendaAgendarPatientIdRoute
+  '/agenda/confirmacion/$appointmentId': typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
   '/facilities/organizations/$organizationId': typeof AuthenticatedFacilitiesOrganizationsOrganizationIdRoute
   '/facilities/payers/$payerId': typeof AuthenticatedFacilitiesPayersPayerIdRoute
   '/facilities/practitioners/$practitionerId': typeof AuthenticatedFacilitiesPractitionersPractitionerIdRoute
   '/facilities/service-units/$unitId': typeof AuthenticatedFacilitiesServiceUnitsUnitIdRoute
   '/facilities/sites/$siteId': typeof AuthenticatedFacilitiesSitesSiteIdRoute
+  '/agenda/agendar/': typeof AuthenticatedAgendaAgendarIndexRoute
 }
 export interface FileRoutesByTo {
   '/2fa': typeof R2faRoute
@@ -434,6 +490,10 @@ export interface FileRoutesByTo {
   '/forbidden': typeof AuthenticatedForbiddenRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
+  '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
+  '/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
+  '/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
+  '/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
@@ -476,11 +536,14 @@ export interface FileRoutesByTo {
   '/retention-records': typeof AuthenticatedRetentionRecordsIndexRoute
   '/rips-exports': typeof AuthenticatedRipsExportsIndexRoute
   '/service-requests': typeof AuthenticatedServiceRequestsIndexRoute
+  '/agenda/agendar/$patientId': typeof AuthenticatedAgendaAgendarPatientIdRoute
+  '/agenda/confirmacion/$appointmentId': typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
   '/facilities/organizations/$organizationId': typeof AuthenticatedFacilitiesOrganizationsOrganizationIdRoute
   '/facilities/payers/$payerId': typeof AuthenticatedFacilitiesPayersPayerIdRoute
   '/facilities/practitioners/$practitionerId': typeof AuthenticatedFacilitiesPractitionersPractitionerIdRoute
   '/facilities/service-units/$unitId': typeof AuthenticatedFacilitiesServiceUnitsUnitIdRoute
   '/facilities/sites/$siteId': typeof AuthenticatedFacilitiesSitesSiteIdRoute
+  '/agenda/agendar': typeof AuthenticatedAgendaAgendarIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -490,6 +553,10 @@ export interface FileRoutesById {
   '/_authenticated/forbidden': typeof AuthenticatedForbiddenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
+  '/_authenticated/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
+  '/_authenticated/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
+  '/_authenticated/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
+  '/_authenticated/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/_authenticated/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/_authenticated/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/_authenticated/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
@@ -532,11 +599,14 @@ export interface FileRoutesById {
   '/_authenticated/retention-records/': typeof AuthenticatedRetentionRecordsIndexRoute
   '/_authenticated/rips-exports/': typeof AuthenticatedRipsExportsIndexRoute
   '/_authenticated/service-requests/': typeof AuthenticatedServiceRequestsIndexRoute
+  '/_authenticated/agenda/agendar/$patientId': typeof AuthenticatedAgendaAgendarPatientIdRoute
+  '/_authenticated/agenda/confirmacion/$appointmentId': typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
   '/_authenticated/facilities/organizations/$organizationId': typeof AuthenticatedFacilitiesOrganizationsOrganizationIdRoute
   '/_authenticated/facilities/payers/$payerId': typeof AuthenticatedFacilitiesPayersPayerIdRoute
   '/_authenticated/facilities/practitioners/$practitionerId': typeof AuthenticatedFacilitiesPractitionersPractitionerIdRoute
   '/_authenticated/facilities/service-units/$unitId': typeof AuthenticatedFacilitiesServiceUnitsUnitIdRoute
   '/_authenticated/facilities/sites/$siteId': typeof AuthenticatedFacilitiesSitesSiteIdRoute
+  '/_authenticated/agenda/agendar/': typeof AuthenticatedAgendaAgendarIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -546,6 +616,10 @@ export interface FileRouteTypes {
     | '/login'
     | '/forbidden'
     | '/admin/users'
+    | '/agenda/admision'
+    | '/agenda/bloqueos'
+    | '/agenda/disponibilidad'
+    | '/agenda/maestro'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
     | '/catalogs/$tableName'
@@ -588,11 +662,14 @@ export interface FileRouteTypes {
     | '/retention-records/'
     | '/rips-exports/'
     | '/service-requests/'
+    | '/agenda/agendar/$patientId'
+    | '/agenda/confirmacion/$appointmentId'
     | '/facilities/organizations/$organizationId'
     | '/facilities/payers/$payerId'
     | '/facilities/practitioners/$practitionerId'
     | '/facilities/service-units/$unitId'
     | '/facilities/sites/$siteId'
+    | '/agenda/agendar/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/2fa'
@@ -600,6 +677,10 @@ export interface FileRouteTypes {
     | '/forbidden'
     | '/'
     | '/admin/users'
+    | '/agenda/admision'
+    | '/agenda/bloqueos'
+    | '/agenda/disponibilidad'
+    | '/agenda/maestro'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
     | '/catalogs/$tableName'
@@ -642,11 +723,14 @@ export interface FileRouteTypes {
     | '/retention-records'
     | '/rips-exports'
     | '/service-requests'
+    | '/agenda/agendar/$patientId'
+    | '/agenda/confirmacion/$appointmentId'
     | '/facilities/organizations/$organizationId'
     | '/facilities/payers/$payerId'
     | '/facilities/practitioners/$practitionerId'
     | '/facilities/service-units/$unitId'
     | '/facilities/sites/$siteId'
+    | '/agenda/agendar'
   id:
     | '__root__'
     | '/2fa'
@@ -655,6 +739,10 @@ export interface FileRouteTypes {
     | '/_authenticated/forbidden'
     | '/_authenticated/'
     | '/_authenticated/admin/users'
+    | '/_authenticated/agenda/admision'
+    | '/_authenticated/agenda/bloqueos'
+    | '/_authenticated/agenda/disponibilidad'
+    | '/_authenticated/agenda/maestro'
     | '/_authenticated/appointments/$appointmentId'
     | '/_authenticated/attachments/$attachmentId'
     | '/_authenticated/catalogs/$tableName'
@@ -697,11 +785,14 @@ export interface FileRouteTypes {
     | '/_authenticated/retention-records/'
     | '/_authenticated/rips-exports/'
     | '/_authenticated/service-requests/'
+    | '/_authenticated/agenda/agendar/$patientId'
+    | '/_authenticated/agenda/confirmacion/$appointmentId'
     | '/_authenticated/facilities/organizations/$organizationId'
     | '/_authenticated/facilities/payers/$payerId'
     | '/_authenticated/facilities/practitioners/$practitionerId'
     | '/_authenticated/facilities/service-units/$unitId'
     | '/_authenticated/facilities/sites/$siteId'
+    | '/_authenticated/agenda/agendar/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1041,11 +1132,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppointmentsAppointmentIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/agenda/maestro': {
+      id: '/_authenticated/agenda/maestro'
+      path: '/agenda/maestro'
+      fullPath: '/agenda/maestro'
+      preLoaderRoute: typeof AuthenticatedAgendaMaestroRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/agenda/disponibilidad': {
+      id: '/_authenticated/agenda/disponibilidad'
+      path: '/agenda/disponibilidad'
+      fullPath: '/agenda/disponibilidad'
+      preLoaderRoute: typeof AuthenticatedAgendaDisponibilidadRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/agenda/bloqueos': {
+      id: '/_authenticated/agenda/bloqueos'
+      path: '/agenda/bloqueos'
+      fullPath: '/agenda/bloqueos'
+      preLoaderRoute: typeof AuthenticatedAgendaBloqueosRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/agenda/admision': {
+      id: '/_authenticated/agenda/admision'
+      path: '/agenda/admision'
+      fullPath: '/agenda/admision'
+      preLoaderRoute: typeof AuthenticatedAgendaAdmisionRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/admin/users': {
       id: '/_authenticated/admin/users'
       path: '/admin/users'
       fullPath: '/admin/users'
       preLoaderRoute: typeof AuthenticatedAdminUsersRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/agenda/agendar/': {
+      id: '/_authenticated/agenda/agendar/'
+      path: '/agenda/agendar'
+      fullPath: '/agenda/agendar/'
+      preLoaderRoute: typeof AuthenticatedAgendaAgendarIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/facilities/sites/$siteId': {
@@ -1082,6 +1208,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/facilities/organizations/$organizationId'
       preLoaderRoute: typeof AuthenticatedFacilitiesOrganizationsOrganizationIdRouteImport
       parentRoute: typeof AuthenticatedFacilitiesOrganizationsRoute
+    }
+    '/_authenticated/agenda/confirmacion/$appointmentId': {
+      id: '/_authenticated/agenda/confirmacion/$appointmentId'
+      path: '/agenda/confirmacion/$appointmentId'
+      fullPath: '/agenda/confirmacion/$appointmentId'
+      preLoaderRoute: typeof AuthenticatedAgendaConfirmacionAppointmentIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/agenda/agendar/$patientId': {
+      id: '/_authenticated/agenda/agendar/$patientId'
+      path: '/agenda/agendar/$patientId'
+      fullPath: '/agenda/agendar/$patientId'
+      preLoaderRoute: typeof AuthenticatedAgendaAgendarPatientIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
   }
 }
@@ -1165,6 +1305,10 @@ interface AuthenticatedRouteChildren {
   AuthenticatedForbiddenRoute: typeof AuthenticatedForbiddenRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
+  AuthenticatedAgendaAdmisionRoute: typeof AuthenticatedAgendaAdmisionRoute
+  AuthenticatedAgendaBloqueosRoute: typeof AuthenticatedAgendaBloqueosRoute
+  AuthenticatedAgendaDisponibilidadRoute: typeof AuthenticatedAgendaDisponibilidadRoute
+  AuthenticatedAgendaMaestroRoute: typeof AuthenticatedAgendaMaestroRoute
   AuthenticatedAppointmentsAppointmentIdRoute: typeof AuthenticatedAppointmentsAppointmentIdRoute
   AuthenticatedAttachmentsAttachmentIdRoute: typeof AuthenticatedAttachmentsAttachmentIdRoute
   AuthenticatedCatalogsTableNameRoute: typeof AuthenticatedCatalogsTableNameRoute
@@ -1207,12 +1351,20 @@ interface AuthenticatedRouteChildren {
   AuthenticatedRetentionRecordsIndexRoute: typeof AuthenticatedRetentionRecordsIndexRoute
   AuthenticatedRipsExportsIndexRoute: typeof AuthenticatedRipsExportsIndexRoute
   AuthenticatedServiceRequestsIndexRoute: typeof AuthenticatedServiceRequestsIndexRoute
+  AuthenticatedAgendaAgendarPatientIdRoute: typeof AuthenticatedAgendaAgendarPatientIdRoute
+  AuthenticatedAgendaConfirmacionAppointmentIdRoute: typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
+  AuthenticatedAgendaAgendarIndexRoute: typeof AuthenticatedAgendaAgendarIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedForbiddenRoute: AuthenticatedForbiddenRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
+  AuthenticatedAgendaAdmisionRoute: AuthenticatedAgendaAdmisionRoute,
+  AuthenticatedAgendaBloqueosRoute: AuthenticatedAgendaBloqueosRoute,
+  AuthenticatedAgendaDisponibilidadRoute:
+    AuthenticatedAgendaDisponibilidadRoute,
+  AuthenticatedAgendaMaestroRoute: AuthenticatedAgendaMaestroRoute,
   AuthenticatedAppointmentsAppointmentIdRoute:
     AuthenticatedAppointmentsAppointmentIdRoute,
   AuthenticatedAttachmentsAttachmentIdRoute:
@@ -1281,6 +1433,11 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedRipsExportsIndexRoute: AuthenticatedRipsExportsIndexRoute,
   AuthenticatedServiceRequestsIndexRoute:
     AuthenticatedServiceRequestsIndexRoute,
+  AuthenticatedAgendaAgendarPatientIdRoute:
+    AuthenticatedAgendaAgendarPatientIdRoute,
+  AuthenticatedAgendaConfirmacionAppointmentIdRoute:
+    AuthenticatedAgendaConfirmacionAppointmentIdRoute,
+  AuthenticatedAgendaAgendarIndexRoute: AuthenticatedAgendaAgendarIndexRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(

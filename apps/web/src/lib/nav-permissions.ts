@@ -9,7 +9,8 @@ export type NavPermissionRule =
 
 export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/": null,
-  "/chat": PERMISSIONS.PATIENTS_READ,
+  // El asistente clinico consulta el expediente: exige alcance clinico.
+  "/chat": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/patients": PERMISSIONS.PATIENTS_READ,
   "/appointments": {
     any: [
@@ -18,16 +19,24 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
       PERMISSIONS.PATIENTS_READ,
     ],
   },
+  // Maestro de Agenda: parrillas y ocupación, sin datos de paciente.
+  "/agenda/maestro": PERMISSIONS.SCHEDULING_READ,
+  "/agenda/disponibilidad": PERMISSIONS.SCHEDULING_MANAGE,
+  "/agenda/bloqueos": PERMISSIONS.SCHEDULING_MANAGE,
+  // Admisión: trabaja con pacientes, por eso exige permiso sobre ellos.
+  "/agenda/agendar": PERMISSIONS.PATIENTS_WRITE,
+  "/agenda/admision": PERMISSIONS.PATIENTS_READ,
+  "/agenda/confirmacion": PERMISSIONS.PATIENTS_READ,
   "/encounters": PERMISSIONS.ENCOUNTERS_READ,
   "/clinical-documents": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
-  "/consents": PERMISSIONS.PATIENTS_READ,
+  "/consents": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   "/medication-orders": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/service-requests": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/interconsultations": PERMISSIONS.ENCOUNTERS_READ,
   "/incapacity-certificates": PERMISSIONS.CLINICAL_RECORDS_WRITE,
   "/attachments": PERMISSIONS.ATTACHMENTS_READ,
   "/audit-events": PERMISSIONS.AUDIT_READ,
-  "/data-disclosures": PERMISSIONS.PATIENTS_READ,
+  "/data-disclosures": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   "/regulatory-tasks": {
     any: [
       PERMISSIONS.CLINICAL_DOCUMENTS_READ,
@@ -36,7 +45,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
       PERMISSIONS.ENCOUNTERS_READ,
     ],
   },
-  "/patient-requests": PERMISSIONS.PATIENTS_READ,
+  "/patient-requests": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   "/retention-records": PERMISSIONS.AUDIT_READ,
   "/rips-exports": PERMISSIONS.RIPS_READ,
   "/ihce-bundles": PERMISSIONS.IHCE_READ,
@@ -135,7 +144,8 @@ export const QUICK_ACTION_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/patients": PERMISSIONS.PATIENTS_WRITE,
   "/encounters": PERMISSIONS.ENCOUNTERS_WRITE,
   "/regulatory-tasks": ROUTE_PERMISSIONS["/regulatory-tasks"] ?? null,
-  "/patient-requests": PERMISSIONS.PATIENTS_READ,
+  "/patient-requests": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
+  "/agenda/agendar": PERMISSIONS.PATIENTS_WRITE,
   "/catalogs": ROUTE_PERMISSIONS["/catalogs"] ?? null,
   "/admin/users": PERMISSIONS.ADMIN_USERS_READ,
 };

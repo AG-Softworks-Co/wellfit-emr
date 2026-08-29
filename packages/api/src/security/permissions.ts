@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   ATTACHMENTS_READ: "attachments.read",
   ATTACHMENTS_WRITE: "attachments.write",
   ATTACHMENTS_DOWNLOAD: "attachments.download",
+  SCHEDULING_READ: "scheduling.read",
+  SCHEDULING_MANAGE: "scheduling.manage",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
   RIPS_READ: "rips.read",
@@ -38,6 +40,8 @@ export const CLINICAL_ROLES = {
   PHYSICIAN: "physician",
   NURSE: "nurse",
   RECEPTION: "reception",
+  /** Maestro de Agenda: administra disponibilidad, parrillas y bloqueos. */
+  SCHEDULING_ADMIN: "scheduling_admin",
   BILLING: "billing",
   AUDITOR: "auditor",
   SECURITY_ADMIN: "security_admin",
@@ -86,6 +90,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_WRITE,
     P.ATTACHMENTS_DOWNLOAD,
     P.BILLING_READ,
+    P.SCHEDULING_READ,
     P.IHCE_READ,
     P.IHCE_EXPORT,
   ],
@@ -102,13 +107,23 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_READ,
     P.ATTACHMENTS_WRITE,
     P.ATTACHMENTS_DOWNLOAD,
+    P.SCHEDULING_READ,
   ],
+  /**
+   * Admisionista: identifica al paciente y agenda su cita. No abre atenciones
+   * ni accede al contenido clinico del expediente.
+   */
   [CLINICAL_ROLES.RECEPTION]: [
     P.PATIENTS_READ,
     P.PATIENTS_WRITE,
-    P.ENCOUNTERS_READ,
-    P.ENCOUNTERS_WRITE,
+    P.SCHEDULING_READ,
   ],
+  /**
+   * Maestro de Agenda: administra parrillas, cupos y bloqueos de toda la
+   * institucion. No recibe permisos sobre pacientes ni atenciones, asi que el
+   * calendario maestro le muestra la ocupacion sin datos del paciente.
+   */
+  [CLINICAL_ROLES.SCHEDULING_ADMIN]: [P.SCHEDULING_READ, P.SCHEDULING_MANAGE],
   [CLINICAL_ROLES.BILLING]: [
     P.PATIENTS_READ,
     P.ENCOUNTERS_READ,
@@ -128,6 +143,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_DOWNLOAD,
     P.BILLING_READ,
     P.RIPS_READ,
+    P.SCHEDULING_READ,
     P.IHCE_READ,
     P.AUDIT_READ,
     P.AUDIT_WRITE_INTERNAL,
@@ -139,6 +155,8 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ADMIN_USERS_MANAGE,
     P.RIPS_READ,
     P.RIPS_SYNC,
+    P.SCHEDULING_READ,
+    P.SCHEDULING_MANAGE,
   ],
   [CLINICAL_ROLES.PATIENT_PORTAL]: [
     P.PATIENTS_READ,

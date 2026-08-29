@@ -2,3 +2,4 @@
 export * from "./auth";
 export * from "./clinical";
 export * from "./rips-reference";
+export * from "./scheduling";

@@ -4,6 +4,10 @@ import { cn } from "@wellfit-emr/ui/lib/utils";
 import {
   Archive,
   Calendar,
+  CalendarCheck2,
+  CalendarPlus,
+  CalendarRange,
+  CalendarX2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -58,7 +62,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Clínico",
     items: [
       { icon: Users, label: "Pacientes", to: "/patients" },
-      { icon: Calendar, label: "Agenda", to: "/appointments" },
+      { icon: Calendar, label: "Citas", to: "/appointments" },
       { icon: Stethoscope, label: "Atenciones", to: "/encounters" },
       {
         icon: ScrollText,
@@ -78,6 +82,32 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         label: "Incapacidades",
         to: "/incapacity-certificates",
       },
+    ],
+  },
+  {
+    label: "Maestro de Agenda",
+    items: [
+      {
+        icon: CalendarRange,
+        label: "Calendario maestro",
+        to: "/agenda/maestro",
+      },
+      {
+        icon: ClipboardList,
+        label: "Agenda del día",
+        to: "/agenda/admision",
+      },
+      {
+        icon: CalendarCheck2,
+        label: "Agendar (admisión)",
+        to: "/agenda/agendar",
+      },
+      {
+        icon: CalendarPlus,
+        label: "Disponibilidad",
+        to: "/agenda/disponibilidad",
+      },
+      { icon: CalendarX2, label: "Bloqueos", to: "/agenda/bloqueos" },
     ],
   },
   {
