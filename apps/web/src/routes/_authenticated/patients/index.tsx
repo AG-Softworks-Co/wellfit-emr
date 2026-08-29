@@ -1,8 +1,8 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { env } from "@wellfit-emr/env/web";
-import { Button } from "@wellfit-emr/ui/components/button";
+import { Button, buttonVariants } from "@wellfit-emr/ui/components/button";
 import {
   Card,
   CardContent,
@@ -28,7 +28,6 @@ import {
   Plus,
   Search,
   Sparkles,
-  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -857,19 +856,6 @@ function PatientsListPage() {
     )
   );
 
-  const deleteMutation = useMutation({
-    ...orpc.patients.delete.mutationOptions(),
-    onSuccess: () => {
-      toast.success("Paciente eliminado");
-      queryClient.invalidateQueries({
-        queryKey: orpc.patients.list.key({ type: "query" }),
-      });
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Error al eliminar paciente");
-    },
-  });
-
   const columns = [
     {
       header: "Nombre completo",
@@ -948,20 +934,6 @@ function PatientsListPage() {
           >
             <Pencil size={12} />
           </Button>
-          <Button
-            aria-label="Eliminar paciente"
-            className="hover:bg-red-50 hover:text-red-700"
-            disabled={deleteMutation.isPending}
-            onClick={() => {
-              if (confirm("¿Eliminar este paciente permanentemente?")) {
-                deleteMutation.mutate({ id: row.id });
-              }
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Trash2 size={12} />
-          </Button>
         </div>
       ),
       className: "w-24",
@@ -978,20 +950,16 @@ function PatientsListPage() {
       <PageHeader
         actions={
           canCreatePatient ? (
-            <Button
-              className="gap-1.5 shadow-md"
-              onClick={() => {
-                if (showForm) {
-                  handleCancelForm();
-                } else {
-                  setShowForm(true);
-                }
-              }}
-              size="sm"
+            <Link
+              className={buttonVariants({
+                size: "sm",
+                className: "gap-1.5 shadow-md",
+              })}
+              to="/patients/nuevo"
             >
               <Plus size={15} />
-              {showForm ? "Cancelar" : "Nuevo paciente"}
-            </Button>
+              Nuevo paciente
+            </Link>
           ) : undefined
         }
         description="Gestión de pacientes del sistema"

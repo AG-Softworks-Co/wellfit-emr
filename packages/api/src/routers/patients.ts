@@ -1,8 +1,19 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { patient } from "@wellfit-emr/db/schema/clinical";
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import { patient, patientContact } from "@wellfit-emr/db/schema/clinical";
+import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
+import { and, asc, count, desc, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
+import {
+  departmentCodeFromMunicipality,
+  departmentName,
+} from "../patients/colombia-departments";
+import {
+  ageAt,
+  findDuplicates,
+  maskPhone,
+  normalizeDocument,
+} from "../patients/duplicate-detection";
 import { recordAuthorizationSuccess } from "../security/audit";
 import { requirePatientListScope } from "../security/authorize";
 import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
@@ -19,6 +30,19 @@ import {
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
+
+/** Los municipios del feed SISPRO vienen en mayúsculas: «MEDELLÍN» → «Medellín». */
+function titleCase(value: string): string {
+  return value
+    .toLocaleLowerCase("es-CO")
+    .split(" ")
+    .map((word) =>
+      word.length > 2
+        ? word.charAt(0).toLocaleUpperCase("es-CO") + word.slice(1)
+        : word
+    )
+    .join(" ");
+}
 
 const patientSchema = z.object({
   birthDate: z.date(),
@@ -373,9 +397,188 @@ const getClinicalRecordIndexProcedure = permissionProcedure(
     return result;
   });
 
+// ─── Verificación de duplicados ─────────────────────────────────────────────
+
+const duplicateMatchSchema = z.object({
+  ageYears: z.number(),
+  birthDate: z.date(),
+  fullName: z.string(),
+  id: z.string(),
+  kind: z.enum(["exact_document", "possible"]),
+  maskedPhone: z.string().nullable(),
+  primaryDocumentNumber: z.string(),
+  primaryDocumentType: z.string(),
+  status: z.string(),
+});
+
+/**
+ * Busca coincidencias antes de crear el paciente. La tabla tiene índice único
+ * sobre (tipo, número) de documento, así que sin esta consulta el usuario solo
+ * descubriría el choque al enviar el formulario. Devuelve además coincidencias
+ * «posibles» por nombre + fecha de nacimiento, que el índice no detecta.
+ */
+const checkDuplicatesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      primaryDocumentType: nonEmptyStringSchema,
+      primaryDocumentNumber: nonEmptyStringSchema,
+      firstName: z.string().default(""),
+      lastName1: z.string().default(""),
+      birthDate: z.coerce.date().nullable().optional(),
+    })
+  )
+  .output(
+    z.object({
+      hasExactMatch: z.boolean(),
+      matches: z.array(duplicateMatchSchema),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const normalizedDocument = normalizeDocument(input.primaryDocumentNumber);
+
+    // Se acotan los candidatos en SQL y se clasifican con la lógica pura:
+    // mismo documento, o mismo nombre y apellido (que luego se cruza con la
+    // fecha de nacimiento).
+    const candidates = await context.db
+      .select()
+      .from(patient)
+      .where(
+        or(
+          and(
+            eq(patient.primaryDocumentType, input.primaryDocumentType),
+            eq(patient.primaryDocumentNumber, input.primaryDocumentNumber)
+          ),
+          input.firstName && input.lastName1
+            ? and(
+                like(patient.firstName, input.firstName),
+                like(patient.lastName1, input.lastName1)
+              )
+            : undefined
+        )
+      )
+      .limit(25);
+
+    const found = findDuplicates(
+      {
+        primaryDocumentType: input.primaryDocumentType,
+        primaryDocumentNumber: normalizedDocument,
+        firstName: input.firstName,
+        lastName1: input.lastName1,
+        birthDate: input.birthDate ?? null,
+      },
+      candidates
+    );
+
+    const now = new Date();
+    const contacts = found.length
+      ? await context.db
+          .select({
+            patientId: patientContact.patientId,
+            phone: patientContact.phone,
+          })
+          .from(patientContact)
+          .where(
+            inArray(
+              patientContact.patientId,
+              found.map((match) => match.candidate.id)
+            )
+          )
+      : [];
+    const phoneByPatient = new Map(
+      contacts.map((row) => [row.patientId, row.phone])
+    );
+
+    return {
+      hasExactMatch: found.some((match) => match.kind === "exact_document"),
+      matches: found.map((match) => ({
+        id: match.candidate.id,
+        kind: match.kind,
+        fullName: [
+          match.candidate.firstName,
+          match.candidate.middleName,
+          match.candidate.lastName1,
+          match.candidate.lastName2,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        primaryDocumentType: match.candidate.primaryDocumentType,
+        primaryDocumentNumber: match.candidate.primaryDocumentNumber,
+        birthDate: match.candidate.birthDate,
+        ageYears: ageAt(match.candidate.birthDate, now),
+        maskedPhone: maskPhone(phoneByPatient.get(match.candidate.id) ?? null),
+        status: "Activo",
+      })),
+    };
+  });
+
+// ─── Catálogo geográfico ────────────────────────────────────────────────────
+
+/**
+ * Departamentos y municipios en una sola consulta, para que el formulario no
+ * pida 1.124 municipios y luego los agrupe en el navegador. El feed SISPRO
+ * publica el municipio con el código del departamento en `Extra_I`, pero no el
+ * nombre del departamento: ese viene de `COLOMBIA_DEPARTMENTS` (DIVIPOLA DANE).
+ */
+const geographyProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(z.object({ departmentCode: z.string().min(1).optional() }))
+  .output(
+    z.object({
+      departments: z.array(z.object({ code: z.string(), name: z.string() })),
+      municipalities: z.array(
+        z.object({
+          code: z.string(),
+          departmentCode: z.string(),
+          name: z.string(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({
+        code: ripsReferenceEntry.code,
+        name: ripsReferenceEntry.name,
+        extraData: ripsReferenceEntry.extraData,
+      })
+      .from(ripsReferenceEntry)
+      .where(
+        and(
+          eq(ripsReferenceEntry.tableName, RIPS_TABLE_NAMES.municipio),
+          eq(ripsReferenceEntry.enabled, true)
+        )
+      );
+
+    const municipalities = rows
+      .map((row) => ({
+        code: row.code,
+        name: titleCase(row.name),
+        departmentCode:
+          (row.extraData as { Extra_I?: string } | null)?.Extra_I ??
+          departmentCodeFromMunicipality(row.code),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const departmentCodes = [
+      ...new Set(municipalities.map((item) => item.departmentCode)),
+    ];
+
+    return {
+      departments: departmentCodes
+        .map((code) => ({ code, name: departmentName(code) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      municipalities: input.departmentCode
+        ? municipalities.filter(
+            (item) => item.departmentCode === input.departmentCode
+          )
+        : municipalities,
+    };
+  });
+
 export interface PatientsRouter extends Record<string, AnyRouter> {
+  checkDuplicates: typeof checkDuplicatesProcedure;
   create: typeof createPatientProcedure;
   delete: typeof deletePatientProcedure;
+  geography: typeof geographyProcedure;
   get: typeof getPatientProcedure;
   getClinicalRecordIndex: typeof getClinicalRecordIndexProcedure;
   list: typeof listPatientsProcedure;
@@ -383,7 +586,9 @@ export interface PatientsRouter extends Record<string, AnyRouter> {
 }
 
 export const patientsRouter: PatientsRouter = {
+  checkDuplicates: checkDuplicatesProcedure,
   create: createPatientProcedure,
+  geography: geographyProcedure,
   delete: deletePatientProcedure,
   get: getPatientProcedure,
   getClinicalRecordIndex: getClinicalRecordIndexProcedure,

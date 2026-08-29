@@ -50,6 +50,7 @@ import {
   FileUp,
   FlaskConical,
   IdCard,
+  LayoutList,
   Pencil,
   Pill,
   Plus,
@@ -76,8 +77,11 @@ import {
   queryClient,
   withSuppressedAccessDeniedToast,
 } from "@/utils/orpc";
+import { PatientProfileHeader } from "./-components/patient-profile-header";
+import { PatientSummaryTab } from "./-components/patient-summary-tab";
 
 const PATIENT_TABS = [
+  { id: "summary", label: "Resumen", icon: LayoutList },
   { id: "timeline", label: "Línea de tiempo", icon: Activity },
   { id: "encounters", label: "Atenciones", icon: ClipboardList },
   { id: "documents", label: "Documentos", icon: FileText },
@@ -86,7 +90,7 @@ const PATIENT_TABS = [
 
 type PatientTabId = (typeof PATIENT_TABS)[number]["id"];
 
-const DEFAULT_TAB: PatientTabId = "timeline";
+const DEFAULT_TAB: PatientTabId = "summary";
 
 const DOC_TYPE_LABELS: Record<string, string> = {
   CC: "Cédula de ciudadanía",
@@ -105,20 +109,6 @@ const SEX_AT_BIRTH_LABELS: Record<string, string> = {
   I: "Indeterminado",
 };
 
-const GENDER_IDENTITY_LABELS: Record<string, string> = {
-  masculino: "Masculino",
-  femenino: "Femenino",
-  transgenero: "Transgénero",
-  no_binario: "No binario",
-  otro: "Otro",
-  prefiero_no_decir: "Prefiero no decir",
-};
-
-const ZONE_LABELS: Record<string, string> = {
-  "01": "Rural",
-  "02": "Urbano",
-};
-
 function isPatientTabId(value: unknown): value is PatientTabId {
   return (
     typeof value === "string" && PATIENT_TABS.some((tab) => tab.id === value)
@@ -128,6 +118,7 @@ function isPatientTabId(value: unknown): value is PatientTabId {
 const patientDetailSearchSchema = z.object({
   tab: z
     .union([
+      z.literal("summary"),
       z.literal("timeline"),
       z.literal("encounters"),
       z.literal("documents"),
@@ -633,39 +624,6 @@ function EditPatientForm({
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="font-medium text-[10px] text-muted-foreground uppercase tracking-wider">
-        {label}
-      </dt>
-      <dd className="font-medium text-foreground/90 text-xs">{value}</dd>
-    </div>
-  );
-}
-
-function InfoSection({
-  icon: Icon,
-  title,
-  children,
-}: {
-  icon: React.ComponentType<{ size?: number; className?: string }>;
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-1.5 border-border/60 border-b pb-1.5">
-        <Icon className="text-primary" size={12} />
-        <h3 className="font-semibold text-[11px] text-foreground/80 uppercase tracking-wider">
-          {title}
-        </h3>
-      </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">{children}</dl>
-    </section>
-  );
-}
-
 function DeceasedBanner({ deceasedAt }: { deceasedAt: Date }) {
   return (
     <div className="mx-6 flex items-center gap-2.5 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 shadow-sm">
@@ -686,90 +644,6 @@ function DeceasedBanner({ deceasedAt }: { deceasedAt: Date }) {
         </p>
       </div>
     </div>
-  );
-}
-
-function PatientInfoCard({
-  patient,
-  onEdit,
-}: {
-  patient: Patient;
-  onEdit: () => void;
-}) {
-  const docTypeLabel =
-    DOC_TYPE_LABELS[patient.primaryDocumentType] ?? patient.primaryDocumentType;
-  const sexLabel =
-    SEX_AT_BIRTH_LABELS[patient.sexAtBirth] ?? patient.sexAtBirth;
-  const genderLabel = patient.genderIdentity
-    ? (GENDER_IDENTITY_LABELS[patient.genderIdentity] ?? patient.genderIdentity)
-    : "—";
-  const zoneLabel = patient.zoneCode
-    ? (ZONE_LABELS[patient.zoneCode] ?? patient.zoneCode)
-    : "—";
-
-  const fullName = [
-    patient.firstName,
-    patient.middleName,
-    patient.lastName1,
-    patient.lastName2,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  return (
-    <Card className="mx-6" size="sm">
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="flex items-center gap-2">
-          <User className="text-primary" size={14} />
-          Información personal
-        </CardTitle>
-        <Button onClick={onEdit} size="sm" variant="outline">
-          <Pencil size={14} />
-          Editar
-        </Button>
-      </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <InfoSection icon={IdCard} title="Identificación">
-            <InfoRow label="Tipo" value={docTypeLabel} />
-            <InfoRow
-              label="Número"
-              value={
-                <span className="font-mono">
-                  {patient.primaryDocumentNumber}
-                </span>
-              }
-            />
-          </InfoSection>
-
-          <InfoSection icon={User} title="Datos personales">
-            <div className="col-span-2">
-              <InfoRow label="Nombre completo" value={fullName} />
-            </div>
-            <InfoRow
-              label="Fecha de nacimiento"
-              value={new Date(patient.birthDate).toLocaleDateString("es-CO", {
-                day: "2-digit",
-                month: "long",
-                year: "numeric",
-              })}
-            />
-            <InfoRow label="Edad" value={formatAge(patient.birthDate)} />
-            <InfoRow label="Sexo al nacer" value={sexLabel} />
-            <InfoRow label="Identidad de género" value={genderLabel} />
-          </InfoSection>
-
-          <InfoSection icon={Activity} title="Ubicación">
-            <InfoRow label="País" value={patient.countryCode ?? "—"} />
-            <InfoRow
-              label="Municipio"
-              value={patient.municipalityCode ?? "—"}
-            />
-            <InfoRow label="Zona" value={zoneLabel} />
-          </InfoSection>
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 
@@ -2370,6 +2244,7 @@ function PatientDetailPage() {
   const [editing, setEditing] = useState(false);
   const { hasPermission } = useMyAccess();
   const canEditPatient = hasPermission(PERMISSIONS.PATIENTS_WRITE);
+  const canOpenEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_WRITE);
 
   const activeTab: PatientTabId = search.tab ?? DEFAULT_TAB;
 
@@ -2464,19 +2339,22 @@ function PatientDetailPage() {
             <DeceasedBanner deceasedAt={patient.deceasedAt} />
           )}
 
-          {editing ? (
+          {/* En edición el formulario reemplaza al encabezado; el resto del
+              detalle vive en la pestaña «Resumen». */}
+          {editing && (
             <EditPatientForm
               onCancel={() => setEditing(false)}
               patient={patient}
             />
-          ) : (
-            <PatientInfoCard
-              onEdit={() => setEditing(true)}
-              patient={patient}
-            />
           )}
 
-          <div className="px-6">
+          <div className="space-y-4 px-6">
+            <PatientProfileHeader
+              canOpenEncounter={canOpenEncounter}
+              canSchedule={canEditPatient}
+              onEdit={canEditPatient ? () => setEditing(true) : undefined}
+              patient={patient}
+            />
             <Tabs onValueChange={(v) => setTab(v as string)} value={activeTab}>
               <TabsList className="mb-3 w-full justify-start overflow-x-auto">
                 {PATIENT_TABS.map((tab) => (
@@ -2486,6 +2364,13 @@ function PatientDetailPage() {
                   </TabsTab>
                 ))}
               </TabsList>
+
+              <TabsPanel value="summary">
+                <PatientSummaryTab
+                  canWrite={canEditPatient}
+                  patient={patient}
+                />
+              </TabsPanel>
 
               <TabsPanel value="timeline">
                 <PatientTimeline patientId={patientId} />

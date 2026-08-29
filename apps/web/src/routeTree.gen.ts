@@ -37,6 +37,7 @@ import { Route as AuthenticatedSettingsSecurityRouteImport } from './routes/_aut
 import { Route as AuthenticatedServiceRequestsRequestIdRouteImport } from './routes/_authenticated/service-requests/$requestId'
 import { Route as AuthenticatedRipsExportsExportIdRouteImport } from './routes/_authenticated/rips-exports/$exportId'
 import { Route as AuthenticatedRetentionRecordsRecordIdRouteImport } from './routes/_authenticated/retention-records/$recordId'
+import { Route as AuthenticatedPatientsNuevoRouteImport } from './routes/_authenticated/patients/nuevo'
 import { Route as AuthenticatedPatientsPatientIdRouteImport } from './routes/_authenticated/patients/$patientId'
 import { Route as AuthenticatedPatientRequestsRequestIdRouteImport } from './routes/_authenticated/patient-requests/$requestId'
 import { Route as AuthenticatedMedicationOrdersOrderIdRouteImport } from './routes/_authenticated/medication-orders/$orderId'
@@ -229,6 +230,12 @@ const AuthenticatedRetentionRecordsRecordIdRoute =
   AuthenticatedRetentionRecordsRecordIdRouteImport.update({
     id: '/retention-records/$recordId',
     path: '/retention-records/$recordId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedPatientsNuevoRoute =
+  AuthenticatedPatientsNuevoRouteImport.update({
+    id: '/patients/nuevo',
+    path: '/patients/nuevo',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedPatientsPatientIdRoute =
@@ -452,6 +459,7 @@ export interface FileRoutesByFullPath {
   '/medication-orders/$orderId': typeof AuthenticatedMedicationOrdersOrderIdRoute
   '/patient-requests/$requestId': typeof AuthenticatedPatientRequestsRequestIdRoute
   '/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
+  '/patients/nuevo': typeof AuthenticatedPatientsNuevoRoute
   '/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
   '/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
@@ -513,6 +521,7 @@ export interface FileRoutesByTo {
   '/medication-orders/$orderId': typeof AuthenticatedMedicationOrdersOrderIdRoute
   '/patient-requests/$requestId': typeof AuthenticatedPatientRequestsRequestIdRoute
   '/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
+  '/patients/nuevo': typeof AuthenticatedPatientsNuevoRoute
   '/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
   '/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
@@ -576,6 +585,7 @@ export interface FileRoutesById {
   '/_authenticated/medication-orders/$orderId': typeof AuthenticatedMedicationOrdersOrderIdRoute
   '/_authenticated/patient-requests/$requestId': typeof AuthenticatedPatientRequestsRequestIdRoute
   '/_authenticated/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
+  '/_authenticated/patients/nuevo': typeof AuthenticatedPatientsNuevoRoute
   '/_authenticated/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
   '/_authenticated/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/_authenticated/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
@@ -639,6 +649,7 @@ export interface FileRouteTypes {
     | '/medication-orders/$orderId'
     | '/patient-requests/$requestId'
     | '/patients/$patientId'
+    | '/patients/nuevo'
     | '/retention-records/$recordId'
     | '/rips-exports/$exportId'
     | '/service-requests/$requestId'
@@ -700,6 +711,7 @@ export interface FileRouteTypes {
     | '/medication-orders/$orderId'
     | '/patient-requests/$requestId'
     | '/patients/$patientId'
+    | '/patients/nuevo'
     | '/retention-records/$recordId'
     | '/rips-exports/$exportId'
     | '/service-requests/$requestId'
@@ -762,6 +774,7 @@ export interface FileRouteTypes {
     | '/_authenticated/medication-orders/$orderId'
     | '/_authenticated/patient-requests/$requestId'
     | '/_authenticated/patients/$patientId'
+    | '/_authenticated/patients/nuevo'
     | '/_authenticated/retention-records/$recordId'
     | '/_authenticated/rips-exports/$exportId'
     | '/_authenticated/service-requests/$requestId'
@@ -997,6 +1010,13 @@ declare module '@tanstack/react-router' {
       path: '/retention-records/$recordId'
       fullPath: '/retention-records/$recordId'
       preLoaderRoute: typeof AuthenticatedRetentionRecordsRecordIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/patients/nuevo': {
+      id: '/_authenticated/patients/nuevo'
+      path: '/patients/nuevo'
+      fullPath: '/patients/nuevo'
+      preLoaderRoute: typeof AuthenticatedPatientsNuevoRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/patients/$patientId': {
@@ -1328,6 +1348,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedMedicationOrdersOrderIdRoute: typeof AuthenticatedMedicationOrdersOrderIdRoute
   AuthenticatedPatientRequestsRequestIdRoute: typeof AuthenticatedPatientRequestsRequestIdRoute
   AuthenticatedPatientsPatientIdRoute: typeof AuthenticatedPatientsPatientIdRoute
+  AuthenticatedPatientsNuevoRoute: typeof AuthenticatedPatientsNuevoRoute
   AuthenticatedRetentionRecordsRecordIdRoute: typeof AuthenticatedRetentionRecordsRecordIdRoute
   AuthenticatedRipsExportsExportIdRoute: typeof AuthenticatedRipsExportsExportIdRoute
   AuthenticatedServiceRequestsRequestIdRoute: typeof AuthenticatedServiceRequestsRequestIdRoute
@@ -1399,6 +1420,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPatientRequestsRequestIdRoute:
     AuthenticatedPatientRequestsRequestIdRoute,
   AuthenticatedPatientsPatientIdRoute: AuthenticatedPatientsPatientIdRoute,
+  AuthenticatedPatientsNuevoRoute: AuthenticatedPatientsNuevoRoute,
   AuthenticatedRetentionRecordsRecordIdRoute:
     AuthenticatedRetentionRecordsRecordIdRoute,
   AuthenticatedRipsExportsExportIdRoute: AuthenticatedRipsExportsExportIdRoute,
