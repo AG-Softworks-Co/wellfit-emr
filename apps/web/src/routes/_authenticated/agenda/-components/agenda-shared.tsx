@@ -49,6 +49,16 @@ export const SLOT_STATUS_CONFIG: Record<
     dot: "bg-slate-400",
     chip: "border-slate-400/40 bg-slate-400/10 text-slate-600 dark:text-slate-300",
   },
+  /**
+   * El cupo existió pero ya no se ofrece: la cita se canceló demasiado tarde,
+   * el profesional bloqueó la franja o la parrilla se archivó. No es lo mismo
+   * que «bloqueado», que es una ausencia declarada del profesional.
+   */
+  closed: {
+    label: "Retirado",
+    dot: "bg-amber-500",
+    chip: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
   cancelled: {
     label: "Cancelado",
     dot: "bg-red-500",

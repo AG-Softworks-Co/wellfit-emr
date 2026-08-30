@@ -21,6 +21,7 @@ import {
   asc,
   count,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -38,6 +39,15 @@ import {
   canTransitionAppointment,
   patientHasOverlap,
 } from "../scheduling/appointment-lifecycle";
+import {
+  DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+  evaluateOverbooking,
+} from "../scheduling/overbooking-policy";
+import {
+  type BookedSlotRef,
+  describeScheduleChange,
+  planScheduleChange,
+} from "../scheduling/schedule-change";
 import {
   buildSlotPlan,
   EXCEPTION_TYPES,
@@ -107,7 +117,7 @@ const scheduleShapeSchema = z.object({
   bufferMinutes: z.number().int().min(0).max(120).default(0),
   weekdays: weekdaysSchema.default("1,2,3,4,5"),
   modality: modalitySchema.default("presencial"),
-  allowOverbooking: z.boolean().default(false),
+  allowOverbooking: z.boolean().default(true),
   notes: z.string().min(1).nullable().optional(),
 });
 
@@ -721,6 +731,264 @@ const updateScheduleProcedure = permissionProcedure(
     });
 
     return { id: input.id, status: updated?.status ?? existing.status };
+  });
+
+/** Forma del horario que se puede cambiar sin rehacer la parrilla entera. */
+const scheduleShapeChangeSchema = z.object({
+  bufferMinutes: z.number().int().min(0).max(120).optional(),
+  endDate: dateStringSchema.optional(),
+  id: idSchema,
+  modality: modalitySchema.optional(),
+  slotDurationMinutes: z.number().int().min(5).max(480).optional(),
+  startDate: dateStringSchema.optional(),
+  timeBlocks: z
+    .array(
+      z.object({
+        endTime: timeStringSchema,
+        label: z.string().min(1).max(60).optional(),
+        startTime: timeStringSchema,
+      })
+    )
+    .min(1)
+    .max(6)
+    .optional(),
+  weekdays: weekdaysSchema.optional(),
+});
+
+const scheduleChangePreviewSchema = z.object({
+  orphanedAppointments: z.array(
+    z.object({
+      appointmentId: z.string().nullable(),
+      patientName: z.string(),
+      startAt: z.date(),
+    })
+  ),
+  preservedAppointments: z.number(),
+  removedSlots: z.number(),
+  summary: z.string(),
+  newSlots: z.number(),
+});
+
+/**
+ * Compara la parrilla vigente con la propuesta y devuelve lo que pasaria.
+ *
+ * Es obligatorio mirar esto antes de aplicar: recortar una jornada puede dejar
+ * a un paciente citado a una hora que el profesional ya no atiende, y esa es
+ * una decision que toma una persona, no el sistema.
+ */
+async function buildScheduleChangePlan(
+  context: Context,
+  input: z.infer<typeof scheduleShapeChangeSchema>
+) {
+  const [existing] = await context.db
+    .select()
+    .from(availabilitySchedule)
+    .where(eq(availabilitySchedule.id, input.id))
+    .limit(1);
+
+  if (!existing) {
+    throw new ORPCError("NOT_FOUND", { message: "Parrilla no encontrada." });
+  }
+
+  await requireSiteAccess(
+    context,
+    existing.siteId,
+    PERMISSIONS.SCHEDULING_MANAGE
+  );
+
+  const currentBlocks = existing.timeBlocksJson as {
+    endTime: string;
+    label?: string;
+    startTime: string;
+  }[];
+
+  const shape = {
+    bufferMinutes: input.bufferMinutes ?? existing.bufferMinutes,
+    endDate: input.endDate ?? existing.endDate,
+    modality: input.modality ?? existing.modality,
+    practitionerId: existing.practitionerId,
+    serviceUnitId: existing.serviceUnitId,
+    siteId: existing.siteId,
+    slotDurationMinutes:
+      input.slotDurationMinutes ?? existing.slotDurationMinutes,
+    specialtyCode: existing.specialtyCode,
+    startDate: input.startDate ?? existing.startDate,
+    timeBlocks: input.timeBlocks ?? currentBlocks,
+    weekdays: input.weekdays ?? existing.weekdays,
+  };
+
+  let plannedSlots: { endAt: Date; startAt: Date }[];
+  try {
+    plannedSlots = buildSlotPlan(shape as Parameters<typeof buildSlotPlan>[0]);
+  } catch (error) {
+    return toPlanError(error);
+  }
+
+  const slotRows = await context.db
+    .select({
+      appointmentId: availabilitySlot.appointmentId,
+      durationMinutes: availabilitySlot.durationMinutes,
+      firstName: patient.firstName,
+      lastName1: patient.lastName1,
+      slotId: availabilitySlot.id,
+      startAt: availabilitySlot.startAt,
+      status: availabilitySlot.status,
+    })
+    .from(availabilitySlot)
+    .leftJoin(patient, eq(availabilitySlot.patientId, patient.id))
+    .where(eq(availabilitySlot.scheduleId, input.id));
+
+  const bookedSlots: BookedSlotRef[] = slotRows
+    .filter((row) => row.status === "booked")
+    .map((row) => ({
+      appointmentId: row.appointmentId,
+      durationMinutes: row.durationMinutes,
+      patientName:
+        [row.firstName, row.lastName1].filter(Boolean).join(" ") || "Paciente",
+      slotId: row.slotId,
+      startAt: row.startAt,
+    }));
+
+  const freeSlots = slotRows
+    .filter((row) => row.status !== "booked")
+    .map((row) => ({ slotId: row.slotId, startAt: row.startAt }));
+
+  const plan = planScheduleChange({
+    bookedSlots,
+    freeSlots,
+    plannedSlots: plannedSlots as Parameters<
+      typeof planScheduleChange
+    >[0]["plannedSlots"],
+  });
+
+  return { existing, plan, shape };
+}
+
+const previewScheduleChangeProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(scheduleShapeChangeSchema)
+  .output(scheduleChangePreviewSchema)
+  .handler(async ({ context, input }) => {
+    const { plan } = await buildScheduleChangePlan(context, input);
+
+    return {
+      newSlots: plan.slotsToCreate.length,
+      orphanedAppointments: plan.orphanedAppointments.map((row) => ({
+        appointmentId: row.appointmentId,
+        patientName: row.patientName,
+        startAt: row.startAt,
+      })),
+      preservedAppointments: plan.preservedAppointments,
+      removedSlots: plan.removedSlotIds.length,
+      summary: describeScheduleChange(plan),
+    };
+  });
+
+/**
+ * Aplica el cambio de horario. Se niega si alguna cita quedaria fuera, salvo
+ * que quien lo pide confirme explicitamente que ya las reprogramo: mover el
+ * horario dejando pacientes colgados no puede ser el camino facil.
+ */
+const applyScheduleChangeProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    scheduleShapeChangeSchema.extend({
+      acknowledgeOrphanedAppointments: z.boolean().default(false),
+    })
+  )
+  .output(
+    z.object({
+      id: z.string(),
+      newSlots: z.number(),
+      orphanedAppointments: z.number(),
+      removedSlots: z.number(),
+      summary: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const { existing, plan, shape } = await buildScheduleChangePlan(
+      context,
+      input
+    );
+
+    if (
+      plan.orphanedAppointments.length > 0 &&
+      !input.acknowledgeOrphanedAppointments
+    ) {
+      const nombres = plan.orphanedAppointments
+        .slice(0, 3)
+        .map((row) => row.patientName)
+        .join(", ");
+      throw new ORPCError("CONFLICT", {
+        message: `El nuevo horario deja fuera ${plan.orphanedAppointments.length} cita(s) ya agendada(s) (${nombres}). Reprograme esas citas, o confirme el cambio aceptando que quedaran fuera de la parrilla.`,
+      });
+    }
+
+    await context.db.transaction(async (tx) => {
+      if (plan.removedSlotIds.length > 0) {
+        await tx
+          .delete(availabilitySlot)
+          .where(inArray(availabilitySlot.id, plan.removedSlotIds));
+      }
+
+      if (plan.slotsToCreate.length > 0) {
+        await tx.insert(availabilitySlot).values(
+          plan.slotsToCreate.map((slot) => ({
+            durationMinutes: shape.slotDurationMinutes,
+            endAt: slot.endAt,
+            id: crypto.randomUUID(),
+            modality: shape.modality,
+            practitionerId: existing.practitionerId,
+            scheduleId: existing.id,
+            serviceUnitId: existing.serviceUnitId,
+            siteId: existing.siteId,
+            specialtyCode: existing.specialtyCode,
+            specialtyName: existing.specialtyName,
+            startAt: slot.startAt,
+            status: "available",
+          }))
+        );
+      }
+
+      const envelope = timeBlocksEnvelope(shape.timeBlocks);
+      await tx
+        .update(availabilitySchedule)
+        .set({
+          bufferMinutes: shape.bufferMinutes,
+          endDate: shape.endDate,
+          endTime: envelope.endTime,
+          modality: shape.modality,
+          slotDurationMinutes: shape.slotDurationMinutes,
+          startDate: shape.startDate,
+          startTime: envelope.startTime,
+          // La etiqueta es opcional al pedirla y obligatoria al guardarla:
+          // un turno sin nombre se muestra como «Turno 1», «Turno 2»…
+          timeBlocksJson: shape.timeBlocks.map((block, index) => ({
+            endTime: block.endTime,
+            label: block.label?.trim() || `Turno ${index + 1}`,
+            startTime: block.startTime,
+          })),
+          weekdays: shape.weekdays,
+        })
+        .where(eq(availabilitySchedule.id, existing.id));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.schedule.change_hours",
+      entityType: SCHEDULING_ENTITY,
+      entityId: existing.id,
+      resultCode: "success",
+    });
+
+    return {
+      id: existing.id,
+      newSlots: plan.slotsToCreate.length,
+      orphanedAppointments: plan.orphanedAppointments.length,
+      removedSlots: plan.removedSlotIds.length,
+      summary: describeScheduleChange(plan),
+    };
   });
 
 const deleteScheduleProcedure = permissionProcedure(
@@ -2912,6 +3180,112 @@ const appointmentHistoryProcedure = permissionProcedure(
  * Exige `scheduling.manage` ademas de `patients.write` porque salta la
  * capacidad configurada, y deja traza explicita con el motivo.
  */
+/**
+ * Reune lo que la politica de sobrecupo necesita comprobar contra la base:
+ * si el profesional tiene parrilla ese dia en esa sede, si esa parrilla admite
+ * excederse y con que tope, y si una excepcion vigente cubre la franja.
+ *
+ * `allowOverbooking` existia en la tabla desde el principio pero nadie lo
+ * consultaba: era una bandera muerta que el Maestro de Agenda podia mover sin
+ * ningun efecto. Aqui empieza a significar algo.
+ */
+async function loadOverbookingContext(
+  context: Context,
+  input: {
+    practitionerId?: string | null;
+    scheduledAt: Date;
+    siteId: string;
+  }
+): Promise<{
+  existingOverbookingsToday: number;
+  maxPerDay: number;
+  practitionerBlocked: boolean;
+  scheduleAllowsOverbooking: boolean;
+  scheduleExists: boolean;
+}> {
+  const dayStart = new Date(input.scheduledAt);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+
+  if (!input.practitionerId) {
+    /*
+     * Sobrecupo sin profesional asignado: no hay parrilla contra la que medir
+     * capacidad, asi que la politica no aplica y solo manda el cruce del
+     * paciente, que ya se comprobo aparte.
+     */
+    return {
+      existingOverbookingsToday: 0,
+      maxPerDay: DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+      practitionerBlocked: false,
+      scheduleAllowsOverbooking: true,
+      scheduleExists: true,
+    };
+  }
+
+  const practitionerId = input.practitionerId;
+  const dayKey = formatLocalDate(input.scheduledAt);
+
+  const [schedule] = await context.db
+    .select({
+      allowOverbooking: availabilitySchedule.allowOverbooking,
+      maxPerDay: availabilitySchedule.maxOverbookingsPerDay,
+    })
+    .from(availabilitySchedule)
+    .where(
+      and(
+        eq(availabilitySchedule.practitionerId, practitionerId),
+        eq(availabilitySchedule.siteId, input.siteId),
+        eq(availabilitySchedule.status, "active"),
+        lte(availabilitySchedule.startDate, dayKey),
+        gte(availabilitySchedule.endDate, dayKey)
+      )
+    )
+    .limit(1);
+
+  const [blocking] = await context.db
+    .select({ exceptionId: scheduleException.id })
+    .from(scheduleException)
+    .where(
+      and(
+        eq(scheduleException.status, "active"),
+        eq(scheduleException.practitionerId, practitionerId),
+        lte(scheduleException.startAt, input.scheduledAt),
+        gt(scheduleException.endAt, input.scheduledAt)
+      )
+    )
+    .limit(1);
+
+  const [used] = await context.db
+    .select({ value: count() })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.practitionerId, practitionerId),
+        gte(appointment.scheduledAt, dayStart),
+        lt(appointment.scheduledAt, dayEnd),
+        inArray(appointment.status, ["scheduled", "confirmed", "arrived"]),
+        like(appointment.notes, "%Sobrecupo:%")
+      )
+    );
+
+  return {
+    existingOverbookingsToday: used?.value ?? 0,
+    maxPerDay: schedule?.maxPerDay ?? DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+    practitionerBlocked: Boolean(blocking),
+    scheduleAllowsOverbooking: schedule?.allowOverbooking ?? false,
+    scheduleExists: Boolean(schedule),
+  };
+}
+
+/** «AAAA-MM-DD» en hora local, que es como la parrilla guarda sus fechas. */
+function formatLocalDate(value: Date): string {
+  const year = value.getFullYear();
+  const month = `${value.getMonth() + 1}`.padStart(2, "0");
+  const day = `${value.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 const bookOverbookingProcedure = permissionProcedure(
   PERMISSIONS.SCHEDULING_OVERBOOK
 )
@@ -2954,6 +3328,23 @@ const bookOverbookingProcedure = permissionProcedure(
       input.scheduledAt,
       input.durationMinutes
     );
+
+    const policy = await loadOverbookingContext(context, input);
+    const verdict = evaluateOverbooking({
+      ...policy,
+      patientHasOverlap: false,
+    });
+
+    if (!verdict.allowed) {
+      recordAuditEventSafe(context, {
+        actionCode: "scheduling.appointment.overbook",
+        entityType: "appointment",
+        entityId: input.patientId,
+        patientId: input.patientId,
+        resultCode: "denied",
+      });
+      throw new ORPCError("BAD_REQUEST", { message: verdict.message });
+    }
 
     const requestedEnd = new Date(
       input.scheduledAt.getTime() + input.durationMinutes * 60_000
@@ -3020,6 +3411,7 @@ const bookOverbookingProcedure = permissionProcedure(
 export interface SchedulingRouter extends Record<string, AnyRouter> {
   agendaBoard: typeof agendaBoardProcedure;
   agendaPractitioners: typeof agendaPractitionersProcedure;
+  applyScheduleChange: typeof applyScheduleChangeProcedure;
   appointmentCountsByDay: typeof appointmentCountsByDayProcedure;
   appointmentHistory: typeof appointmentHistoryProcedure;
   availabilityCalendar: typeof availabilityCalendarProcedure;
@@ -3038,6 +3430,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   listSpecialties: typeof listSpecialtiesProcedure;
   previewExceptionImpact: typeof previewExceptionImpactProcedure;
   previewSchedule: typeof previewScheduleProcedure;
+  previewScheduleChange: typeof previewScheduleChangeProcedure;
   releaseException: typeof releaseExceptionProcedure;
   releaseSlot: typeof releaseSlotProcedure;
   rescheduleAppointment: typeof rescheduleAppointmentProcedure;
@@ -3058,6 +3451,8 @@ export const schedulingRouter: SchedulingRouter = {
   dayAvailability: dayAvailabilityProcedure,
   bookSlot: bookSlotProcedure,
   createException: createExceptionProcedure,
+  applyScheduleChange: applyScheduleChangeProcedure,
+  previewScheduleChange: previewScheduleChangeProcedure,
   createSchedule: createScheduleProcedure,
   deleteSchedule: deleteScheduleProcedure,
   getBookingReceipt: getBookingReceiptProcedure,

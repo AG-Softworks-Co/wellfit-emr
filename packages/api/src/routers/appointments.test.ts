@@ -102,6 +102,58 @@ function isSiteLookupProjection(projection: unknown): boolean {
   );
 }
 
+/**
+ * La cancelación consulta el cupo que ocupaba la cita (con su parrilla) y las
+ * excepciones que pudieran bloquear la franja, para decidir si el cupo vuelve
+ * al público. `slotReleaseFixture` deja fijar ese escenario por prueba.
+ */
+let slotReleaseFixture: {
+  blocked: boolean;
+  slot: {
+    leadMinutes: number | null;
+    practitionerId: string;
+    scheduleStatus: string | null;
+    startAt: Date;
+  } | null;
+} = {
+  blocked: false,
+  slot: null,
+};
+
+function isSlotReleaseProjection(projection: unknown): boolean {
+  return (
+    !!projection &&
+    typeof projection === "object" &&
+    "scheduleStatus" in projection &&
+    "leadMinutes" in projection
+  );
+}
+
+function isBlockingExceptionProjection(projection: unknown): boolean {
+  return (
+    !!projection &&
+    typeof projection === "object" &&
+    "exceptionId" in projection
+  );
+}
+
+function createSlotReleaseSelect() {
+  const limit = mock(async () =>
+    slotReleaseFixture.slot ? [slotReleaseFixture.slot] : []
+  );
+  const where = mock(() => ({ limit }));
+  const leftJoin = mock(() => ({ where }));
+  return { from: mock(() => ({ leftJoin, where })) };
+}
+
+function createBlockingExceptionSelect() {
+  const limit = mock(async () =>
+    slotReleaseFixture.blocked ? [{ exceptionId: "exception-id" }] : []
+  );
+  const where = mock(() => ({ limit }));
+  return { from: mock(() => ({ where })) };
+}
+
 function withAuthorizationLookups(db: MockDb): MockDb {
   const businessSelect = db.select;
   const select = mock((projection?: unknown) => {
@@ -113,6 +165,12 @@ function withAuthorizationLookups(db: MockDb): MockDb {
     }
     if (isSiteLookupProjection(projection)) {
       return createSiteLookupSelect();
+    }
+    if (isSlotReleaseProjection(projection)) {
+      return createSlotReleaseSelect();
+    }
+    if (isBlockingExceptionProjection(projection)) {
+      return createBlockingExceptionSelect();
     }
     return businessSelect(projection);
   });
@@ -546,5 +604,141 @@ describe("appointmentsRouter", () => {
         "BAD_REQUEST"
       );
     }
+  });
+
+  /**
+   * Cancelar libera el cupo, pero solo si de verdad alguien puede tomarlo. Se
+   * comprueba el `status` con el que queda el cupo dentro de la transacción:
+   * `available` lo devuelve a la bolsa, `closed` lo retira.
+   */
+  describe("liberación del cupo al cancelar", () => {
+    function createCancelDb() {
+      const existingLimit = mock(async () => [appointmentRecord]);
+      const existingWhere = mock(() => ({ limit: existingLimit }));
+      const existingFrom = mock(() => ({ where: existingWhere }));
+
+      const returning = mock(async () => [
+        { ...appointmentRecord, status: "cancelled" },
+      ]);
+      const slotWhere = mock(async () => undefined);
+      const appointmentWhere = mock(() => ({ returning }));
+
+      let call = 0;
+      const set = mock(() => {
+        call++;
+        return call === 1 ? { where: appointmentWhere } : { where: slotWhere };
+      });
+      const update = mock(() => ({ set }));
+      const transaction = mock(
+        async (run: (tx: { update: typeof update }) => Promise<unknown>) =>
+          await run({ update })
+      );
+
+      return {
+        db: withAuthorizationLookups({
+          insert: mock(),
+          select: mock(() => ({ from: existingFrom })),
+          transaction,
+          update,
+        }),
+        set,
+      };
+    }
+
+    function slotStatusFrom(set: ReturnType<typeof mock>): string | undefined {
+      const segundo = (
+        set as unknown as { mock: { calls: unknown[][] } }
+      ).mock.calls
+        .at(1)
+        ?.at(0) as { status?: string } | undefined;
+      return segundo?.status;
+    }
+
+    const enMinutos = (minutes: number) =>
+      new Date(Date.now() + minutes * 60_000);
+
+    test("republica el cupo si faltan más de dos horas", async () => {
+      slotReleaseFixture = {
+        blocked: false,
+        slot: {
+          leadMinutes: 120,
+          practitionerId: "practitioner-id",
+          scheduleStatus: "active",
+          startAt: enMinutos(300),
+        },
+      };
+      const { db, set } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "El paciente reprogramó",
+        id: "appointment-id",
+      });
+
+      expect(slotStatusFrom(set)).toBe("available");
+      expect(
+        (result as { slotRelease: { action: string } }).slotRelease.action
+      ).toBe("republish");
+    });
+
+    test("retira el cupo en una cancelación de última hora", async () => {
+      slotReleaseFixture = {
+        blocked: false,
+        slot: {
+          leadMinutes: 120,
+          practitionerId: "practitioner-id",
+          scheduleStatus: "active",
+          startAt: enMinutos(20),
+        },
+      };
+      const { db, set } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "El paciente no puede venir",
+        id: "appointment-id",
+      });
+
+      expect(slotStatusFrom(set)).toBe("closed");
+      const release = (result as { slotRelease: { reason: string } })
+        .slotRelease;
+      expect(release.reason).toBe("too_close");
+    });
+
+    test("retira el cupo si el profesional tiene la franja bloqueada", async () => {
+      slotReleaseFixture = {
+        blocked: true,
+        slot: {
+          leadMinutes: 120,
+          practitionerId: "practitioner-id",
+          scheduleStatus: "active",
+          startAt: enMinutos(600),
+        },
+      };
+      const { db, set } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "El paciente reprogramó",
+        id: "appointment-id",
+      });
+
+      expect(slotStatusFrom(set)).toBe("closed");
+      expect(
+        (result as { slotRelease: { reason: string } }).slotRelease.reason
+      ).toBe("practitioner_unavailable");
+    });
+
+    /** Un sobrecupo no ocupa cupo de parrilla: no hay nada que devolver. */
+    test("una cita de sobrecupo se cancela sin cupo que liberar", async () => {
+      slotReleaseFixture = { blocked: false, slot: null };
+      const { db } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "Ya no requiere la consulta",
+        id: "appointment-id",
+      });
+
+      expect(
+        (result as { slotRelease: { message: string } }).slotRelease.message
+      ).toContain("sobrecupo");
+    });
   });
 });

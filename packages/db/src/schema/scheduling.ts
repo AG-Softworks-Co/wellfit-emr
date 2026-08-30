@@ -62,9 +62,33 @@ export const availabilitySchedule = sqliteTable(
     weekdays: text("weekdays").notNull().default("1,2,3,4,5"),
     /** `presencial` | `telemedicina` | `domiciliaria`. */
     modality: text("modality").notNull().default("presencial"),
+    /**
+     * El sobrecupo se permite salvo que se cierre a proposito.
+     *
+     * El valor por defecto era `false` y ademas nadie lo consultaba, asi que
+     * `false` nunca significo nada. Al empezar a exigirlo habria bloqueado
+     * todas las parrillas existentes — el mismo fallo que se acababa de
+     * corregir. Se invierte el valor por defecto: excederse es posible, con
+     * justificacion y con tope, y el Maestro de Agenda lo cierra en las
+     * parrillas cuya capacidad es fisica y no se negocia (un quirofano, una
+     * sala de procedimientos).
+     */
     allowOverbooking: integer("allow_overbooking", { mode: "boolean" })
       .notNull()
-      .default(false),
+      .default(true),
+    /**
+     * Minutos de antelacion minimos para que el cupo de una cita cancelada
+     * vuelva a publicarse. Sin esto, cancelar diez minutos antes dejaba un
+     * hueco que nadie iba a alcanzar a tomar y la agenda prometia una
+     * disponibilidad falsa.
+     */
+    cancellationLeadMinutes: integer("cancellation_lead_minutes")
+      .notNull()
+      .default(120),
+    /** Tope de sobrecupos por dia sobre esta parrilla. */
+    maxOverbookingsPerDay: integer("max_overbookings_per_day")
+      .notNull()
+      .default(2),
     status: text("status").notNull().default("active"),
     notes: text("notes"),
     createdBy: text("created_by")
