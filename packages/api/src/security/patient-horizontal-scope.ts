@@ -60,8 +60,23 @@ export function patientMatchesActorHorizontalScope(
     );
   }
 
+  /**
+   * Paciente sin ninguna atencion ni cita: es alcanzable.
+   *
+   * El vinculo con la sede nace de la primera cita o atencion, asi que exigirlo
+   * antes de crearla dejaba un circulo cerrado: Admision registraba al paciente
+   * y acto seguido no podia agendarle la primera cita. Bloqueaba justo el caso
+   * mas comun — el paciente nuevo — para todo rol ligado a una sede, que es el
+   * montaje normal de una IPS.
+   *
+   * No abre nada: un paciente sin citas ni atenciones no tiene informacion
+   * clinica en ninguna sede, y el permiso (`patients.read` / `patients.write`)
+   * se sigue exigiendo aparte. En cuanto existe la primera cita, el vinculo
+   * queda creado y vuelve a mandar el alcance por sede de aqui abajo. Es la
+   * misma regla que ya aplicaba el actor con alcance de organizacion.
+   */
   if (careLinks.length === 0) {
-    return false;
+    return true;
   }
 
   return careLinks.some((link) => actorCanAccessSiteLocal(actor, link.siteId));

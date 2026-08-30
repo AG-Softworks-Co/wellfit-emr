@@ -212,6 +212,40 @@ function assertNotInThePast(startAt: Date): void {
 }
 
 /** Impide dos citas activas del mismo paciente en horarios solapados. */
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Dia calendario, resuelto SIEMPRE en la zona del servidor.
+ *
+ * `z.coerce.date()` interpreta «2026-08-31» como medianoche UTC, que en
+ * Colombia (UTC-5) es el dia anterior: la lista del dia devolvia los pacientes
+ * de ayer sin avisar de nada. La interfaz no lo notaba porque manda
+ * `new Date("2026-08-31T00:00:00")`, que ya es hora local; cualquier
+ * integracion o script que mandara la fecha sola recibia el dia equivocado.
+ *
+ * Una marca de tiempo completa se respeta tal cual y solo se lleva al inicio
+ * de su dia local, asi que el contrato anterior sigue funcionando igual.
+ */
+const localDaySchema = z.union([z.string(), z.date()]).transform((value) => {
+  if (typeof value === "string") {
+    const parts = DATE_ONLY.exec(value);
+    if (parts) {
+      return new Date(
+        Number(parts[1]),
+        Number(parts[2]) - 1,
+        Number(parts[3]),
+        0,
+        0,
+        0,
+        0
+      );
+    }
+  }
+  const day = new Date(value);
+  day.setHours(0, 0, 0, 0);
+  return day;
+});
+
 async function assertPatientHasNoOverlap(
   context: Context,
   patientId: string,
@@ -1213,7 +1247,7 @@ const createExceptionProcedure = permissionProcedure(
   .input(createExceptionSchema)
   .use(
     siteScopedProcedure(
-      PERMISSIONS.SCHEDULING_MANAGE,
+      PERMISSIONS.SCHEDULING_OVERBOOK,
       (input) => (input as { siteId: string }).siteId
     )
   )
@@ -2014,7 +2048,7 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(
     z.object({
       siteId: idSchema,
-      date: z.coerce.date(),
+      date: localDaySchema,
       practitionerId: idSchema.optional(),
       specialtyCode: idSchema.optional(),
       status: z
@@ -2070,7 +2104,6 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   )
   .handler(async ({ context, input }) => {
     const dayStart = new Date(input.date);
-    dayStart.setHours(0, 0, 0, 0);
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
 
@@ -2181,7 +2214,7 @@ const dayAvailabilityProcedure = permissionProcedure(
   .input(
     z.object({
       siteId: idSchema,
-      date: z.coerce.date(),
+      date: localDaySchema,
       practitionerId: idSchema.optional(),
       serviceUnitId: idSchema.optional(),
       specialtyCode: idSchema.optional(),
@@ -2218,7 +2251,6 @@ const dayAvailabilityProcedure = permissionProcedure(
   )
   .handler(async ({ context, input }) => {
     const dayStart = new Date(input.date);
-    dayStart.setHours(0, 0, 0, 0);
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
 
@@ -2881,7 +2913,7 @@ const appointmentHistoryProcedure = permissionProcedure(
  * capacidad configurada, y deja traza explicita con el motivo.
  */
 const bookOverbookingProcedure = permissionProcedure(
-  PERMISSIONS.SCHEDULING_MANAGE
+  PERMISSIONS.SCHEDULING_OVERBOOK
 )
   .input(
     z.object({
@@ -2899,7 +2931,7 @@ const bookOverbookingProcedure = permissionProcedure(
   )
   .use(
     siteScopedProcedure(
-      PERMISSIONS.SCHEDULING_MANAGE,
+      PERMISSIONS.SCHEDULING_OVERBOOK,
       (input) => (input as { siteId: string }).siteId
     )
   )

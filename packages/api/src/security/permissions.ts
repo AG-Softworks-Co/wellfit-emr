@@ -28,6 +28,16 @@ export const PERMISSIONS = {
   FACILITIES_READ: "facilities.read",
   FACILITIES_WRITE: "facilities.write",
   SCHEDULING_READ: "scheduling.read",
+  /**
+   * Exceder la capacidad de una agenda (sobrecupo).
+   *
+   * Es autoridad propia, ni `scheduling.manage` ni `patients.write` a secas.
+   * Antes el procedimiento pedia `scheduling.manage` ademas del acceso al
+   * paciente, y esos dos no coinciden en ningun rol: el sobrecupo quedaba
+   * inalcanzable para los nueve. Quien abre un cupo de mas es el mostrador,
+   * que es donde llega la peticion y donde se escribe la justificacion.
+   */
+  SCHEDULING_OVERBOOK: "scheduling.overbook",
   SCHEDULING_MANAGE: "scheduling.manage",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
@@ -130,6 +140,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.PATIENTS_WRITE,
     P.FACILITIES_READ,
     P.SCHEDULING_READ,
+    P.SCHEDULING_OVERBOOK,
   ],
   /**
    * Maestro de Agenda: administra parrillas, cupos y bloqueos de toda la

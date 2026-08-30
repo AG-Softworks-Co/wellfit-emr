@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   FACILITIES_READ: "facilities.read",
   FACILITIES_WRITE: "facilities.write",
   SCHEDULING_READ: "scheduling.read",
+  SCHEDULING_OVERBOOK: "scheduling.overbook",
   SCHEDULING_MANAGE: "scheduling.manage",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",

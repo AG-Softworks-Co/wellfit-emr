@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../context";
@@ -33,16 +34,22 @@ export async function validateRipsCode(
     )
     .limit(1);
 
+  /*
+   * Un codigo mal escrito es un error del usuario, no una averia: si se lanza
+   * un `Error` pelado, oRPC lo convierte en 500 «Internal server error» y quien
+   * escribe el diagnostico no llega a enterarse de que el problema era el
+   * codigo. Con `BAD_REQUEST` el mensaje llega intacto a la pantalla.
+   */
   if (!entry) {
-    throw new Error(
-      `Código RIPS inválido: '${code}' no existe en la tabla '${tableName}'`
-    );
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Código RIPS inválido: «${code}» no existe en el catálogo ${tableName} de SISPRO.`,
+    });
   }
 
   if (options.requireEnabled && !entry.enabled) {
-    throw new Error(
-      `Código RIPS deshabilitado: '${code}' en la tabla '${tableName}' no está habilitado según SISPRO`
-    );
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Código RIPS deshabilitado: «${code}» existe en el catálogo ${tableName} pero SISPRO lo tiene inhabilitado.`,
+    });
   }
 
   return entry;
