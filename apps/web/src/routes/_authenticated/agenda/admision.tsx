@@ -251,6 +251,28 @@ function AdmissionWorklistPage() {
     },
   });
 
+  /**
+   * Cierra de una vez las citas del día que pasaron sin que el paciente
+   * llegara. Hacerlo a mano se olvida, y entonces la agenda de ayer queda
+   * llena de citas «programadas» que nunca ocurrieron.
+   */
+  const closeNoShowsMutation = useMutation({
+    ...orpc.scheduling.closeNoShows.mutationOptions(),
+    onError: (error: Error) => {
+      toast.error(error.message || "No fue posible cerrar las inasistencias.");
+    },
+    onSuccess: (result) => {
+      toast.success(
+        result.marked === 0
+          ? "No hay citas para marcar como inasistidas."
+          : `${result.marked} cita${result.marked === 1 ? "" : "s"} marcada${result.marked === 1 ? "" : "s"} como inasistencia.`
+      );
+      queryClient.invalidateQueries({
+        queryKey: orpc.scheduling.dailyWorklist.key({ type: "query" }),
+      });
+    },
+  });
+
   const cancelMutation = useMutation({
     ...orpc.appointments.cancel.mutationOptions(),
     onSuccess: () => {
@@ -301,10 +323,38 @@ function AdmissionWorklistPage() {
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <PageHeader
         actions={
-          <Link className={buttonVariants({ size: "sm" })} to="/agenda/agendar">
-            <Plus className="mr-1.5" size={14} />
-            Nueva cita
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite && (
+              <Button
+                disabled={!siteId || closeNoShowsMutation.isPending}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Se marcarán como inasistencia las citas de este día que ya pasaron y en las que el paciente nunca llegó. Las que tienen atención abierta no se tocan. ¿Continuar?"
+                    )
+                  ) {
+                    closeNoShowsMutation.mutate({
+                      date: dayStart,
+                      siteId,
+                    });
+                  }
+                }}
+                size="sm"
+                title="Marcar inasistencias del día"
+                variant="outline"
+              >
+                <UserX className="mr-1.5" size={14} />
+                Cerrar inasistencias
+              </Button>
+            )}
+            <Link
+              className={buttonVariants({ size: "sm" })}
+              to="/agenda/agendar"
+            >
+              <Plus className="mr-1.5" size={14} />
+              Nueva cita
+            </Link>
+          </div>
         }
         breadcrumbs={[
           { label: "Maestro de Agenda" },

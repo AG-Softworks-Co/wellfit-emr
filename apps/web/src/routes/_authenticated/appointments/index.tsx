@@ -47,6 +47,10 @@ import {
 } from "./-components/appointment-filters";
 import { ListView, MonthView } from "./-components/month-list-views";
 import { OverbookingDialog } from "./-components/overbooking-dialog";
+import {
+  SlotOfferDialog,
+  type SlotRelease,
+} from "./-components/slot-offer-dialog";
 import { TimeGrid, weekColumnTitle } from "./-components/time-grid";
 
 const searchSchema = z.object({
@@ -284,10 +288,20 @@ function AppointmentsAgendaPage() {
     },
   });
 
+  /**
+   * Tras cancelar se abre el diálogo del cupo: dice qué pasó con él y a quién
+   * de la lista de espera se le puede ofrecer. Antes el hueco se quedaba ahí
+   * sin que nadie lo supiera.
+   */
+  const [slotRelease, setSlotRelease] = useState<SlotRelease | null>(null);
+
   const cancelMutation = useMutation({
     ...orpc.appointments.cancel.mutationOptions(),
-    onSuccess: () => {
-      toast.success("Cita cancelada y cupo liberado.");
+    onSuccess: (result) => {
+      // El mensaje lo redacta el servidor: es el que sabe si el cupo volvió
+      // a la agenda o se retiró, y por qué.
+      toast.success(result.slotRelease.message);
+      setSlotRelease(result.slotRelease);
       setPendingAction(null);
       setActionReason("");
       patch({ selected: undefined });
@@ -836,6 +850,12 @@ function AppointmentsAgendaPage() {
             ? "¿Cancelar esta cita?"
             : "¿Registrar inasistencia?"
         }
+      />
+
+      <SlotOfferDialog
+        onClose={() => setSlotRelease(null)}
+        onScheduled={invalidate}
+        release={slotRelease}
       />
     </div>
   );

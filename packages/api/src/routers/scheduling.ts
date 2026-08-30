@@ -123,6 +123,10 @@ const scheduleShapeSchema = z.object({
   weekdays: weekdaysSchema.default("1,2,3,4,5"),
   modality: modalitySchema.default("presencial"),
   allowOverbooking: z.boolean().default(true),
+  /** Antelacion minima para republicar el cupo de una cita cancelada. */
+  cancellationLeadMinutes: z.number().int().min(0).max(10_080).default(120),
+  /** Tope de sobrecupos por dia sobre esta parrilla. */
+  maxOverbookingsPerDay: z.number().int().min(0).max(20).default(2),
   notes: z.string().min(1).nullable().optional(),
 });
 
@@ -151,6 +155,8 @@ const scheduleSchema = z.object({
   weekdays: z.string(),
   modality: z.string(),
   allowOverbooking: z.boolean(),
+  cancellationLeadMinutes: z.number(),
+  maxOverbookingsPerDay: z.number(),
   status: z.string(),
   notes: z.string().nullable(),
   generatedSlots: z.number(),
@@ -497,6 +503,8 @@ const createScheduleProcedure = permissionProcedure(
         weekdays: input.weekdays,
         modality: input.modality,
         allowOverbooking: input.allowOverbooking,
+        cancellationLeadMinutes: input.cancellationLeadMinutes,
+        maxOverbookingsPerDay: input.maxOverbookingsPerDay,
         status: "active",
         notes: input.notes ?? null,
         createdBy: context.session.user.id,
@@ -698,6 +706,8 @@ const updateScheduleProcedure = permissionProcedure(
       status: z.enum(["active", "archived"]).optional(),
       notes: z.string().min(1).nullable().optional(),
       allowOverbooking: z.boolean().optional(),
+      cancellationLeadMinutes: z.number().int().min(0).max(10_080).optional(),
+      maxOverbookingsPerDay: z.number().int().min(0).max(20).optional(),
     })
   )
   .output(z.object({ id: z.string(), status: z.string() }))
@@ -724,6 +734,10 @@ const updateScheduleProcedure = permissionProcedure(
         status: input.status ?? existing.status,
         notes: input.notes === undefined ? existing.notes : input.notes,
         allowOverbooking: input.allowOverbooking ?? existing.allowOverbooking,
+        cancellationLeadMinutes:
+          input.cancellationLeadMinutes ?? existing.cancellationLeadMinutes,
+        maxOverbookingsPerDay:
+          input.maxOverbookingsPerDay ?? existing.maxOverbookingsPerDay,
       })
       .where(eq(availabilitySchedule.id, input.id))
       .returning();

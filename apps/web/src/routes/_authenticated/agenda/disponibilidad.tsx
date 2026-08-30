@@ -36,7 +36,6 @@ import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
-
 import {
   MODALITY_LABELS,
   PractitionerSelect,
@@ -46,6 +45,12 @@ import {
   toDateInput,
   WEEKDAY_OPTIONS,
 } from "./-components/agenda-shared";
+import {
+  DEFAULT_SCHEDULE_POLICY,
+  type SchedulePolicy,
+  SchedulePolicyFields,
+  schedulePolicySummary,
+} from "./-components/schedule-policy-fields";
 
 export const Route = createFileRoute("/_authenticated/agenda/disponibilidad")({
   beforeLoad: routeAccessBeforeLoad("/agenda/disponibilidad"),
@@ -59,7 +64,7 @@ interface TimeBlockState {
   startTime: string;
 }
 
-interface ScheduleFormState {
+interface ScheduleFormState extends SchedulePolicy {
   bufferMinutes: number;
   endDate: string;
   modality: "presencial" | "telemedicina" | "domiciliaria";
@@ -107,6 +112,7 @@ function initialForm(): ScheduleFormState {
     weekdays: [1, 2, 3, 4, 5],
     modality: "presencial",
     timeBlocks: defaultBlocks(),
+    ...DEFAULT_SCHEDULE_POLICY,
   };
 }
 
@@ -162,7 +168,9 @@ function AvailabilityPage() {
     bufferMinutes: form.bufferMinutes,
     weekdays: weekdaysCsv,
     modality: form.modality,
-    allowOverbooking: false,
+    allowOverbooking: form.allowOverbooking,
+    cancellationLeadMinutes: form.cancellationLeadMinutes,
+    maxOverbookingsPerDay: form.maxOverbookingsPerDay,
     notes: null,
   };
 
@@ -430,6 +438,29 @@ function AvailabilityPage() {
                   </div>
                 </div>
 
+                <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+                  <div>
+                    <p className="font-medium text-sm">
+                      Políticas de la agenda
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Qué hace el sistema cuando se cancela una cita y hasta
+                      dónde puede estirarse esta agenda.
+                    </p>
+                  </div>
+                  <SchedulePolicyFields
+                    disabled={!canManage}
+                    onChange={(next) =>
+                      setForm((prev) => ({ ...prev, ...next }))
+                    }
+                    value={{
+                      allowOverbooking: form.allowOverbooking,
+                      cancellationLeadMinutes: form.cancellationLeadMinutes,
+                      maxOverbookingsPerDay: form.maxOverbookingsPerDay,
+                    }}
+                  />
+                </div>
+
                 <div className="space-y-2">
                   <p className="font-medium text-sm">Vigencia de parrilla</p>
                   <div className="flex items-center gap-2">
@@ -652,6 +683,11 @@ function AvailabilityPage() {
                                 {schedule.specialtyName ?? "Sin especialidad"} ·{" "}
                                 {MODALITY_LABELS[schedule.modality] ??
                                   schedule.modality}
+                              </p>
+                              {/* La política deja de ser invisible: se lee
+                                  junto a la parrilla que gobierna. */}
+                              <p className="text-[11px] text-muted-foreground/80">
+                                {schedulePolicySummary(schedule)}
                               </p>
                             </td>
                             <td className="px-3 py-2">

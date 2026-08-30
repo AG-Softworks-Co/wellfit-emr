@@ -113,6 +113,7 @@ let slotReleaseFixture: {
     leadMinutes: number | null;
     practitionerId: string;
     scheduleStatus: string | null;
+    slotId: string;
     startAt: Date;
   } | null;
 } = {
@@ -664,6 +665,7 @@ describe("appointmentsRouter", () => {
           leadMinutes: 120,
           practitionerId: "practitioner-id",
           scheduleStatus: "active",
+          slotId: "slot-id",
           startAt: enMinutos(300),
         },
       };
@@ -687,6 +689,7 @@ describe("appointmentsRouter", () => {
           leadMinutes: 120,
           practitionerId: "practitioner-id",
           scheduleStatus: "active",
+          slotId: "slot-id",
           startAt: enMinutos(20),
         },
       };
@@ -710,6 +713,7 @@ describe("appointmentsRouter", () => {
           leadMinutes: 120,
           practitionerId: "practitioner-id",
           scheduleStatus: "active",
+          slotId: "slot-id",
           startAt: enMinutos(600),
         },
       };

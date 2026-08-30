@@ -336,12 +336,15 @@ const updateAppointmentProcedure = permissionProcedure(
 async function resolveSlotRelease(
   context: Context,
   appointmentId: string
-): Promise<{ decision: ReturnType<typeof decideSlotRelease> }> {
+): Promise<{
+  decision: ReturnType<typeof decideSlotRelease> & { slotId: string | null };
+}> {
   const now = new Date();
 
   const [slot] = await context.db
     .select({
       practitionerId: availabilitySlot.practitionerId,
+      slotId: availabilitySlot.id,
       scheduleStatus: availabilitySchedule.status,
       leadMinutes: availabilitySchedule.cancellationLeadMinutes,
       startAt: availabilitySlot.startAt,
@@ -357,11 +360,12 @@ async function resolveSlotRelease(
   if (!slot) {
     return {
       decision: {
-        action: "retire",
+        action: "retire" as const,
         message:
-          "La cita se cancelo. No habia cupo de agenda que devolver: era un sobrecupo.",
+          "La cita se canceló. No había cupo de agenda que devolver: era un sobrecupo.",
         minutesUntilSlot: 0,
-        reason: "already_started",
+        reason: "already_started" as const,
+        slotId: null,
       },
     };
   }
@@ -380,13 +384,16 @@ async function resolveSlotRelease(
     .limit(1);
 
   return {
-    decision: decideSlotRelease({
-      leadMinutes: slot.leadMinutes ?? DEFAULT_CANCELLATION_LEAD_MINUTES,
-      now,
-      practitionerAvailable: !blocking,
-      scheduleActive: (slot.scheduleStatus ?? "active") === "active",
-      slotStartAt: slot.startAt,
-    }),
+    decision: {
+      ...decideSlotRelease({
+        leadMinutes: slot.leadMinutes ?? DEFAULT_CANCELLATION_LEAD_MINUTES,
+        now,
+        practitionerAvailable: !blocking,
+        scheduleActive: (slot.scheduleStatus ?? "active") === "active",
+        slotStartAt: slot.startAt,
+      }),
+      slotId: slot.slotId,
+    },
   };
 }
 
@@ -402,6 +409,12 @@ const cancelAppointmentProcedure = permissionProcedure(
         message: z.string(),
         minutesUntilSlot: z.number(),
         reason: z.string(),
+        /**
+         * El cupo que ocupaba la cita. Es lo que permite preguntar a quien
+         * espera si le sirve: un cupo retirado no se publica, pero sí se puede
+         * ofrecer por teléfono a alguien de la lista.
+         */
+        slotId: z.string().nullable(),
       }),
     })
   )
