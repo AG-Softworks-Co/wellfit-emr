@@ -5,6 +5,7 @@ import {
   Archive,
   Calendar,
   CalendarCheck2,
+  CalendarClock,
   CalendarPlus,
   CalendarRange,
   CalendarX2,
@@ -108,6 +109,11 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         to: "/agenda/disponibilidad",
       },
       { icon: CalendarX2, label: "Bloqueos", to: "/agenda/bloqueos" },
+      {
+        icon: CalendarClock,
+        label: "Lista de espera",
+        to: "/agenda/lista-espera",
+      },
     ],
   },
   {

@@ -40,6 +40,11 @@ import {
   patientHasOverlap,
 } from "../scheduling/appointment-lifecycle";
 import {
+  DEFAULT_NO_SHOW_GRACE_MINUTES,
+  selectNoShowAppointments,
+} from "../scheduling/no-show";
+import { buildOpportunityReport } from "../scheduling/opportunity";
+import {
   DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
   evaluateOverbooking,
 } from "../scheduling/overbooking-policy";
@@ -1399,6 +1404,12 @@ const exceptionRangeSchema = z.object({
   practitionerId: idSchema.nullable().optional(),
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
+  /**
+   * La vista previa no lo usaba para calcular, pero aceptarlo hace que se
+   * valide aqui y no al pulsar «Crear»: antes se podia previsualizar un
+   * bloqueo con un tipo que `createException` iba a rechazar despues.
+   */
+  exceptionType: exceptionTypeSchema.optional(),
 });
 
 function assertRange(startAt: Date, endAt: Date): void {
@@ -2312,6 +2323,187 @@ const startEncounterProcedure = permissionProcedure(
   });
 
 /** Agenda del dia para la consola de Admision. */
+const opportunityMetricSchema = z.object({
+  averageDays: z.number(),
+  maxDays: z.number(),
+  medianDays: z.number(),
+  p90Days: z.number(),
+  total: z.number(),
+});
+
+/**
+ * Oportunidad: dias entre que el paciente pide la cita y la fecha asignada.
+ *
+ * El dato ya existia —`createdAt` es cuando se pidio y `scheduledAt` para
+ * cuando se dio— pero nadie restaba lo uno de lo otro. Es el indicador que
+ * audita el ministerio y el que dice si la oferta alcanza para la demanda.
+ */
+const opportunityReportProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: localDaySchema,
+      toDate: localDaySchema,
+      specialtyCode: idSchema.optional(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      bySpecialty: z.array(
+        opportunityMetricSchema.extend({ specialtyName: z.string() })
+      ),
+      overall: opportunityMetricSchema,
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rangeEnd = new Date(input.toDate);
+    rangeEnd.setDate(rangeEnd.getDate() + 1);
+
+    const conditions = [
+      eq(appointment.siteId, input.siteId),
+      gte(appointment.scheduledAt, input.fromDate),
+      lt(appointment.scheduledAt, rangeEnd),
+    ];
+    if (input.specialtyCode) {
+      conditions.push(eq(availabilitySlot.specialtyCode, input.specialtyCode));
+    }
+
+    const rows = await context.db
+      .select({
+        requestedAt: appointment.createdAt,
+        scheduledAt: appointment.scheduledAt,
+        specialtyName: availabilitySlot.specialtyName,
+        status: appointment.status,
+      })
+      .from(appointment)
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(and(...conditions));
+
+    return buildOpportunityReport(rows);
+  });
+
+/**
+ * Marca como inasistidas las citas que pasaron sin que el paciente llegara.
+ *
+ * Hacerlo a mano se olvida, y entonces la agenda de ayer queda llena de citas
+ * «programadas» que nunca ocurrieron y el indicador de inasistencia miente.
+ * `dryRun` deja ver que se marcaria antes de tocar nada.
+ */
+const closeNoShowsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(
+    z.object({
+      siteId: idSchema,
+      date: localDaySchema,
+      graceMinutes: z
+        .number()
+        .int()
+        .min(15)
+        .max(1440)
+        .default(DEFAULT_NO_SHOW_GRACE_MINUTES),
+      dryRun: z.boolean().default(false),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointments: z.array(
+        z.object({
+          id: z.string(),
+          patientName: z.string(),
+          scheduledAt: z.date(),
+        })
+      ),
+      marked: z.number(),
+      reviewed: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const dayStart = new Date(input.date);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const rows = await context.db
+      .select({
+        durationMinutes: appointment.durationMinutes,
+        encounterId: appointment.encounterId,
+        firstName: patient.firstName,
+        id: appointment.id,
+        lastName1: patient.lastName1,
+        patientId: appointment.patientId,
+        scheduledAt: appointment.scheduledAt,
+        status: appointment.status,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(appointment.patientId, patient.id))
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          gte(appointment.scheduledAt, dayStart),
+          lt(appointment.scheduledAt, dayEnd)
+        )
+      );
+
+    const pending = selectNoShowAppointments(
+      rows,
+      new Date(),
+      input.graceMinutes
+    );
+
+    if (!input.dryRun && pending.length > 0) {
+      await context.db
+        .update(appointment)
+        .set({ status: "no-show" })
+        .where(
+          inArray(
+            appointment.id,
+            pending.map((row) => row.id)
+          )
+        );
+
+      for (const row of pending) {
+        const full = rows.find((candidate) => candidate.id === row.id);
+        recordAuditEventSafe(context, {
+          actionCode: "scheduling.appointment.no_show_auto",
+          entityType: "appointment",
+          entityId: row.id,
+          patientId: full?.patientId ?? null,
+          resultCode: "success",
+        });
+      }
+    }
+
+    return {
+      appointments: pending.map((row) => {
+        const full = rows.find((candidate) => candidate.id === row.id);
+        return {
+          id: row.id,
+          patientName:
+            [full?.firstName, full?.lastName1].filter(Boolean).join(" ") ||
+            "Paciente",
+          scheduledAt: row.scheduledAt,
+        };
+      }),
+      marked: input.dryRun ? 0 : pending.length,
+      reviewed: rows.length,
+    };
+  });
+
 const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(
     z.object({
@@ -3417,6 +3609,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   availabilityCalendar: typeof availabilityCalendarProcedure;
   bookOverbooking: typeof bookOverbookingProcedure;
   bookSlot: typeof bookSlotProcedure;
+  closeNoShows: typeof closeNoShowsProcedure;
   createException: typeof createExceptionProcedure;
   createSchedule: typeof createScheduleProcedure;
   dailyWorklist: typeof dailyWorklistProcedure;
@@ -3428,6 +3621,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   listSchedules: typeof listSchedulesProcedure;
   listSlots: typeof listSlotsProcedure;
   listSpecialties: typeof listSpecialtiesProcedure;
+  opportunityReport: typeof opportunityReportProcedure;
   previewExceptionImpact: typeof previewExceptionImpactProcedure;
   previewSchedule: typeof previewScheduleProcedure;
   previewScheduleChange: typeof previewScheduleChangeProcedure;
@@ -3447,6 +3641,8 @@ export const schedulingRouter: SchedulingRouter = {
   appointmentHistory: appointmentHistoryProcedure,
   bookOverbooking: bookOverbookingProcedure,
   availabilityCalendar: availabilityCalendarProcedure,
+  closeNoShows: closeNoShowsProcedure,
+  opportunityReport: opportunityReportProcedure,
   dailyWorklist: dailyWorklistProcedure,
   dayAvailability: dayAvailabilityProcedure,
   bookSlot: bookSlotProcedure,

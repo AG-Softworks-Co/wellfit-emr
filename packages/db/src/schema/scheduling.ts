@@ -250,3 +250,86 @@ export const scheduleExceptionRelations = relations(
     }),
   })
 );
+
+/**
+ * Lista de espera: la peticion de cita que hoy no tiene cupo.
+ *
+ * Sin esta tabla, cuando la agenda esta llena no queda rastro de que el
+ * paciente pidio la consulta. Se pierde la demanda real —que es justo lo que
+ * una IPS necesita para dimensionar su oferta— y no hay a quien llamar cuando
+ * un cupo se libera.
+ *
+ * `requestedAt` es ademas el origen del indicador de oportunidad: el tiempo
+ * entre que el paciente pide y es atendido es lo que audita el ministerio.
+ */
+export const appointmentWaitlist = sqliteTable(
+  "appointment_waitlist",
+  {
+    id: text("id").primaryKey(),
+    patientId: text("patient_id")
+      .notNull()
+      .references(() => patient.id),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    /** `null` = le sirve cualquier profesional de la especialidad. */
+    practitionerId: text("practitioner_id").references(() => practitioner.id),
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    specialtyCode: text("specialty_code"),
+    specialtyName: text("specialty_name"),
+    modality: text("modality").notNull().default("presencial"),
+    /** `priority` se atiende antes que `normal` a igualdad de espera. */
+    priority: text("priority").notNull().default("normal"),
+    reason: text("reason").notNull(),
+    notes: text("notes"),
+    /** Ventana en la que el paciente puede asistir («AAAA-MM-DD»). */
+    earliestDate: text("earliest_date"),
+    latestDate: text("latest_date"),
+    status: text("status").notNull().default("waiting"),
+    /** Momento en que el paciente pidio la cita: base de la oportunidad. */
+    requestedAt: requiredTimestamp("requested_at"),
+    offeredSlotId: text("offered_slot_id"),
+    offeredAt: timestamp("offered_at"),
+    resolvedAt: timestamp("resolved_at"),
+    resolutionReason: text("resolution_reason"),
+    resultingAppointmentId: text("resulting_appointment_id").references(
+      () => appointment.id,
+      { onDelete: "set null" }
+    ),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("appointment_waitlist_site_status_idx").on(
+      table.siteId,
+      table.status,
+      table.requestedAt
+    ),
+    index("appointment_waitlist_patient_idx").on(table.patientId, table.status),
+    index("appointment_waitlist_specialty_idx").on(
+      table.specialtyCode,
+      table.status
+    ),
+  ]
+);
+
+export const appointmentWaitlistRelations = relations(
+  appointmentWaitlist,
+  ({ one }) => ({
+    patient: one(patient, {
+      fields: [appointmentWaitlist.patientId],
+      references: [patient.id],
+    }),
+    practitioner: one(practitioner, {
+      fields: [appointmentWaitlist.practitionerId],
+      references: [practitioner.id],
+    }),
+    site: one(site, {
+      fields: [appointmentWaitlist.siteId],
+      references: [site.id],
+    }),
+  })
+);

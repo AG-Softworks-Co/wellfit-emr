@@ -58,6 +58,7 @@ import { Route as AuthenticatedCatalogsTableNameRouteImport } from './routes/_au
 import { Route as AuthenticatedAttachmentsAttachmentIdRouteImport } from './routes/_authenticated/attachments/$attachmentId'
 import { Route as AuthenticatedAppointmentsAppointmentIdRouteImport } from './routes/_authenticated/appointments/$appointmentId'
 import { Route as AuthenticatedAgendaMaestroRouteImport } from './routes/_authenticated/agenda/maestro'
+import { Route as AuthenticatedAgendaListaEsperaRouteImport } from './routes/_authenticated/agenda/lista-espera'
 import { Route as AuthenticatedAgendaDisponibilidadRouteImport } from './routes/_authenticated/agenda/disponibilidad'
 import { Route as AuthenticatedAgendaBloqueosRouteImport } from './routes/_authenticated/agenda/bloqueos'
 import { Route as AuthenticatedAgendaAdmisionRouteImport } from './routes/_authenticated/agenda/admision'
@@ -358,6 +359,12 @@ const AuthenticatedAgendaMaestroRoute =
     path: '/agenda/maestro',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAgendaListaEsperaRoute =
+  AuthenticatedAgendaListaEsperaRouteImport.update({
+    id: '/agenda/lista-espera',
+    path: '/agenda/lista-espera',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAgendaDisponibilidadRoute =
   AuthenticatedAgendaDisponibilidadRouteImport.update({
     id: '/agenda/disponibilidad',
@@ -439,6 +446,7 @@ export interface FileRoutesByFullPath {
   '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
   '/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
   '/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
+  '/agenda/lista-espera': typeof AuthenticatedAgendaListaEsperaRoute
   '/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
@@ -501,6 +509,7 @@ export interface FileRoutesByTo {
   '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
   '/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
   '/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
+  '/agenda/lista-espera': typeof AuthenticatedAgendaListaEsperaRoute
   '/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
@@ -565,6 +574,7 @@ export interface FileRoutesById {
   '/_authenticated/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
   '/_authenticated/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
   '/_authenticated/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
+  '/_authenticated/agenda/lista-espera': typeof AuthenticatedAgendaListaEsperaRoute
   '/_authenticated/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/_authenticated/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/_authenticated/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
@@ -629,6 +639,7 @@ export interface FileRouteTypes {
     | '/agenda/admision'
     | '/agenda/bloqueos'
     | '/agenda/disponibilidad'
+    | '/agenda/lista-espera'
     | '/agenda/maestro'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
@@ -691,6 +702,7 @@ export interface FileRouteTypes {
     | '/agenda/admision'
     | '/agenda/bloqueos'
     | '/agenda/disponibilidad'
+    | '/agenda/lista-espera'
     | '/agenda/maestro'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
@@ -754,6 +766,7 @@ export interface FileRouteTypes {
     | '/_authenticated/agenda/admision'
     | '/_authenticated/agenda/bloqueos'
     | '/_authenticated/agenda/disponibilidad'
+    | '/_authenticated/agenda/lista-espera'
     | '/_authenticated/agenda/maestro'
     | '/_authenticated/appointments/$appointmentId'
     | '/_authenticated/attachments/$attachmentId'
@@ -1159,6 +1172,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAgendaMaestroRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/agenda/lista-espera': {
+      id: '/_authenticated/agenda/lista-espera'
+      path: '/agenda/lista-espera'
+      fullPath: '/agenda/lista-espera'
+      preLoaderRoute: typeof AuthenticatedAgendaListaEsperaRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/agenda/disponibilidad': {
       id: '/_authenticated/agenda/disponibilidad'
       path: '/agenda/disponibilidad'
@@ -1328,6 +1348,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAgendaAdmisionRoute: typeof AuthenticatedAgendaAdmisionRoute
   AuthenticatedAgendaBloqueosRoute: typeof AuthenticatedAgendaBloqueosRoute
   AuthenticatedAgendaDisponibilidadRoute: typeof AuthenticatedAgendaDisponibilidadRoute
+  AuthenticatedAgendaListaEsperaRoute: typeof AuthenticatedAgendaListaEsperaRoute
   AuthenticatedAgendaMaestroRoute: typeof AuthenticatedAgendaMaestroRoute
   AuthenticatedAppointmentsAppointmentIdRoute: typeof AuthenticatedAppointmentsAppointmentIdRoute
   AuthenticatedAttachmentsAttachmentIdRoute: typeof AuthenticatedAttachmentsAttachmentIdRoute
@@ -1385,6 +1406,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAgendaBloqueosRoute: AuthenticatedAgendaBloqueosRoute,
   AuthenticatedAgendaDisponibilidadRoute:
     AuthenticatedAgendaDisponibilidadRoute,
+  AuthenticatedAgendaListaEsperaRoute: AuthenticatedAgendaListaEsperaRoute,
   AuthenticatedAgendaMaestroRoute: AuthenticatedAgendaMaestroRoute,
   AuthenticatedAppointmentsAppointmentIdRoute:
     AuthenticatedAppointmentsAppointmentIdRoute,

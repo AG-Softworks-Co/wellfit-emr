@@ -23,6 +23,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/agenda/maestro": PERMISSIONS.SCHEDULING_READ,
   "/agenda/disponibilidad": PERMISSIONS.SCHEDULING_MANAGE,
   "/agenda/bloqueos": PERMISSIONS.SCHEDULING_MANAGE,
+  "/agenda/lista-espera": PERMISSIONS.PATIENTS_READ,
   // Admisión: trabaja con pacientes, por eso exige permiso sobre ellos.
   "/agenda/agendar": PERMISSIONS.PATIENTS_WRITE,
   "/agenda/admision": PERMISSIONS.PATIENTS_READ,

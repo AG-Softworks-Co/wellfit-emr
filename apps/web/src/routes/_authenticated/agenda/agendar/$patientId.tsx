@@ -24,6 +24,7 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  ListPlus,
   Loader2,
   MapPin,
   MessageSquare,
@@ -150,6 +151,21 @@ function AssignAppointmentPage() {
   );
   const [selectedSlotId, setSelectedSlotId] = useState(prefill.slotId ?? "");
   const [reason, setReason] = useState("");
+
+  /**
+   * Sin cupo, el paciente colgaba y la peticion se perdia. Anotarlo aqui es lo
+   * que convierte una llamada sin resultado en demanda medible y en alguien a
+   * quien llamar cuando se libere un hueco.
+   */
+  const waitlistMutation = useMutation({
+    ...orpc.waitlist.add.mutationOptions(),
+    onError: (error: Error) => {
+      toast.error(error.message || "No se pudo anotar en la lista de espera");
+    },
+    onSuccess: () => {
+      toast.success("Paciente anotado en la lista de espera");
+    },
+  });
   const [notes, setNotes] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -829,10 +845,41 @@ function AssignAppointmentPage() {
                     </p>
                   )}
                   {!slotsLoading && slots.length === 0 && (
-                    <p className="rounded-sm border border-dashed px-4 py-8 text-center text-muted-foreground text-xs">
-                      No hay agenda publicada este día con los filtros
-                      seleccionados.
-                    </p>
+                    <div className="space-y-3 rounded-sm border border-dashed px-4 py-6 text-center">
+                      <p className="text-muted-foreground text-xs">
+                        No hay agenda publicada este día con los filtros
+                        seleccionados.
+                      </p>
+                      {/*
+                        Aquí es donde se perdía la demanda: sin cupo, el
+                        paciente colgaba y no quedaba rastro de que lo pidió.
+                      */}
+                      <Button
+                        disabled={waitlistMutation.isPending}
+                        onClick={() => {
+                          if (!(siteId && reason.trim())) {
+                            toast.error(
+                              "Indique el motivo de la consulta antes de anotar al paciente en la lista de espera."
+                            );
+                            return;
+                          }
+                          waitlistMutation.mutate({
+                            modality: "presencial",
+                            patientId,
+                            priority: "normal",
+                            reason: reason.trim(),
+                            siteId,
+                            ...(specialtyCode ? { specialtyCode } : {}),
+                          });
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        <ListPlus className="mr-1.5" size={14} />
+                        Anotar en lista de espera
+                      </Button>
+                    </div>
                   )}
 
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
