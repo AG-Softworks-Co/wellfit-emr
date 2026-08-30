@@ -17,6 +17,16 @@ export const PERMISSIONS = {
   ATTACHMENTS_READ: "attachments.read",
   ATTACHMENTS_WRITE: "attachments.write",
   ATTACHMENTS_DOWNLOAD: "attachments.download",
+  /**
+   * Maestro institucional: organizaciones, sedes, unidades de servicio,
+   * profesionales, aseguradoras y roles asistenciales. La lectura la necesita
+   * casi todo el mundo (selector de sede, aseguradora al crear una cobertura,
+   * profesional en la agenda); la escritura es un acto administrativo y queda
+   * solo en `security_admin`. El registro de un profesional incluye su
+   * documento, asi que tambien es dato personal, no solo configuracion.
+   */
+  FACILITIES_READ: "facilities.read",
+  FACILITIES_WRITE: "facilities.write",
   SCHEDULING_READ: "scheduling.read",
   SCHEDULING_MANAGE: "scheduling.manage",
   BILLING_READ: "billing.read",
@@ -90,6 +100,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_WRITE,
     P.ATTACHMENTS_DOWNLOAD,
     P.BILLING_READ,
+    P.FACILITIES_READ,
     P.SCHEDULING_READ,
     P.IHCE_READ,
     P.IHCE_EXPORT,
@@ -107,6 +118,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_READ,
     P.ATTACHMENTS_WRITE,
     P.ATTACHMENTS_DOWNLOAD,
+    P.FACILITIES_READ,
     P.SCHEDULING_READ,
   ],
   /**
@@ -116,6 +128,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
   [CLINICAL_ROLES.RECEPTION]: [
     P.PATIENTS_READ,
     P.PATIENTS_WRITE,
+    P.FACILITIES_READ,
     P.SCHEDULING_READ,
   ],
   /**
@@ -123,7 +136,11 @@ export const ROLE_PERMISSION_MATRIX: Record<
    * institucion. No recibe permisos sobre pacientes ni atenciones, asi que el
    * calendario maestro le muestra la ocupacion sin datos del paciente.
    */
-  [CLINICAL_ROLES.SCHEDULING_ADMIN]: [P.SCHEDULING_READ, P.SCHEDULING_MANAGE],
+  [CLINICAL_ROLES.SCHEDULING_ADMIN]: [
+    P.FACILITIES_READ,
+    P.SCHEDULING_READ,
+    P.SCHEDULING_MANAGE,
+  ],
   [CLINICAL_ROLES.BILLING]: [
     P.PATIENTS_READ,
     P.ENCOUNTERS_READ,
@@ -133,6 +150,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.RIPS_SYNC,
     P.RIPS_EXPORT,
     P.ATTACHMENTS_READ,
+    P.FACILITIES_READ,
   ],
   [CLINICAL_ROLES.AUDITOR]: [
     P.PATIENTS_READ,
@@ -147,12 +165,15 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.IHCE_READ,
     P.AUDIT_READ,
     P.AUDIT_WRITE_INTERNAL,
+    P.FACILITIES_READ,
   ],
   [CLINICAL_ROLES.SECURITY_ADMIN]: [
     P.AUDIT_READ,
     P.AUDIT_WRITE_INTERNAL,
     P.ADMIN_USERS_READ,
     P.ADMIN_USERS_MANAGE,
+    P.FACILITIES_READ,
+    P.FACILITIES_WRITE,
     P.RIPS_READ,
     P.RIPS_SYNC,
     P.SCHEDULING_READ,

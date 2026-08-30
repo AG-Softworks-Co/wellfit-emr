@@ -7,6 +7,7 @@ import {
   encounter,
   patient,
   practitioner,
+  practitionerRole,
   serviceUnit,
   site,
 } from "@wellfit-emr/db/schema/clinical";
@@ -327,6 +328,56 @@ const previewScheduleProcedure = permissionProcedure(
     };
   });
 
+/**
+ * Un profesional solo puede tener parrilla donde tiene responsabilidad
+ * asistencial vigente. Antes los dos maestros no se hablaban: se podia armar
+ * la agenda de un medico en una sede donde no ejerce, y el paciente acababa
+ * citado con alguien que nunca iba a estar ahi.
+ *
+ * Un `practitioner_role` sin sede vale para toda la organizacion. La vigencia
+ * se comprueba contra el primer dia de la parrilla; no se exige que cubra el
+ * rango completo porque los contratos se renuevan y bloquear por eso seria
+ * ruido, no seguridad.
+ */
+async function assertPractitionerIsResponsibleAt(
+  context: Context,
+  practitionerId: string,
+  siteId: string,
+  startDate: string
+): Promise<void> {
+  // La parrilla guarda la fecha como «AAAA-MM-DD» y el rol como marca de
+  // tiempo. Se compara al mediodia local para que ningun desfase de zona
+  // horaria mueva el dia.
+  const [year = 0, month = 1, day = 1] = startDate.split("-").map(Number);
+  const startsOn = new Date(year, month - 1, day, 12, 0, 0, 0);
+
+  const [role] = await context.db
+    .select({ id: practitionerRole.id })
+    .from(practitionerRole)
+    .where(
+      and(
+        eq(practitionerRole.practitionerId, practitionerId),
+        or(
+          isNull(practitionerRole.siteId),
+          eq(practitionerRole.siteId, siteId)
+        ),
+        lte(practitionerRole.startAt, startsOn),
+        or(
+          isNull(practitionerRole.endAt),
+          gte(practitionerRole.endAt, startsOn)
+        )
+      )
+    )
+    .limit(1);
+
+  if (!role) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "El profesional no tiene un rol asistencial vigente en esta sede. Asígnelo en Instituciones › Roles de profesional antes de crear la parrilla.",
+    });
+  }
+}
+
 const createScheduleProcedure = permissionProcedure(
   PERMISSIONS.SCHEDULING_MANAGE
 )
@@ -364,6 +415,13 @@ const createScheduleProcedure = permissionProcedure(
         message: "El profesional está inactivo.",
       });
     }
+
+    await assertPractitionerIsResponsibleAt(
+      context,
+      input.practitionerId,
+      input.siteId,
+      input.startDate
+    );
 
     const scheduleId = crypto.randomUUID();
     const specialtyName = specialtyNameForCode(input.specialtyCode);

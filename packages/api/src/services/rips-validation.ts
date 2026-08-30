@@ -74,7 +74,13 @@ export const RIPS_TABLE_NAMES = {
   conceptoRecaudo: "ConceptoRecaudo",
   condicionDestino: "CondicionyDestinoUsuarioEgreso",
   cups: "CUPSRips",
-  entidadResponsablePago: "EntidadResponsablePago",
+  /**
+   * EAPB (entidad responsable de pago). SISPRO la publica como
+   * «CodigoEAPByNit», no como «EntidadResponsablePago»: ese nombre nunca
+   * existio en el feed, por eso la tabla quedaba vacia y nadie la consultaba.
+   * Trae codigo EAPB, razon social y NIT.
+   */
+  eapb: "CodigoEAPByNit",
   finalidadConsulta: "RIPSFinalidadConsultaVersion2",
   grupoServicios: "GrupoServicios",
   modalidadAtencion: "ModalidadAtencion",

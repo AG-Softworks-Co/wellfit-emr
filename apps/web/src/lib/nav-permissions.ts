@@ -57,38 +57,22 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
     ],
   },
   "/facilities/organizations": {
-    any: [
-      PERMISSIONS.ENCOUNTERS_WRITE,
-      PERMISSIONS.ADMIN_USERS_READ,
-      PERMISSIONS.BILLING_READ,
-    ],
+    any: [PERMISSIONS.FACILITIES_READ],
   },
   "/facilities/payers": {
-    any: [PERMISSIONS.BILLING_READ, PERMISSIONS.BILLING_WRITE],
+    any: [PERMISSIONS.FACILITIES_READ],
   },
   "/facilities/sites": {
-    any: [
-      PERMISSIONS.ENCOUNTERS_WRITE,
-      PERMISSIONS.ADMIN_USERS_READ,
-      PERMISSIONS.BILLING_READ,
-    ],
+    any: [PERMISSIONS.FACILITIES_READ],
   },
   "/facilities/service-units": {
-    any: [
-      PERMISSIONS.ENCOUNTERS_WRITE,
-      PERMISSIONS.ADMIN_USERS_READ,
-      PERMISSIONS.BILLING_READ,
-    ],
+    any: [PERMISSIONS.FACILITIES_READ],
   },
   "/facilities/practitioners": {
-    any: [
-      PERMISSIONS.ENCOUNTERS_WRITE,
-      PERMISSIONS.ADMIN_USERS_READ,
-      PERMISSIONS.BILLING_READ,
-    ],
+    any: [PERMISSIONS.FACILITIES_READ],
   },
   "/facilities/practitioner-roles": {
-    any: [PERMISSIONS.ADMIN_USERS_READ, PERMISSIONS.ADMIN_USERS_MANAGE],
+    any: [PERMISSIONS.FACILITIES_READ],
   },
   "/admin/users": PERMISSIONS.ADMIN_USERS_READ,
   "/settings/security": null,

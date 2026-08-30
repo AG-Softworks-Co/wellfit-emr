@@ -9,7 +9,8 @@ import {
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -169,7 +170,9 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createOrganizationProcedure = protectedProcedure
+const createOrganizationProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(createOrganizationSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
@@ -184,7 +187,9 @@ const createOrganizationProcedure = protectedProcedure
     return createdOrganization ?? throwCreateError("organization");
   });
 
-const listOrganizationsProcedure = protectedProcedure
+const listOrganizationsProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
   .input(listFacilitiesSchema)
   .output(listOrganizationsResponseSchema)
   .handler(async ({ context, input }) => {
@@ -218,7 +223,7 @@ const listOrganizationsProcedure = protectedProcedure
     };
   });
 
-const createSiteProcedure = protectedProcedure
+const createSiteProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(createSiteSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
@@ -233,7 +238,7 @@ const createSiteProcedure = protectedProcedure
     return createdSite ?? throwCreateError("site");
   });
 
-const listSitesProcedure = protectedProcedure
+const listSitesProcedure = permissionProcedure(PERMISSIONS.FACILITIES_READ)
   .input(listSitesSchema)
   .output(listSitesResponseSchema)
   .handler(async ({ context, input }) => {
@@ -272,7 +277,9 @@ const listSitesProcedure = protectedProcedure
     };
   });
 
-const createServiceUnitProcedure = protectedProcedure
+const createServiceUnitProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(createServiceUnitSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
@@ -287,7 +294,9 @@ const createServiceUnitProcedure = protectedProcedure
     return createdServiceUnit ?? throwCreateError("service unit");
   });
 
-const listServiceUnitsProcedure = protectedProcedure
+const listServiceUnitsProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
   .input(listServiceUnitsSchema)
   .output(listServiceUnitsResponseSchema)
   .handler(async ({ context, input }) => {
@@ -325,7 +334,9 @@ const listServiceUnitsProcedure = protectedProcedure
     };
   });
 
-const createPractitionerProcedure = protectedProcedure
+const createPractitionerProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(createPractitionerSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
@@ -340,7 +351,9 @@ const createPractitionerProcedure = protectedProcedure
     return createdPractitioner ?? throwCreateError("practitioner");
   });
 
-const listPractitionersProcedure = protectedProcedure
+const listPractitionersProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
   .input(listFacilitiesSchema)
   .output(listPractitionersResponseSchema)
   .handler(async ({ context, input }) => {
@@ -374,7 +387,9 @@ const listPractitionersProcedure = protectedProcedure
     };
   });
 
-const updateOrganizationProcedure = protectedProcedure
+const updateOrganizationProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(updateOrganizationSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
@@ -394,7 +409,7 @@ const updateOrganizationProcedure = protectedProcedure
     return updated;
   });
 
-const updateSiteProcedure = protectedProcedure
+const updateSiteProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(updateSiteSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
@@ -414,7 +429,9 @@ const updateSiteProcedure = protectedProcedure
     return updated;
   });
 
-const updateServiceUnitProcedure = protectedProcedure
+const updateServiceUnitProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(updateServiceUnitSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
@@ -434,7 +451,9 @@ const updateServiceUnitProcedure = protectedProcedure
     return updated;
   });
 
-const updatePractitionerProcedure = protectedProcedure
+const updatePractitionerProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(updatePractitionerSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
@@ -458,7 +477,9 @@ const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getOrganizationProcedure = protectedProcedure
+const getOrganizationProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
   .input(getByIdSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
@@ -477,7 +498,7 @@ const getOrganizationProcedure = protectedProcedure
     return found;
   });
 
-const getSiteProcedure = protectedProcedure
+const getSiteProcedure = permissionProcedure(PERMISSIONS.FACILITIES_READ)
   .input(getByIdSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
@@ -496,7 +517,7 @@ const getSiteProcedure = protectedProcedure
     return found;
   });
 
-const getServiceUnitProcedure = protectedProcedure
+const getServiceUnitProcedure = permissionProcedure(PERMISSIONS.FACILITIES_READ)
   .input(getByIdSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
@@ -515,7 +536,9 @@ const getServiceUnitProcedure = protectedProcedure
     return found;
   });
 
-const getPractitionerProcedure = protectedProcedure
+const getPractitionerProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
   .input(getByIdSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
@@ -534,7 +557,9 @@ const getPractitionerProcedure = protectedProcedure
     return found;
   });
 
-const deleteOrganizationProcedure = protectedProcedure
+const deleteOrganizationProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -550,7 +575,7 @@ const deleteOrganizationProcedure = protectedProcedure
     return true;
   });
 
-const deleteSiteProcedure = protectedProcedure
+const deleteSiteProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -566,7 +591,9 @@ const deleteSiteProcedure = protectedProcedure
     return true;
   });
 
-const deleteServiceUnitProcedure = protectedProcedure
+const deleteServiceUnitProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -582,7 +609,9 @@ const deleteServiceUnitProcedure = protectedProcedure
     return true;
   });
 
-const deletePractitionerProcedure = protectedProcedure
+const deletePractitionerProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {

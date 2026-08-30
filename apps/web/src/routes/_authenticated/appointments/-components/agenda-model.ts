@@ -219,6 +219,22 @@ export function practitionerAccent(practitionerId: string | null) {
 
 /** Prefijos de tratamiento que no aportan iniciales. */
 const HONORIFIC_PREFIX = /^(Dr|Dra|Sr|Sra)\.?\s+/i;
+const WHITESPACE = /\s+/;
+
+/**
+ * «Pedro Antonio Díaz Navarro» → «Pedro Díaz». En una rejilla de media hora no
+ * cabe el nombre completo, y truncarlo deja al paciente irreconocible. El
+ * nombre íntegro sigue en el tooltip y en la etiqueta accesible.
+ */
+export function shortPatientName(fullName: string): string {
+  const parts = fullName.trim().split(WHITESPACE).filter(Boolean);
+  if (parts.length <= 2) {
+    return fullName.trim();
+  }
+  // Dos nombres y dos apellidos: primer nombre + primer apellido.
+  const surnameIndex = parts.length >= 4 ? 2 : 1;
+  return `${parts[0]} ${parts[surnameIndex]}`;
+}
 
 export function initialsOf(name: string | null): string {
   if (!name) {

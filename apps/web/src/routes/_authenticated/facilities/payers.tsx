@@ -9,6 +9,7 @@ import {
 } from "@wellfit-emr/ui/components/card";
 import { Input } from "@wellfit-emr/ui/components/input";
 import { Label } from "@wellfit-emr/ui/components/label";
+import { SearchSelect } from "@wellfit-emr/ui/components/search-select";
 import {
   Select,
   SelectContent,
@@ -22,6 +23,8 @@ import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate, ReadOnlyNotice } from "@/components/permission-gate";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -43,6 +46,28 @@ function PayersPage() {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [payerType, setPayerType] = useState("");
+  const [eapbSearch, setEapbSearch] = useState("");
+
+  /**
+   * Solo las entidades del sistema de salud tienen código EAPB. Para una IPS,
+   * un particular o una póliza el código es interno y se escribe a mano; el
+   * servidor aplica exactamente el mismo criterio antes de guardar.
+   */
+  const requiresEapb = payerType === "EPS" || payerType === "arl";
+
+  const eapbQuery = useQuery({
+    ...orpc.payers.searchEapb.queryOptions({
+      input: { search: eapbSearch.trim() },
+    }),
+    enabled: requiresEapb && eapbSearch.trim().length >= 2,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const eapbOptions = (eapbQuery.data?.items ?? []).map((entity) => ({
+    description: entity.nit ? `NIT ${entity.nit}` : undefined,
+    label: `${entity.code} · ${entity.name}`,
+    value: entity.code,
+  }));
 
   useEffect(() => {
     document.title = "Pagadores | WellFit EMR";
@@ -81,6 +106,7 @@ function PayersPage() {
       setName("");
       setCode("");
       setPayerType("");
+      setEapbSearch("");
     },
     onError: (error: Error) => {
       toast.error(error.message || "Error al crear pagador");
@@ -108,6 +134,7 @@ function PayersPage() {
       setName("");
       setCode("");
       setPayerType("");
+      setEapbSearch("");
       setShowForm(false);
       queryClient.invalidateQueries({
         queryKey: orpc.payers.list.key({ type: "query" }),
@@ -209,27 +236,29 @@ function PayersPage() {
           >
             <Eye size={14} />
           </Link>
-          <Button
-            aria-label="Editar pagador"
-            onClick={() => startEdit(row)}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Pencil size={12} />
-          </Button>
-          <Button
-            aria-label="Eliminar pagador"
-            disabled={deleteMutation.isPending}
-            onClick={() => {
-              if (confirm("¿Eliminar este pagador permanentemente?")) {
-                deleteMutation.mutate({ id: row.id });
-              }
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Trash2 size={12} />
-          </Button>
+          <PermissionGate permission={PERMISSIONS.FACILITIES_WRITE}>
+            <Button
+              aria-label="Editar pagador"
+              onClick={() => startEdit(row)}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Pencil size={12} />
+            </Button>
+            <Button
+              aria-label="Eliminar pagador"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (confirm("¿Eliminar este pagador permanentemente?")) {
+                  deleteMutation.mutate({ id: row.id });
+                }
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Trash2 size={12} />
+            </Button>
+          </PermissionGate>
         </div>
       ),
       className: "w-24",
@@ -240,24 +269,30 @@ function PayersPage() {
     <div className="space-y-4">
       <PageHeader
         actions={
-          <Button
-            onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                setShowForm(true);
-              }
-            }}
-            size="sm"
-          >
-            <Plus size={14} />
-            {showForm ? "Cancelar" : "Nuevo pagador"}
-          </Button>
+          <PermissionGate permission={PERMISSIONS.FACILITIES_WRITE}>
+            <Button
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                  setShowForm(false);
+                } else {
+                  setShowForm(true);
+                }
+              }}
+              size="sm"
+            >
+              <Plus size={14} />
+              {showForm ? "Cancelar" : "Nuevo pagador"}
+            </Button>
+          </PermissionGate>
         }
         description="Administración de pagadores y aseguradoras"
         title="Pagadores"
       />
+
+      <div className="px-6">
+        <ReadOnlyNotice permission={PERMISSIONS.FACILITIES_WRITE} />
+      </div>
 
       <div className="mx-6 flex flex-wrap items-end gap-2">
         <Input
@@ -327,12 +362,40 @@ function PayersPage() {
               </div>
               <div className="space-y-1">
                 <Label>Código *</Label>
-                <Input
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Código único"
-                  required
-                  value={code}
-                />
+                {requiresEapb ? (
+                  <>
+                    <SearchSelect
+                      emptyMessage="Sin coincidencias en el catálogo EAPB"
+                      loading={eapbQuery.isFetching}
+                      onChange={(value) => {
+                        setCode(value);
+                        const match = eapbQuery.data?.items.find(
+                          (entity) => entity.code === value
+                        );
+                        if (match && !name) {
+                          setName(match.name);
+                        }
+                      }}
+                      onSearchChange={setEapbSearch}
+                      options={eapbOptions}
+                      placeholder="Buscar por código o razón social"
+                      required
+                      search={eapbSearch}
+                      value={code}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Catálogo oficial EAPB de SISPRO. El código viaja en el
+                      RIPS: si no coincide, el archivo se rechaza.
+                    </p>
+                  </>
+                ) : (
+                  <Input
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="Código único"
+                    required
+                    value={code}
+                  />
+                )}
               </div>
               <div className="space-y-1">
                 <Label>Tipo *</Label>

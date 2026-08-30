@@ -14,7 +14,8 @@ import { AppointmentCard } from "./appointment-card";
 
 const MS_HOUR = 3_600_000;
 const MS_DAY = 86_400_000;
-export const HOUR_HEIGHT = 56;
+/** 30 min ≈ 34 px: suficiente para hora y nombre sin recortar. */
+export const HOUR_HEIGHT = 68;
 const DEFAULT_START_HOUR = 7;
 const DEFAULT_END_HOUR = 18;
 /** Máximo de citas simultáneas antes de colapsar en «+N». */
@@ -374,7 +375,13 @@ export function TimeGrid({
                 const width = 100 / lanes;
                 return (
                   <AppointmentCard
-                    compact={band.height < 34}
+                    density={
+                      band.height < 30
+                        ? "tiny"
+                        : band.height < 52
+                          ? "compact"
+                          : "full"
+                    }
                     item={item}
                     key={item.appointmentId}
                     onSelect={onSelect}

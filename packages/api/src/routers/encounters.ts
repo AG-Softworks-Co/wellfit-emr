@@ -1,10 +1,15 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { encounter } from "@wellfit-emr/db/schema/clinical";
+import { appointment, encounter } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
+import type { Context } from "../context";
 
-import { recordAuthorizationSuccess } from "../security/audit";
+import { canTransitionAppointment } from "../scheduling/appointment-lifecycle";
+import {
+  recordAuditEventSafe,
+  recordAuthorizationSuccess,
+} from "../security/audit";
 import {
   requirePatientAccess,
   requireSiteOrPatientListScope,
@@ -334,6 +339,44 @@ const updateEncounterProcedure = permissionProcedure(
     return updatedEncounter;
   });
 
+/**
+ * Cerrar la atencion cierra tambien la cita que la origino.
+ *
+ * Sin esto la cita se quedaba «en sala» para siempre y alguien tenia que
+ * marcarla «atendida» a mano en la agenda: el contador de atendidas del panel
+ * dependia de disciplina manual, no del sistema. Solo avanza si la maquina de
+ * estados lo permite (`arrived` -> `completed`), asi una cita ya cancelada o
+ * marcada como inasistencia no se pisa. El fallo al cerrar la cita no tumba el
+ * cierre clinico, que es el acto importante y ya quedo guardado.
+ */
+async function completeAppointmentForEncounter(
+  context: Context,
+  closedEncounter: { id: string; patientId: string }
+): Promise<void> {
+  const [linked] = await context.db
+    .select({ id: appointment.id, status: appointment.status })
+    .from(appointment)
+    .where(eq(appointment.encounterId, closedEncounter.id))
+    .limit(1);
+
+  if (!(linked && canTransitionAppointment(linked.status, "completed"))) {
+    return;
+  }
+
+  await context.db
+    .update(appointment)
+    .set({ status: "completed" })
+    .where(eq(appointment.id, linked.id));
+
+  recordAuditEventSafe(context, {
+    actionCode: "scheduling.appointment.complete",
+    entityType: "appointment",
+    entityId: linked.id,
+    patientId: closedEncounter.patientId,
+    resultCode: "success",
+  });
+}
+
 const closeEncounterProcedure = permissionProcedure(
   PERMISSIONS.ENCOUNTERS_WRITE
 )
@@ -360,6 +403,8 @@ const closeEncounterProcedure = permissionProcedure(
         message: "Encounter not found.",
       });
     }
+
+    await completeAppointmentForEncounter(context, closedEncounter);
 
     return closedEncounter;
   });
