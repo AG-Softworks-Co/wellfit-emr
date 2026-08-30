@@ -1,18 +1,13 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { appointment } from "@wellfit-emr/db/schema/clinical";
-import {
-  availabilitySchedule,
-  availabilitySlot,
-  scheduleException,
-} from "@wellfit-emr/db/schema/scheduling";
+import { availabilitySlot } from "@wellfit-emr/db/schema/scheduling";
 import {
   and,
   asc,
   count,
   desc,
   eq,
-  gt,
   gte,
   like,
   lte,
@@ -21,12 +16,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
-
-import type { Context } from "../context";
-import {
-  DEFAULT_CANCELLATION_LEAD_MINUTES,
-  decideSlotRelease,
-} from "../scheduling/slot-release";
+import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import { recordAuditEventSafe } from "../security/audit";
 import {
   requirePatientAccess,
@@ -67,6 +57,9 @@ const appointmentSchema = z.object({
   createdBy: z.string(),
   cancelledAt: z.date().nullable(),
   cancelledReason: z.string().nullable(),
+  visitType: z.string().nullable(),
+  seriesId: z.string().nullable(),
+  seriesIndex: z.number().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
@@ -324,78 +317,6 @@ const updateAppointmentProcedure = permissionProcedure(
 
     return updated;
   });
-
-/**
- * Reune lo que la politica necesita saber del cupo que ocupaba la cita: cuando
- * empieza, con cuanta antelacion exige republicar su parrilla, si esa parrilla
- * sigue activa y si una excepcion cubre la franja.
- *
- * Una cita de sobrecupo no tiene cupo asociado: no hay nada que republicar y
- * se responde con una decision neutra para que la salida sea siempre uniforme.
- */
-async function resolveSlotRelease(
-  context: Context,
-  appointmentId: string
-): Promise<{
-  decision: ReturnType<typeof decideSlotRelease> & { slotId: string | null };
-}> {
-  const now = new Date();
-
-  const [slot] = await context.db
-    .select({
-      practitionerId: availabilitySlot.practitionerId,
-      slotId: availabilitySlot.id,
-      scheduleStatus: availabilitySchedule.status,
-      leadMinutes: availabilitySchedule.cancellationLeadMinutes,
-      startAt: availabilitySlot.startAt,
-    })
-    .from(availabilitySlot)
-    .leftJoin(
-      availabilitySchedule,
-      eq(availabilitySlot.scheduleId, availabilitySchedule.id)
-    )
-    .where(eq(availabilitySlot.appointmentId, appointmentId))
-    .limit(1);
-
-  if (!slot) {
-    return {
-      decision: {
-        action: "retire" as const,
-        message:
-          "La cita se canceló. No había cupo de agenda que devolver: era un sobrecupo.",
-        minutesUntilSlot: 0,
-        reason: "already_started" as const,
-        slotId: null,
-      },
-    };
-  }
-
-  const [blocking] = await context.db
-    .select({ exceptionId: scheduleException.id })
-    .from(scheduleException)
-    .where(
-      and(
-        eq(scheduleException.status, "active"),
-        eq(scheduleException.practitionerId, slot.practitionerId),
-        lte(scheduleException.startAt, slot.startAt),
-        gt(scheduleException.endAt, slot.startAt)
-      )
-    )
-    .limit(1);
-
-  return {
-    decision: {
-      ...decideSlotRelease({
-        leadMinutes: slot.leadMinutes ?? DEFAULT_CANCELLATION_LEAD_MINUTES,
-        now,
-        practitionerAvailable: !blocking,
-        scheduleActive: (slot.scheduleStatus ?? "active") === "active",
-        slotStartAt: slot.startAt,
-      }),
-      slotId: slot.slotId,
-    },
-  };
-}
 
 const cancelAppointmentProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_WRITE

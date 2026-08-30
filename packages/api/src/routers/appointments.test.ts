@@ -64,9 +64,12 @@ const appointmentRecord = {
   reason: "Consulta general",
   scheduledAt: new Date("2026-04-25T10:00:00.000Z"),
   serviceUnitId: null,
+  seriesId: null,
+  seriesIndex: null,
   siteId: "site-id",
   status: "scheduled",
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
+  visitType: null,
 };
 
 const testOrganizationId = "test-organization-id";

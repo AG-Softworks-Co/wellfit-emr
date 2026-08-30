@@ -1013,6 +1013,20 @@ export const appointment = sqliteTable(
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id),
+    /**
+     * «primera vez» o «control». En Colombia las dos se facturan con CUPS
+     * distintos, asi que ponerla mal desvia el RIPS y la factura. Se sugiere a
+     * partir del historial del paciente y quien agenda puede corregirla.
+     */
+    visitType: text("visit_type"),
+    /**
+     * Citas de una misma serie (un ciclo de fisioterapia, controles mensuales)
+     * comparten este identificador. Permite verlas juntas y cancelar el resto
+     * cuando el paciente abandona el tratamiento.
+     */
+    seriesId: text("series_id"),
+    /** Posicion dentro de la serie, empezando en 1. */
+    seriesIndex: integer("series_index"),
     cancelledAt: timestamp("cancelled_at"),
     cancelledReason: text("cancelled_reason"),
     createdAt: createdAt(),

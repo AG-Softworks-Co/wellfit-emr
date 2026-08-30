@@ -49,6 +49,15 @@ import {
   evaluateOverbooking,
 } from "../scheduling/overbooking-policy";
 import {
+  describeSeries,
+  MAX_OCCURRENCES,
+  planSeries,
+  RECURRENCE_CADENCES,
+  type RecurrenceCadence,
+  recurrenceDates,
+} from "../scheduling/recurrence";
+import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
+import {
   type BookedSlotRef,
   describeScheduleChange,
   planScheduleChange,
@@ -64,6 +73,7 @@ import {
   specialtyNameForCode,
   timeBlocksEnvelope,
 } from "../scheduling/slot-generation";
+import { suggestVisitType } from "../scheduling/visit-type";
 import { recordAuditEventSafe } from "../security/audit";
 import { requirePatientAccess, requireSiteAccess } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
@@ -1254,6 +1264,12 @@ const bookSlotSchema = z.object({
   patientId: idSchema,
   reason: z.string().min(1),
   notes: z.string().min(1).nullable().optional(),
+  /**
+   * Primera vez o control. Se deja opcional a proposito: las citas creadas
+   * antes de que existiera el campo quedan en `null` y no se les inventa un
+   * valor, porque el CUPS de la factura depende de esto.
+   */
+  visitType: z.enum(["first_time", "follow_up"]).nullable().optional(),
 });
 
 const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
@@ -1307,6 +1323,7 @@ const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
         status: "scheduled",
         reason: input.reason,
         notes: input.notes ?? null,
+        visitType: input.visitType ?? null,
         createdBy: context.session.user.id,
       });
 
@@ -1358,7 +1375,18 @@ const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
 const releaseSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(z.object({ slotId: idSchema, cancelledReason: z.string().min(1) }))
   .output(
-    z.object({ slotId: z.string(), appointmentId: z.string().nullable() })
+    z.object({
+      slotId: z.string(),
+      appointmentId: z.string().nullable(),
+      /** Misma politica que al cancelar desde la agenda. */
+      slotRelease: z.object({
+        action: z.enum(["republish", "retire"]),
+        message: z.string(),
+        minutesUntilSlot: z.number(),
+        reason: z.string(),
+        slotId: z.string().nullable(),
+      }),
+    })
   )
   .handler(async ({ context, input }) => {
     const [slot] = await context.db
@@ -1382,6 +1410,17 @@ const releaseSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     }
 
     const releasedAppointmentId = slot.appointmentId;
+    const release = releasedAppointmentId
+      ? await resolveSlotRelease(context, releasedAppointmentId)
+      : {
+          decision: {
+            action: "republish" as const,
+            message: "El cupo volvió a quedar disponible.",
+            minutesUntilSlot: 0,
+            reason: "republished" as const,
+            slotId: input.slotId,
+          },
+        };
 
     await context.db.transaction(async (tx) => {
       if (releasedAppointmentId) {
@@ -1396,7 +1435,17 @@ const releaseSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
       }
       await tx
         .update(availabilitySlot)
-        .set({ status: "available", appointmentId: null, patientId: null })
+        .set({
+          /*
+           * Liberar desde el Maestro de Agenda se saltaba la politica y
+           * republicaba siempre, incluso un cupo de dentro de diez minutos.
+           * Ahora decide lo mismo que al cancelar desde la agenda.
+           */
+          status:
+            release.decision.action === "republish" ? "available" : "closed",
+          appointmentId: null,
+          patientId: null,
+        })
         .where(eq(availabilitySlot.id, input.slotId));
     });
 
@@ -1408,7 +1457,11 @@ const releaseSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
       resultCode: "success",
     });
 
-    return { slotId: input.slotId, appointmentId: releasedAppointmentId };
+    return {
+      slotId: input.slotId,
+      appointmentId: releasedAppointmentId,
+      slotRelease: release.decision,
+    };
   });
 
 // ─── Excepciones y bloqueos ─────────────────────────────────────────────────
@@ -2518,6 +2571,252 @@ const closeNoShowsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     };
   });
 
+const cadenceSchema = z.enum(
+  RECURRENCE_CADENCES as unknown as [RecurrenceCadence, ...RecurrenceCadence[]]
+);
+
+const seriesInputSchema = z.object({
+  patientId: idSchema,
+  siteId: idSchema,
+  /** Cupo de la primera cita: fija profesional, hora y especialidad. */
+  firstSlotId: idSchema,
+  cadence: cadenceSchema,
+  occurrences: z.number().int().min(2).max(MAX_OCCURRENCES),
+  reason: z.string().min(1),
+  notes: z.string().min(1).nullable().optional(),
+});
+
+const seriesOccurrenceSchema = z.object({
+  slotId: z.string().nullable(),
+  startAt: z.date().nullable(),
+  targetAt: z.date(),
+});
+
+/**
+ * Reune los cupos libres del mismo profesional en el rango de la serie y deja
+ * que `planSeries` decida cual sirve para cada fecha.
+ */
+async function buildSeriesPlan(
+  context: Context,
+  input: z.infer<typeof seriesInputSchema>
+) {
+  const [first] = await context.db
+    .select()
+    .from(availabilitySlot)
+    .where(eq(availabilitySlot.id, input.firstSlotId))
+    .limit(1);
+
+  if (!first) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Cupo inicial no encontrado.",
+    });
+  }
+  if (first.status !== "available") {
+    throw new ORPCError("CONFLICT", {
+      message: "El cupo inicial ya no está disponible.",
+    });
+  }
+
+  const targets = recurrenceDates(
+    first.startAt,
+    input.cadence,
+    input.occurrences
+  );
+  const lastTarget = targets.at(-1) ?? first.startAt;
+  const rangeEnd = new Date(lastTarget);
+  rangeEnd.setHours(23, 59, 59, 999);
+
+  const candidates = await context.db
+    .select({ id: availabilitySlot.id, startAt: availabilitySlot.startAt })
+    .from(availabilitySlot)
+    .where(
+      and(
+        eq(availabilitySlot.practitionerId, first.practitionerId),
+        eq(availabilitySlot.siteId, first.siteId),
+        eq(availabilitySlot.status, "available"),
+        gte(availabilitySlot.startAt, first.startAt),
+        lte(availabilitySlot.startAt, rangeEnd)
+      )
+    );
+
+  return { first, plan: planSeries(targets, candidates) };
+}
+
+/**
+ * Muestra la serie propuesta ANTES de tocar la agenda: que fechas tienen cupo y
+ * cuales no. Sin esto habria que reservar para descubrir que la mitad del ciclo
+ * no cabe.
+ */
+const previewSeriesProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(seriesInputSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      matched: z.number(),
+      occurrences: z.array(seriesOccurrenceSchema),
+      summary: z.string(),
+      unmatched: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const { plan } = await buildSeriesPlan(context, input);
+
+    return {
+      matched: plan.matched,
+      occurrences: plan.occurrences.map((row) => ({
+        slotId: row.slot?.id ?? null,
+        startAt: row.slot?.startAt ?? null,
+        targetAt: row.targetAt,
+      })),
+      summary: describeSeries(plan),
+      unmatched: plan.unmatched,
+    };
+  });
+
+/**
+ * Reserva la serie completa. Todas las citas comparten `seriesId`, asi que
+ * despues se pueden ver juntas y cancelar de una vez.
+ *
+ * Las fechas sin cupo NO se inventan: se informan y quien agenda decide. Va
+ * todo en una transaccion — media serie reservada seria peor que ninguna.
+ */
+const bookSeriesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(seriesInputSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointmentIds: z.array(z.string()),
+      booked: z.number(),
+      seriesId: z.string(),
+      skipped: z.array(z.date()),
+      summary: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "write");
+    const { first, plan } = await buildSeriesPlan(context, input);
+
+    const bookable = plan.occurrences.filter((row) => row.slot !== null);
+    if (bookable.length === 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Ninguna fecha de la serie tiene cupo disponible. Ajuste la cadencia o publique más agenda.",
+      });
+    }
+
+    const seriesId = crypto.randomUUID();
+    const appointmentIds: string[] = [];
+
+    await context.db.transaction(async (tx) => {
+      let index = 0;
+      for (const row of bookable) {
+        index++;
+        const slot = row.slot;
+        if (!slot) {
+          continue;
+        }
+        const appointmentId = crypto.randomUUID();
+        appointmentIds.push(appointmentId);
+
+        await tx.insert(appointment).values({
+          createdBy: context.session.user.id,
+          durationMinutes: first.durationMinutes,
+          id: appointmentId,
+          notes: input.notes ?? null,
+          patientId: input.patientId,
+          practitionerId: first.practitionerId,
+          reason: input.reason,
+          scheduledAt: slot.startAt,
+          seriesId,
+          seriesIndex: index,
+          serviceUnitId: first.serviceUnitId,
+          siteId: first.siteId,
+          status: "scheduled",
+        });
+
+        await tx
+          .update(availabilitySlot)
+          .set({
+            appointmentId,
+            patientId: input.patientId,
+            status: "booked",
+          })
+          .where(eq(availabilitySlot.id, slot.id));
+      }
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.book_series",
+      entityType: "appointment",
+      entityId: seriesId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
+
+    return {
+      appointmentIds,
+      booked: appointmentIds.length,
+      seriesId,
+      skipped: plan.occurrences
+        .filter((row) => row.slot === null)
+        .map((row) => row.targetAt),
+      summary: describeSeries(plan),
+    };
+  });
+
+/**
+ * Sugiere si la cita es de primera vez o de control mirando el historial del
+ * paciente en esa especialidad. Es una sugerencia: quien agenda la confirma o
+ * la corrige, porque hay remisiones que son primera vez aunque el paciente
+ * viniera el mes pasado.
+ */
+const suggestVisitTypeProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      patientId: idSchema,
+      specialtyCode: idSchema.nullable().optional(),
+    })
+  )
+  .output(
+    z.object({
+      lastVisitAt: z.date().nullable(),
+      monthsSinceLastVisit: z.number().nullable(),
+      reason: z.string(),
+      visitType: z.enum(["first_time", "follow_up"]),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "read");
+
+    const rows = await context.db
+      .select({
+        specialtyCode: availabilitySlot.specialtyCode,
+        startedAt: encounter.startedAt,
+      })
+      .from(encounter)
+      .leftJoin(appointment, eq(appointment.encounterId, encounter.id))
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(eq(encounter.patientId, input.patientId));
+
+    return suggestVisitType(rows, {
+      now: new Date(),
+      specialtyCode: input.specialtyCode ?? null,
+    });
+  });
+
 const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(
     z.object({
@@ -3622,6 +3921,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   appointmentHistory: typeof appointmentHistoryProcedure;
   availabilityCalendar: typeof availabilityCalendarProcedure;
   bookOverbooking: typeof bookOverbookingProcedure;
+  bookSeries: typeof bookSeriesProcedure;
   bookSlot: typeof bookSlotProcedure;
   closeNoShows: typeof closeNoShowsProcedure;
   createException: typeof createExceptionProcedure;
@@ -3639,12 +3939,14 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   previewExceptionImpact: typeof previewExceptionImpactProcedure;
   previewSchedule: typeof previewScheduleProcedure;
   previewScheduleChange: typeof previewScheduleChangeProcedure;
+  previewSeries: typeof previewSeriesProcedure;
   releaseException: typeof releaseExceptionProcedure;
   releaseSlot: typeof releaseSlotProcedure;
   rescheduleAppointment: typeof rescheduleAppointmentProcedure;
   searchAvailability: typeof searchAvailabilityProcedure;
   setAppointmentStatus: typeof setAppointmentStatusProcedure;
   startEncounter: typeof startEncounterProcedure;
+  suggestVisitType: typeof suggestVisitTypeProcedure;
   updateSchedule: typeof updateScheduleProcedure;
 }
 
@@ -3655,6 +3957,9 @@ export const schedulingRouter: SchedulingRouter = {
   appointmentHistory: appointmentHistoryProcedure,
   bookOverbooking: bookOverbookingProcedure,
   availabilityCalendar: availabilityCalendarProcedure,
+  bookSeries: bookSeriesProcedure,
+  previewSeries: previewSeriesProcedure,
+  suggestVisitType: suggestVisitTypeProcedure,
   closeNoShows: closeNoShowsProcedure,
   opportunityReport: opportunityReportProcedure,
   dailyWorklist: dailyWorklistProcedure,
