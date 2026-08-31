@@ -1295,3 +1295,60 @@ export const ripsExportEncounterRelations = relations(
     }),
   })
 );
+
+/**
+ * Bandeja de avisos al paciente (patron outbox).
+ *
+ * No hay proveedor de SMS ni de correo configurado, y eso NO impide que la
+ * bandeja sirva: el mensaje queda redactado y con destinatario, asi que el
+ * mostrador puede leerlo y llamar. Muchas IPS operan exactamente asi. Cuando se
+ * conecte un proveedor, el despachador ya tiene donde engancharlo y el
+ * historial de lo que se intento no se pierde.
+ *
+ * Guardar el texto renderizado —y no solo la plantilla— es deliberado: si
+ * manana cambia la redaccion, lo que se le dijo al paciente en su momento sigue
+ * siendo lo que dice esta fila.
+ */
+export const notification = sqliteTable(
+  "notification",
+  {
+    id: text("id").primaryKey(),
+    patientId: text("patient_id")
+      .notNull()
+      .references(() => patient.id),
+    appointmentId: text("appointment_id").references(() => appointment.id, {
+      onDelete: "set null",
+    }),
+    siteId: text("site_id").references(() => site.id),
+    kind: text("kind").notNull(),
+    channel: text("channel").notNull(),
+    /** Telefono o correo tal cual; se enmascara al mostrarlo. */
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: text("status").notNull().default("pending"),
+    scheduledFor: requiredTimestamp("scheduled_for"),
+    sentAt: timestamp("sent_at"),
+    failureReason: text("failure_reason"),
+    attempts: integer("attempts").notNull().default(0),
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("notification_due_idx").on(table.status, table.scheduledFor),
+    index("notification_patient_idx").on(table.patientId, table.status),
+    index("notification_appointment_idx").on(table.appointmentId),
+  ]
+);
+
+export const notificationRelations = relations(notification, ({ one }) => ({
+  patient: one(patient, {
+    fields: [notification.patientId],
+    references: [patient.id],
+  }),
+  appointment: one(appointment, {
+    fields: [notification.appointmentId],
+    references: [appointment.id],
+  }),
+}));

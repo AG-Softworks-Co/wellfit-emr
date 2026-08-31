@@ -34,6 +34,7 @@ import {
 import { z } from "zod";
 
 import type { Context } from "../context";
+import { enqueueNotificationSafe } from "../notifications/enqueue";
 import {
   appointmentStatusLabel,
   canTransitionAppointment,
@@ -1349,6 +1350,13 @@ const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
           message: "El cupo ya no está disponible.",
         });
       }
+    });
+
+    // El recordatorio se programa solo. Si falla, la cita ya quedo agendada:
+    // encolar un aviso nunca debe tumbar la reserva.
+    await enqueueNotificationSafe(context, {
+      appointmentId,
+      kind: "appointment_reminder",
     });
 
     recordAuditEventSafe(context, {

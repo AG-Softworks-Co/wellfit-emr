@@ -42,7 +42,6 @@ import { PERMISSIONS } from "@/lib/permissions";
 
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
-
 import {
   addDays,
   ageFromBirthDate,
@@ -54,6 +53,13 @@ import {
   toDateInput,
 } from "../-components/agenda-shared";
 import { AppointmentHistoryDrawer } from "../-components/appointment-history-drawer";
+import {
+  DEFAULT_SERIES,
+  type SeriesConfig,
+  SeriesField,
+  type VisitType,
+  VisitTypeField,
+} from "../-components/booking-extras";
 
 /**
  * Contexto opcional que llega desde un cupo del calendario de `/appointments`.
@@ -151,6 +157,32 @@ function AssignAppointmentPage() {
   );
   const [selectedSlotId, setSelectedSlotId] = useState(prefill.slotId ?? "");
   const [reason, setReason] = useState("");
+  const [visitType, setVisitType] = useState<VisitType>("first_time");
+  const [series, setSeries] = useState<SeriesConfig>(DEFAULT_SERIES);
+
+  /**
+   * Reservar una serie es otra operacion: crea N citas enlazadas en una
+   * transaccion. Se mantiene aparte de `bookMutation` para que el camino
+   * normal —una cita— siga siendo el simple.
+   */
+  const seriesMutation = useMutation({
+    ...orpc.scheduling.bookSeries.mutationOptions(),
+    onError: (error: Error) => {
+      toast.error(error.message || "No fue posible reservar la serie.");
+    },
+    onSuccess: (result) => {
+      toast.success(
+        `Serie reservada: ${result.booked} citas. ${result.summary}`
+      );
+      queryClient.invalidateQueries({
+        queryKey: orpc.scheduling.dayAvailability.key({ type: "query" }),
+      });
+      navigate({
+        to: "/agenda/confirmacion/$appointmentId",
+        params: { appointmentId: result.appointmentIds[0] ?? "" },
+      });
+    },
+  });
 
   /**
    * Sin cupo, el paciente colgaba y la peticion se perdia. Anotarlo aqui es lo
@@ -634,6 +666,12 @@ function AssignAppointmentPage() {
                     value={reason}
                   />
                 </div>
+                <VisitTypeField
+                  onChange={setVisitType}
+                  patientId={patientId}
+                  specialtyCode={specialtyCode}
+                  value={visitType}
+                />
                 <div className="space-y-1">
                   <Label htmlFor="booking-notes">Notas (opcional)</Label>
                   <Textarea
@@ -644,6 +682,14 @@ function AssignAppointmentPage() {
                     value={notes}
                   />
                 </div>
+                <SeriesField
+                  onChange={setSeries}
+                  patientId={patientId}
+                  reason={reason}
+                  siteId={siteId}
+                  slotId={selectedSlotId}
+                  value={series}
+                />
               </div>
             )}
           </div>
@@ -988,7 +1034,11 @@ function AssignAppointmentPage() {
       </div>
 
       <ConfirmDialog
-        confirmLabel="Confirmar y asignar"
+        confirmLabel={
+          series.enabled
+            ? "Confirmar y reservar la serie"
+            : "Confirmar y asignar"
+        }
         description="Revise los datos antes de reservar el cupo. La cita quedará registrada en el sistema."
         details={
           selectedSlot && (
@@ -1052,16 +1102,30 @@ function AssignAppointmentPage() {
             </div>
           )
         }
-        loading={bookMutation.isPending}
+        loading={bookMutation.isPending || seriesMutation.isPending}
         onConfirm={() => {
-          if (selectedSlot) {
-            bookMutation.mutate({
-              slotId: selectedSlot.id,
+          if (!selectedSlot) {
+            return;
+          }
+          if (series.enabled) {
+            seriesMutation.mutate({
+              cadence: series.cadence,
+              firstSlotId: selectedSlot.id,
+              notes: notes.trim() || null,
+              occurrences: series.occurrences,
               patientId,
               reason: reason.trim(),
-              notes: notes.trim() || null,
+              siteId,
             });
+            return;
           }
+          bookMutation.mutate({
+            slotId: selectedSlot.id,
+            patientId,
+            reason: reason.trim(),
+            notes: notes.trim() || null,
+            visitType,
+          });
         }}
         onOpenChange={setConfirmOpen}
         open={confirmOpen}

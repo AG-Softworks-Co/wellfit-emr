@@ -430,8 +430,12 @@ describe("appointmentsRouter", () => {
     expect((result as { cancelledReason: string }).cancelledReason).toBe(
       "Paciente solicita reprogramar"
     );
-    // Dos updates dentro de la transacción: la cita y su cupo en la agenda.
-    expect(update.mock.calls.length).toBe(2);
+    /*
+     * Tres escrituras: la cita y su cupo dentro de la transacción, más la
+     * anulación del recordatorio pendiente — mandarlo sería decirle al paciente
+     * que asista a algo que ya no existe.
+     */
+    expect(update.mock.calls.length).toBe(3);
   });
 
   test("rejects cancelling when another user already changed the appointment", async () => {

@@ -16,6 +16,10 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
+import {
+  cancelPendingNotificationsSafe,
+  enqueueNotificationSafe,
+} from "../notifications/enqueue";
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import { recordAuditEventSafe } from "../security/audit";
 import {
@@ -418,6 +422,17 @@ const cancelAppointmentProcedure = permissionProcedure(
         message: "Appointment not found.",
       });
     }
+
+    /*
+     * El recordatorio pendiente deja de aplicar: mandarlo seria decirle al
+     * paciente que asista a algo que ya no existe. Y en su lugar se le avisa de
+     * la cancelacion, que es lo que si necesita saber.
+     */
+    await cancelPendingNotificationsSafe(context, input.id);
+    await enqueueNotificationSafe(context, {
+      appointmentId: input.id,
+      kind: "appointment_cancelled",
+    });
 
     recordAuditEventSafe(context, {
       actionCode: "scheduling.appointment.cancel",

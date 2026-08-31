@@ -61,6 +61,7 @@ import { Route as AuthenticatedAgendaMaestroRouteImport } from './routes/_authen
 import { Route as AuthenticatedAgendaListaEsperaRouteImport } from './routes/_authenticated/agenda/lista-espera'
 import { Route as AuthenticatedAgendaDisponibilidadRouteImport } from './routes/_authenticated/agenda/disponibilidad'
 import { Route as AuthenticatedAgendaBloqueosRouteImport } from './routes/_authenticated/agenda/bloqueos'
+import { Route as AuthenticatedAgendaAvisosRouteImport } from './routes/_authenticated/agenda/avisos'
 import { Route as AuthenticatedAgendaAdmisionRouteImport } from './routes/_authenticated/agenda/admision'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedAgendaAgendarIndexRouteImport } from './routes/_authenticated/agenda/agendar/index'
@@ -377,6 +378,12 @@ const AuthenticatedAgendaBloqueosRoute =
     path: '/agenda/bloqueos',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAgendaAvisosRoute =
+  AuthenticatedAgendaAvisosRouteImport.update({
+    id: '/agenda/avisos',
+    path: '/agenda/avisos',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAgendaAdmisionRoute =
   AuthenticatedAgendaAdmisionRouteImport.update({
     id: '/agenda/admision',
@@ -444,6 +451,7 @@ export interface FileRoutesByFullPath {
   '/forbidden': typeof AuthenticatedForbiddenRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
+  '/agenda/avisos': typeof AuthenticatedAgendaAvisosRoute
   '/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
   '/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
   '/agenda/lista-espera': typeof AuthenticatedAgendaListaEsperaRoute
@@ -507,6 +515,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
+  '/agenda/avisos': typeof AuthenticatedAgendaAvisosRoute
   '/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
   '/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
   '/agenda/lista-espera': typeof AuthenticatedAgendaListaEsperaRoute
@@ -572,6 +581,7 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
+  '/_authenticated/agenda/avisos': typeof AuthenticatedAgendaAvisosRoute
   '/_authenticated/agenda/bloqueos': typeof AuthenticatedAgendaBloqueosRoute
   '/_authenticated/agenda/disponibilidad': typeof AuthenticatedAgendaDisponibilidadRoute
   '/_authenticated/agenda/lista-espera': typeof AuthenticatedAgendaListaEsperaRoute
@@ -637,6 +647,7 @@ export interface FileRouteTypes {
     | '/forbidden'
     | '/admin/users'
     | '/agenda/admision'
+    | '/agenda/avisos'
     | '/agenda/bloqueos'
     | '/agenda/disponibilidad'
     | '/agenda/lista-espera'
@@ -700,6 +711,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin/users'
     | '/agenda/admision'
+    | '/agenda/avisos'
     | '/agenda/bloqueos'
     | '/agenda/disponibilidad'
     | '/agenda/lista-espera'
@@ -764,6 +776,7 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/_authenticated/admin/users'
     | '/_authenticated/agenda/admision'
+    | '/_authenticated/agenda/avisos'
     | '/_authenticated/agenda/bloqueos'
     | '/_authenticated/agenda/disponibilidad'
     | '/_authenticated/agenda/lista-espera'
@@ -1193,6 +1206,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAgendaBloqueosRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/agenda/avisos': {
+      id: '/_authenticated/agenda/avisos'
+      path: '/agenda/avisos'
+      fullPath: '/agenda/avisos'
+      preLoaderRoute: typeof AuthenticatedAgendaAvisosRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/agenda/admision': {
       id: '/_authenticated/agenda/admision'
       path: '/agenda/admision'
@@ -1346,6 +1366,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedAgendaAdmisionRoute: typeof AuthenticatedAgendaAdmisionRoute
+  AuthenticatedAgendaAvisosRoute: typeof AuthenticatedAgendaAvisosRoute
   AuthenticatedAgendaBloqueosRoute: typeof AuthenticatedAgendaBloqueosRoute
   AuthenticatedAgendaDisponibilidadRoute: typeof AuthenticatedAgendaDisponibilidadRoute
   AuthenticatedAgendaListaEsperaRoute: typeof AuthenticatedAgendaListaEsperaRoute
@@ -1403,6 +1424,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedAgendaAdmisionRoute: AuthenticatedAgendaAdmisionRoute,
+  AuthenticatedAgendaAvisosRoute: AuthenticatedAgendaAvisosRoute,
   AuthenticatedAgendaBloqueosRoute: AuthenticatedAgendaBloqueosRoute,
   AuthenticatedAgendaDisponibilidadRoute:
     AuthenticatedAgendaDisponibilidadRoute,

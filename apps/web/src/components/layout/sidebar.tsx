@@ -3,6 +3,7 @@ import { Skeleton } from "@wellfit-emr/ui/components/skeleton";
 import { cn } from "@wellfit-emr/ui/lib/utils";
 import {
   Archive,
+  BellRing,
   Calendar,
   CalendarCheck2,
   CalendarClock,
@@ -114,6 +115,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         label: "Lista de espera",
         to: "/agenda/lista-espera",
       },
+      { icon: BellRing, label: "Avisos a pacientes", to: "/agenda/avisos" },
     ],
   },
   {
