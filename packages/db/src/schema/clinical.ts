@@ -1066,12 +1066,19 @@ export const practitionerSchedule = sqliteTable(
       .notNull()
       .references(() => site.id),
     serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    /** Especialidad ofrecida en esta parrilla (catálogo SISPRO-like, opcional). */
+    specialtyCode: text("specialty_code"),
+    specialtyName: text("specialty_name"),
+    /** `presencial` | `telemedicina` | `domiciliaria`. */
+    modality: text("modality").notNull().default("presencial"),
     /** Day of week using JS `getDay()` convention: 0=Sunday … 6=Saturday. */
     weekday: integer("weekday").notNull(),
     /** Minutes from midnight, e.g. 480 = 08:00, 1020 = 17:00. */
     startMinute: integer("start_minute").notNull(),
     endMinute: integer("end_minute").notNull(),
     slotMinutes: integer("slot_minutes").notNull().default(30),
+    /** Minutos de desinfección/preparación entre consultas de esta parrilla. */
+    bufferMinutes: integer("buffer_minutes").notNull().default(0),
     effectiveFrom: requiredTimestamp("effective_from"),
     effectiveTo: timestamp("effective_to"),
     createdBy: text("created_by")

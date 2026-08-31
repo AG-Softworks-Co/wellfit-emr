@@ -26,6 +26,7 @@ export const PERMISSIONS = {
   IHCE_EXPORT: "ihce.export",
   AUDIT_READ: "audit.read",
   AUDIT_WRITE_INTERNAL: "audit.write_internal",
+  SCHEDULING_READ: "scheduling.read",
   SCHEDULING_MANAGE: "scheduling.manage",
   APPOINTMENTS_OVERRIDE: "appointments.override",
   ADMIN_USERS_READ: "admin.users.read",
@@ -40,6 +41,11 @@ export const CLINICAL_ROLES = {
   PHYSICIAN: "physician",
   NURSE: "nurse",
   RECEPTION: "reception",
+  /**
+   * Superiores de la agenda: gestionan parrillas/bloques/tipos y pueden forzar
+   * movimientos de citas (override) que la recepción no puede hacer.
+   */
+  SCHEDULING_SUPERVISOR: "scheduling_supervisor",
   BILLING: "billing",
   AUDITOR: "auditor",
   SECURITY_ADMIN: "security_admin",
@@ -90,6 +96,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.BILLING_READ,
     P.IHCE_READ,
     P.IHCE_EXPORT,
+    P.SCHEDULING_READ,
     P.APPOINTMENTS_OVERRIDE,
   ],
   [CLINICAL_ROLES.NURSE]: [
@@ -105,13 +112,28 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_READ,
     P.ATTACHMENTS_WRITE,
     P.ATTACHMENTS_DOWNLOAD,
+    P.SCHEDULING_READ,
   ],
+  /**
+   * Admisión: identifica al paciente y agenda citas dentro de las reglas de la
+   * agenda (hard-block). No abre atenciones ni accede al contenido clínico.
+   */
   [CLINICAL_ROLES.RECEPTION]: [
     P.PATIENTS_READ,
     P.PATIENTS_WRITE,
-    P.ENCOUNTERS_READ,
-    P.ENCOUNTERS_WRITE,
+    P.SCHEDULING_READ,
+  ],
+  /**
+   * Supervisor de Agenda: superior de la admisión. Administra parrillas,
+   * bloqueos y tipos de cita (`scheduling.manage`) y puede forzar movimientos
+   * de citas aunque rompan las reglas de la agenda (`appointments.override`).
+   */
+  [CLINICAL_ROLES.SCHEDULING_SUPERVISOR]: [
+    P.PATIENTS_READ,
+    P.PATIENTS_WRITE,
+    P.SCHEDULING_READ,
     P.SCHEDULING_MANAGE,
+    P.APPOINTMENTS_OVERRIDE,
   ],
   [CLINICAL_ROLES.BILLING]: [
     P.PATIENTS_READ,
@@ -144,7 +166,6 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.RIPS_READ,
     P.RIPS_SYNC,
     P.SCHEDULING_MANAGE,
-    P.APPOINTMENTS_OVERRIDE,
   ],
   [CLINICAL_ROLES.PATIENT_PORTAL]: [
     P.PATIENTS_READ,

@@ -340,7 +340,7 @@ describe("assertChatToolAuthorized — reception", () => {
     trackListScopeSpy(mockPatientCareSiteLinks([]));
   });
 
-  test("allows patient encounters read", async () => {
+  test("denies patient encounters read for reception (Admisión acotada)", async () => {
     const context = createChatContext(reception, createPatientLookupDb(true));
     const result = await assertChatToolAuthorized(
       context,
@@ -348,7 +348,7 @@ describe("assertChatToolAuthorized — reception", () => {
       { patientId },
       patientId
     );
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: false, error: CHAT_ACCESS_DENIED_MESSAGE });
   });
 
   test("denies clinical allergies read", async () => {

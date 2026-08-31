@@ -21,6 +21,7 @@ export const PERMISSIONS = {
   IHCE_EXPORT: "ihce.export",
   AUDIT_READ: "audit.read",
   AUDIT_WRITE_INTERNAL: "audit.write_internal",
+  SCHEDULING_READ: "scheduling.read",
   SCHEDULING_MANAGE: "scheduling.manage",
   APPOINTMENTS_OVERRIDE: "appointments.override",
   ADMIN_USERS_READ: "admin.users.read",

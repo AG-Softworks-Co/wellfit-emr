@@ -19,6 +19,7 @@ const DEV_TEST_ACCOUNTS: ReadonlyArray<{ label: string; email: string }> = [
   { label: "Médico", email: "physician@wellfit.local" },
   { label: "Enfermera", email: "nurse@wellfit.local" },
   { label: "Recepción", email: "reception@wellfit.local" },
+  { label: "Supervisor Agenda", email: "scheduling-supervisor@wellfit.local" },
   { label: "Facturación", email: "billing@wellfit.local" },
   { label: "Auditor", email: "auditor@wellfit.local" },
   { label: "Seguridad", email: "security-admin@wellfit.local" },

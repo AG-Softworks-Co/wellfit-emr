@@ -7,10 +7,10 @@
 export const MINUTES_PER_DAY = 1440;
 
 export interface Interval {
-  /** Inclusive start, minutes from midnight. */
-  startMinute: number;
   /** Exclusive end, minutes from midnight. */
   endMinute: number;
+  /** Inclusive start, minutes from midnight. */
+  startMinute: number;
 }
 
 export interface NamedInterval extends Interval {
@@ -19,16 +19,18 @@ export interface NamedInterval extends Interval {
 }
 
 export interface ScheduleWindow extends Interval {
-  /** JS `getDay()` convention: 0 = Sunday … 6 = Saturday. */
-  weekday: number;
+  /** Minutos de desinfección/preparación tras cada consulta (0 = back-to-back). */
+  bufferMinutes?: number;
+  serviceUnitId: string | null;
   /** Slot granularity for candidate start times. */
   slotMinutes: number;
-  serviceUnitId: string | null;
+  /** JS `getDay()` convention: 0 = Sunday … 6 = Saturday. */
+  weekday: number;
 }
 
 export interface Slot extends Interval {
-  serviceUnitId: string | null;
   available: boolean;
+  serviceUnitId: string | null;
 }
 
 export interface BookingIssue {
@@ -37,8 +39,34 @@ export interface BookingIssue {
     | "outside_schedule"
     | "blocked"
     | "overlap"
-    | "patient_overlap";
+    | "patient_overlap"
+    | "buffer";
   message: string;
+}
+
+/**
+ * True cuando el intervalo solicitado invade el buffer de recuperación de una
+ * cita vecina. El buffer es simétrico: la consulta anterior no debe terminar a
+ * menos de `bufferMinutes` del inicio pedido, ni la siguiente debe empezar a
+ * menos de `bufferMinutes` del fin pedido.
+ */
+export function violatesBuffer(
+  requested: Interval,
+  occupied: NamedInterval[],
+  bufferMinutes: number
+): NamedInterval | undefined {
+  if (bufferMinutes <= 0) {
+    return;
+  }
+  return occupied.find(
+    (row) =>
+      // Cita previa que termina dentro del buffer previo al inicio pedido
+      (row.endMinute <= requested.startMinute &&
+        requested.startMinute - row.endMinute < bufferMinutes) ||
+      // Cita siguiente que empieza dentro del buffer posterior al fin pedido
+      (row.startMinute >= requested.endMinute &&
+        row.startMinute - requested.endMinute < bufferMinutes)
+  );
 }
 
 /** Half-open interval overlap. */
@@ -100,12 +128,12 @@ function formatWindow({ startMinute, endMinute }: Interval): string {
 }
 
 export interface ValidateBookingInput {
-  weekday: number;
-  startMinute: number;
-  durationMinutes: number;
-  windows: ScheduleWindow[];
-  blocks: NamedInterval[];
   appointments: NamedInterval[];
+  blocks: NamedInterval[];
+  durationMinutes: number;
+  startMinute: number;
+  weekday: number;
+  windows: ScheduleWindow[];
 }
 
 /**
@@ -133,10 +161,10 @@ export function validateBookingWindow(
     return issues;
   }
 
-  const fits = dayWindows.some(
+  const fittingWindow = dayWindows.find(
     (w) => input.startMinute >= w.startMinute && endMinute <= w.endMinute
   );
-  if (!fits) {
+  if (!fittingWindow) {
     issues.push({
       code: "outside_schedule",
       message: `Fuera del horario de atención (${dayWindows
@@ -166,20 +194,36 @@ export function validateBookingWindow(
     });
   }
 
+  const bufferMinutes = fittingWindow.bufferMinutes ?? 0;
+  const bufferViolation = violatesBuffer(
+    requested,
+    input.appointments,
+    bufferMinutes
+  );
+  if (bufferViolation) {
+    issues.push({
+      code: "buffer",
+      message: `El horario no respeta los ${bufferMinutes} min de preparación con ${
+        bufferViolation.label ? `${bufferViolation.label} ` : "la cita vecina "
+      }(${formatWindow(bufferViolation)}).`,
+    });
+  }
+
   return issues;
 }
 
 export interface GenerateDaySlotsInput {
-  windows: ScheduleWindow[];
-  blocks: NamedInterval[];
   appointments: NamedInterval[];
+  blocks: NamedInterval[];
   durationMinutes: number;
+  windows: ScheduleWindow[];
 }
 
 /**
  * Candidate slots at each window's granularity. A slot is available when the
- * full requested duration fits inside its window and does not overlap any
- * block or active appointment.
+ * full requested duration fits inside its window, does not overlap any block
+ * or active appointment, and respects the window's recovery buffer with its
+ * neighbours.
  */
 export function generateDaySlots(
   input: GenerateDaySlotsInput
@@ -187,6 +231,7 @@ export function generateDaySlots(
   const slots: Array<Slot & { weekday: number }> = [];
 
   for (const window of input.windows) {
+    const bufferMinutes = window.bufferMinutes ?? 0;
     for (
       let start = window.startMinute;
       start + input.durationMinutes <= window.endMinute;
@@ -198,7 +243,8 @@ export function generateDaySlots(
       };
       const available = !(
         input.blocks.some((b) => overlaps(requested, b)) ||
-        input.appointments.some((a) => overlaps(requested, a))
+        input.appointments.some((a) => overlaps(requested, a)) ||
+        violatesBuffer(requested, input.appointments, bufferMinutes)
       );
 
       slots.push({

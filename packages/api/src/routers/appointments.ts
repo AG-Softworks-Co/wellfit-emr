@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import {
   appointment,
   appointmentType,
+  encounter,
   practitionerSchedule,
   scheduleBlock,
 } from "@wellfit-emr/db/schema/clinical";
@@ -342,6 +343,7 @@ async function collectBookingIssues(
     startMinute: number;
     endMinute: number;
     slotMinutes: number;
+    bufferMinutes: number;
     serviceUnitId: string | null;
   }>;
 
@@ -351,6 +353,7 @@ async function collectBookingIssues(
     endMinute: row.endMinute,
     slotMinutes: row.slotMinutes,
     serviceUnitId: row.serviceUnitId,
+    bufferMinutes: row.bufferMinutes,
   }));
 
   const blockRows = (await db
@@ -976,6 +979,141 @@ const completeAppointmentProcedure = permissionProcedure(
     return updated;
   });
 
+const confirmAppointmentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
+  .input(appointmentIdSchema)
+  .output(appointmentSchema)
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Appointment not found." });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_WRITE
+    );
+
+    if (existing.status !== "scheduled") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Cannot confirm an appointment with status ${existing.status}.`,
+      });
+    }
+
+    const [updated] = await context.db
+      .update(appointment)
+      .set({ status: "confirmed" })
+      .where(eq(appointment.id, input.id))
+      .returning();
+
+    if (!updated) {
+      throw new ORPCError("NOT_FOUND", { message: "Appointment not found." });
+    }
+
+    recordAuditEventSafe(context, {
+      actionCode: "appointment.confirm",
+      entityId: updated.id,
+      entityType: "appointment",
+      patientId: updated.patientId,
+      resultCode: "success",
+    });
+
+    return updated;
+  });
+
+const startEncounterSchema = z.object({
+  id: nonEmptyStringSchema,
+  serviceUnitId: nonEmptyStringSchema,
+  encounterClass: z.string().min(1).default("01"),
+  careModality: z.string().min(1).default("01"),
+});
+
+/**
+ * Abre la atención clínica desde la cita y la vincula en una sola transacción
+ * (`appointment.encounter_id`), cerrando el circuito agenda → expediente.
+ * Idempotente: si la cita ya tiene atención, devuelve la existente.
+ */
+const startEncounterAppointmentProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
+  .input(startEncounterSchema)
+  .output(
+    z.object({
+      encounterId: z.string(),
+      appointmentId: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Appointment not found." });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.ENCOUNTERS_WRITE
+    );
+
+    if (existing.encounterId) {
+      return {
+        encounterId: existing.encounterId,
+        appointmentId: input.id,
+      };
+    }
+    if (existing.status === "cancelled") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "La cita está cancelada.",
+      });
+    }
+
+    const encounterId = crypto.randomUUID();
+
+    await context.db.transaction(async (tx) => {
+      await tx.insert(encounter).values({
+        id: encounterId,
+        patientId: existing.patientId,
+        siteId: existing.siteId,
+        serviceUnitId: input.serviceUnitId,
+        encounterType: "clinical",
+        encounterClass: input.encounterClass,
+        careModality: input.careModality,
+        reasonForVisit: existing.reason,
+        startedAt: new Date(),
+        status: "in-progress",
+      });
+
+      await tx
+        .update(appointment)
+        .set({ encounterId, status: "in-progress" })
+        .where(eq(appointment.id, input.id));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "appointment.start_encounter",
+      entityType: "encounter",
+      entityId: encounterId,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+
+    return { encounterId, appointmentId: input.id };
+  });
+
 const getAvailableSlotsProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_READ
 )
@@ -1113,6 +1251,7 @@ const getAvailableSlotsProcedure = permissionProcedure(
           endMinute: row.endMinute,
           slotMinutes: row.slotMinutes,
           serviceUnitId: row.serviceUnitId,
+          bufferMinutes: row.bufferMinutes,
         })),
         blocks: toDayIntervals(
           day,
@@ -1147,11 +1286,13 @@ export interface AppointmentsRouter extends Record<string, AnyRouter> {
   cancel: typeof cancelAppointmentProcedure;
   checkIn: typeof checkInAppointmentProcedure;
   complete: typeof completeAppointmentProcedure;
+  confirm: typeof confirmAppointmentProcedure;
   create: typeof createAppointmentProcedure;
   get: typeof getAppointmentProcedure;
   getAvailableSlots: typeof getAvailableSlotsProcedure;
   list: typeof listAppointmentsProcedure;
   markNoShow: typeof markNoShowProcedure;
+  startEncounter: typeof startEncounterAppointmentProcedure;
   update: typeof updateAppointmentProcedure;
 }
 
@@ -1159,10 +1300,12 @@ export const appointmentsRouter: AppointmentsRouter = {
   cancel: cancelAppointmentProcedure,
   checkIn: checkInAppointmentProcedure,
   complete: completeAppointmentProcedure,
+  confirm: confirmAppointmentProcedure,
   create: createAppointmentProcedure,
   get: getAppointmentProcedure,
   getAvailableSlots: getAvailableSlotsProcedure,
   list: listAppointmentsProcedure,
   markNoShow: markNoShowProcedure,
+  startEncounter: startEncounterAppointmentProcedure,
   update: updateAppointmentProcedure,
 };

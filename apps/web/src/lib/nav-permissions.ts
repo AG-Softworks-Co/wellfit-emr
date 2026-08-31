@@ -12,11 +12,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/chat": PERMISSIONS.PATIENTS_READ,
   "/patients": PERMISSIONS.PATIENTS_READ,
   "/appointments": {
-    any: [
-      PERMISSIONS.ENCOUNTERS_READ,
-      PERMISSIONS.ENCOUNTERS_WRITE,
-      PERMISSIONS.PATIENTS_READ,
-    ],
+    any: [PERMISSIONS.SCHEDULING_READ, PERMISSIONS.PATIENTS_READ],
   },
   "/appointments/settings": PERMISSIONS.SCHEDULING_MANAGE,
   "/encounters": PERMISSIONS.ENCOUNTERS_READ,

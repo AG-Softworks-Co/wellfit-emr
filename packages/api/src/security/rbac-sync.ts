@@ -50,7 +50,11 @@ const ROLE_CATALOG: Record<
     scope: "site",
   },
   [CLINICAL_ROLES.RECEPTION]: {
-    name: "Recepción",
+    name: "Admisión",
+    scope: "site",
+  },
+  [CLINICAL_ROLES.SCHEDULING_SUPERVISOR]: {
+    name: "Supervisor de Agenda",
     scope: "site",
   },
   [CLINICAL_ROLES.BILLING]: {
@@ -78,6 +82,8 @@ const ROLE_CATALOG: Record<
 const RESOURCE_LABELS: Record<string, string> = {
   patients: "Pacientes",
   encounters: "Atenciones",
+  scheduling: "Agenda",
+  appointments: "Citas",
   clinical_records: "Registros clínicos",
   clinical_documents: "Documentos clínicos",
   attachments: "Anexos",

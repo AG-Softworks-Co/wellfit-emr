@@ -177,10 +177,13 @@ describe("enforcePermission — physician vs reception vs no roles", () => {
     );
   });
 
-  test("reception can write encounters", () => {
+  test("reception (Admisión) can write patients but not encounters", () => {
     expect(() =>
-      enforcePermission(enforceContext, reception, PERMISSIONS.ENCOUNTERS_WRITE)
+      enforcePermission(enforceContext, reception, PERMISSIONS.PATIENTS_WRITE)
     ).not.toThrow();
+    expectForbidden(() =>
+      enforcePermission(enforceContext, reception, PERMISSIONS.ENCOUNTERS_WRITE)
+    );
   });
 
   test("authenticated user without clinical roles cannot read PHI", () => {

@@ -1,16 +1,23 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
+import { getTableName } from "drizzle-orm";
 
 import type { Context } from "../context";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES } from "../security/permissions";
 import { appRouter } from "./index";
+
 interface SchedulingClient {
   scheduling: {
+    availability: {
+      filters(input: unknown): Promise<unknown>;
+      search(input: unknown): Promise<unknown>;
+    };
     blocks: {
       create(input: unknown): Promise<unknown>;
       delete(input: unknown): Promise<unknown>;
       list(input: unknown): Promise<unknown>;
+      previewImpact(input: unknown): Promise<unknown>;
     };
     schedules: {
       create(input: unknown): Promise<unknown>;
@@ -34,23 +41,27 @@ interface MockDb {
 
 const session = {
   user: {
-    email: "reception@example.com",
+    email: "supervisor@example.com",
     id: "staff-id",
-    name: "Reception",
+    name: "Supervisor",
   },
 };
 
 const scheduleRecord = {
+  bufferMinutes: 0,
   createdAt: new Date("2026-04-24T00:00:00.000Z"),
   createdBy: "staff-id",
   effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
   effectiveTo: null,
   endMinute: 720,
   id: "schedule-id",
+  modality: "presencial",
   practitionerId: "practitioner-id",
   serviceUnitId: null,
   siteId: "site-id",
   slotMinutes: 30,
+  specialtyCode: null,
+  specialtyName: null,
   startMinute: 480,
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
   weekday: 1,
@@ -58,9 +69,9 @@ const scheduleRecord = {
 
 const testOrganizationId = "test-organization-id";
 
-function receptionActorForTests(userId = "staff-id") {
+function supervisorActorForTests(userId = "staff-id") {
   return {
-    ...actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+    ...actorFromRoleMatrix(CLINICAL_ROLES.SCHEDULING_SUPERVISOR, {
       siteId: null,
       userId,
     }),
@@ -100,7 +111,7 @@ function createMockContext(db: MockDb): Context {
     db,
     headers: new Headers(),
     session,
-    actor: receptionActorForTests("staff-id"),
+    actor: supervisorActorForTests("staff-id"),
   } as unknown as Context;
 }
 
@@ -344,7 +355,7 @@ describe("schedulingRouter", () => {
       expect(result).toEqual(typeRecord);
     });
 
-    test("lists appointment types (readable with patients.read)", async () => {
+    test("lists appointment types (readable with scheduling.read)", async () => {
       const orderBy = mock(async () => [typeRecord]);
       const from = mock(() => ({ orderBy }));
       const select = mock(() => ({ from }));
@@ -370,6 +381,197 @@ describe("schedulingRouter", () => {
       });
 
       expect(result).toMatchObject({ active: false });
+    });
+  });
+
+  describe("availability.filters", () => {
+    test("returns distinct specialties and modalities for the site", async () => {
+      const rows = [
+        {
+          modality: "presencial",
+          specialtyCode: "MEDGEN",
+          specialtyName: "Medicina General",
+        },
+        {
+          modality: "telemedicina",
+          specialtyCode: "MEDGEN",
+          specialtyName: "Medicina General",
+        },
+        {
+          modality: "presencial",
+          specialtyCode: null,
+          specialtyName: null,
+        },
+      ];
+      const where = mock(async () => rows);
+      const from = mock(() => ({ where }));
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return createSiteLookupSelect();
+        }
+        return { from };
+      });
+      const db = { insert: mock(), select };
+      const client = createSchedulingClient(db);
+
+      const result = await client.scheduling.availability.filters({
+        siteId: "site-id",
+      });
+
+      expect(result).toEqual({
+        modalities: ["presencial", "telemedicina"],
+        specialties: [{ code: "MEDGEN", name: "Medicina General" }],
+      });
+    });
+  });
+
+  describe("availability.search", () => {
+    test("returns PHI-free candidate slots per day for the range", async () => {
+      const day = new Date(2026, 8, 1); // local Tuesday-ish
+      const weekday = day.getDay();
+      const scheduleRow = {
+        schedule: {
+          bufferMinutes: 0,
+          effectiveFrom: new Date(2026, 0, 1),
+          effectiveTo: null,
+          endMinute: 570,
+          id: "s1",
+          modality: "presencial",
+          practitionerId: "p1",
+          serviceUnitId: null,
+          siteId: "site-id",
+          slotMinutes: 30,
+          specialtyCode: null,
+          specialtyName: null,
+          startMinute: 480,
+          weekday,
+        },
+        practitionerName: "Dra. Test",
+      };
+      const appointmentRow = {
+        id: "a1",
+        practitionerId: "p1",
+        scheduledAt: new Date(
+          day.getFullYear(),
+          day.getMonth(),
+          day.getDate(),
+          8,
+          30
+        ),
+        durationMinutes: 30,
+      };
+      const blockRow = {
+        // Fuera del rango: no debe aparecer
+        id: "b1",
+        practitionerId: null,
+        siteId: "site-id",
+        startsAt: new Date(2026, 8, 30, 9, 0),
+        endsAt: new Date(2026, 8, 30, 10, 0),
+      };
+
+      const from = mock((table: unknown) => {
+        const name = getTableName(table as Parameters<typeof getTableName>[0]);
+        if (name === "practitioner_schedule") {
+          return {
+            leftJoin: mock(() => ({
+              where: mock(async () => [scheduleRow]),
+            })),
+          };
+        }
+        if (name === "schedule_block") {
+          return { where: mock(async () => [blockRow]) };
+        }
+        if (name === "appointment") {
+          return { where: mock(async () => [appointmentRow]) };
+        }
+        return { where: mock(async () => []) };
+      });
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return createSiteLookupSelect();
+        }
+        return { from };
+      });
+      const db = { insert: mock(), select };
+      const client = createSchedulingClient(db);
+
+      const result = (await client.scheduling.availability.search({
+        durationMinutes: 30,
+        fromDate: new Date(day.getFullYear(), day.getMonth(), day.getDate()),
+        siteId: "site-id",
+        toDate: new Date(day.getFullYear(), day.getMonth(), day.getDate()),
+      })) as {
+        days: {
+          date: string;
+          slots: Record<string, unknown>[];
+        }[];
+      };
+
+      expect(result.days).toHaveLength(1);
+      const slots = result.days[0]?.slots ?? [];
+      expect(slots).toHaveLength(3);
+      // Candidato a las 08:00 disponible, 08:30 ocupado por la cita activa.
+      expect(slots.map((slot) => slot.available)).toEqual([true, false, true]);
+      // PHI-free: nunca se expone data del paciente.
+      expect(slots[0]).not.toHaveProperty("patientId");
+      expect(slots[0]).not.toHaveProperty("patientName");
+      expect(slots[0]).not.toHaveProperty("appointmentReason");
+      expect(slots[0]).toMatchObject({
+        practitionerId: "p1",
+        practitionerName: "Dra. Test",
+      });
+    });
+  });
+
+  describe("blocks.previewImpact", () => {
+    test("counts active appointments overlapping the block without PHI", async () => {
+      const rows = [
+        {
+          durationMinutes: 30,
+          id: "a1",
+          practitionerId: "p1",
+          scheduledAt: new Date("2026-09-01T13:30:00.000Z"),
+        },
+        {
+          durationMinutes: 30,
+          id: "a2",
+          practitionerId: "p2",
+          scheduledAt: new Date("2026-09-01T14:30:00.000Z"),
+        },
+        {
+          durationMinutes: 30,
+          id: "a3",
+          practitionerId: null,
+          scheduledAt: new Date("2026-09-01T15:30:00.000Z"),
+        },
+      ];
+      const where = mock(async () => rows);
+      const from = mock(() => ({ where }));
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return createSiteLookupSelect();
+        }
+        return { from };
+      });
+      const db = { insert: mock(), select };
+      const client = createSchedulingClient(db);
+
+      const result = await client.scheduling.blocks.previewImpact({
+        endsAt: "2026-09-01T18:00:00.000Z",
+        siteId: "site-id",
+        startsAt: "2026-09-01T12:00:00.000Z",
+      });
+
+      expect(result).toEqual({
+        affectedAppointments: 3,
+        affectedPractitioners: 2,
+        appointments: rows.map((row) => ({
+          id: row.id,
+          practitionerId: row.practitionerId,
+          scheduledAt: row.scheduledAt,
+          durationMinutes: row.durationMinutes,
+        })),
+      });
     });
   });
 });

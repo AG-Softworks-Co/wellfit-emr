@@ -1,13 +1,25 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import {
+  appointment,
   appointmentType,
   practitionerSchedule,
   scheduleBlock,
 } from "@wellfit-emr/db/schema/clinical";
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
-
 import { recordAuditEventSafe } from "../security/audit";
 import { requireSiteAccess } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
@@ -15,21 +27,34 @@ import {
   permissionProcedure,
   siteScopedProcedure,
 } from "../security/procedures";
+import {
+  ACTIVE_APPOINTMENT_STATUSES,
+  computeAvailabilityForRange,
+  loadAvailabilityFilters,
+} from "../services/availability";
 
 const nonEmptyStringSchema = z.string().min(1);
 
 const weekdaySchema = z.number().int().min(0).max(6);
 const minuteSchema = z.number().int().min(0).max(1440);
 
+const modalitySchema = z
+  .enum(["presencial", "telemedicina", "domiciliaria"])
+  .default("presencial");
+
 const scheduleSchema = z.object({
   id: z.string(),
   practitionerId: z.string(),
   siteId: z.string(),
   serviceUnitId: z.string().nullable(),
+  specialtyCode: z.string().nullable(),
+  specialtyName: z.string().nullable(),
+  modality: z.string(),
   weekday: weekdaySchema,
   startMinute: minuteSchema,
   endMinute: minuteSchema,
   slotMinutes: z.number().int().min(5).max(240),
+  bufferMinutes: z.number().int().min(0).max(120),
   effectiveFrom: z.date(),
   effectiveTo: z.date().nullable(),
   createdBy: z.string(),
@@ -41,10 +66,14 @@ const createScheduleSchema = z.object({
   practitionerId: nonEmptyStringSchema,
   siteId: nonEmptyStringSchema,
   serviceUnitId: nonEmptyStringSchema.nullable().optional(),
+  specialtyCode: nonEmptyStringSchema.nullable().optional(),
+  specialtyName: nonEmptyStringSchema.nullable().optional(),
+  modality: modalitySchema,
   weekday: weekdaySchema,
   startMinute: minuteSchema,
   endMinute: minuteSchema,
   slotMinutes: z.number().int().min(5).max(240).default(30),
+  bufferMinutes: z.number().int().min(0).max(120).default(0),
   effectiveFrom: z.coerce.date().default(() => new Date()),
   effectiveTo: z.coerce.date().nullable().optional(),
 });
@@ -52,10 +81,14 @@ const createScheduleSchema = z.object({
 const updateScheduleSchema = z.object({
   id: nonEmptyStringSchema,
   serviceUnitId: nonEmptyStringSchema.nullable().optional(),
+  specialtyCode: nonEmptyStringSchema.nullable().optional(),
+  specialtyName: nonEmptyStringSchema.nullable().optional(),
+  modality: modalitySchema.optional(),
   weekday: weekdaySchema.optional(),
   startMinute: minuteSchema.optional(),
   endMinute: minuteSchema.optional(),
   slotMinutes: z.number().int().min(5).max(240).optional(),
+  bufferMinutes: z.number().int().min(0).max(120).optional(),
   effectiveFrom: z.coerce.date().optional(),
   effectiveTo: z.coerce.date().nullable().optional(),
 });
@@ -147,10 +180,14 @@ const createScheduleProcedure = permissionProcedure(
         practitionerId: input.practitionerId,
         siteId: input.siteId,
         serviceUnitId: input.serviceUnitId ?? null,
+        specialtyCode: input.specialtyCode ?? null,
+        specialtyName: input.specialtyName ?? null,
+        modality: input.modality,
         weekday: input.weekday,
         startMinute: input.startMinute,
         endMinute: input.endMinute,
         slotMinutes: input.slotMinutes,
+        bufferMinutes: input.bufferMinutes,
         effectiveFrom: input.effectiveFrom,
         effectiveTo: input.effectiveTo ?? null,
         createdBy: context.session.user.id,
@@ -296,7 +333,7 @@ const listSchedulesProcedure = permissionProcedure(
       );
   });
 
-const listBlocksProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_MANAGE)
+const listBlocksProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
   .input(listBlocksSchema)
   .output(z.array(blockSchema))
   .handler(async ({ context, input }) => {
@@ -410,7 +447,7 @@ const deleteBlockProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_MANAGE)
     return deleted;
   });
 
-const listTypesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+const listTypesProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
   .output(z.array(appointmentTypeSchema))
   .handler(({ context }) =>
     context.db.select().from(appointmentType).orderBy(asc(appointmentType.name))
@@ -467,11 +504,209 @@ const updateTypeProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_MANAGE)
     return updated;
   });
 
+// ─── Disponibilidad (Admisión) ──────────────────────────────────────────────
+
+const searchAvailabilitySchema = z.object({
+  siteId: nonEmptyStringSchema,
+  practitionerId: nonEmptyStringSchema.optional(),
+  serviceUnitId: nonEmptyStringSchema.nullable().optional(),
+  specialtyCode: nonEmptyStringSchema.nullable().optional(),
+  modality: modalitySchema.optional(),
+  typeId: nonEmptyStringSchema.optional(),
+  durationMinutes: z.number().int().min(5).max(480).optional(),
+  fromDate: z.coerce.date(),
+  toDate: z.coerce.date(),
+});
+
+const availabilitySlotSchema = z.object({
+  startMinute: z.number(),
+  endMinute: z.number(),
+  serviceUnitId: z.string().nullable(),
+  practitionerId: z.string(),
+  practitionerName: z.string(),
+  specialtyName: z.string().nullable(),
+  modality: z.string(),
+  available: z.boolean(),
+});
+
+const availabilityDaySchema = z.object({
+  date: z.string(),
+  weekday: z.number(),
+  slots: z.array(availabilitySlotSchema),
+});
+
+const searchAvailabilityResponseSchema = z.object({
+  durationMinutes: z.number(),
+  days: z.array(availabilityDaySchema),
+});
+
+/**
+ * Motor de la pantalla de admisión: devuelve los cupos candidatos por día y
+ * profesional (disponible/ocupado) para el rango pedido. PHI-free: nunca
+ * expone datos de paciente. Nunca ofrece cupos pasados.
+ */
+const searchAvailabilityProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(searchAvailabilitySchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as z.infer<typeof searchAvailabilitySchema>).siteId
+    )
+  )
+  .output(searchAvailabilityResponseSchema)
+  .handler(async ({ context, input }) => {
+    let durationMinutes = input.durationMinutes;
+    if (input.typeId) {
+      const [type] = await context.db
+        .select()
+        .from(appointmentType)
+        .where(eq(appointmentType.id, input.typeId))
+        .limit(1);
+      if (!type?.active) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Tipo de cita no válido.",
+        });
+      }
+      durationMinutes ??= type.defaultDurationMinutes;
+    }
+    durationMinutes ??= 30;
+
+    return computeAvailabilityForRange(context.db, {
+      siteId: input.siteId,
+      practitionerId: input.practitionerId,
+      serviceUnitId: input.serviceUnitId ?? null,
+      specialtyCode: input.specialtyCode ?? null,
+      modality: input.modality ?? null,
+      durationMinutes,
+      fromDate: input.fromDate,
+      toDate: input.toDate,
+      skipPast: true,
+    });
+  });
+
+const listFiltersSchema = z.object({ siteId: nonEmptyStringSchema });
+
+/** Especialidades y modalidades activas en las parrillas del sitio (filtros en cascada). */
+const listFiltersProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(listFiltersSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as z.infer<typeof listFiltersSchema>).siteId
+    )
+  )
+  .output(
+    z.object({
+      specialties: z.array(z.object({ code: z.string(), name: z.string() })),
+      modalities: z.array(z.string()),
+    })
+  )
+  .handler(({ context, input }) =>
+    loadAvailabilityFilters(context.db, input.siteId)
+  );
+
+// ─── Análisis de impacto de bloqueos ────────────────────────────────────────
+
+const previewBlockImpactSchema = z.object({
+  siteId: nonEmptyStringSchema,
+  practitionerId: nonEmptyStringSchema.nullable().optional(),
+  startsAt: z.coerce.date(),
+  endsAt: z.coerce.date(),
+});
+
+const blockImpactAppointmentSchema = z.object({
+  id: z.string(),
+  scheduledAt: z.date(),
+  durationMinutes: z.number(),
+  practitionerId: z.string().nullable(),
+});
+
+const blockImpactSchema = z.object({
+  affectedAppointments: z.number(),
+  affectedPractitioners: z.number(),
+  appointments: z.array(blockImpactAppointmentSchema),
+});
+
+/**
+ * Impacto de un bloqueo propuesto: cuenta las citas activas que lo solapan.
+ * Devuelve solo ids y horarios (sin PHI) para confirmar la acción destructiva.
+ */
+const previewBlockImpactProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(previewBlockImpactSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_MANAGE,
+      (input) => (input as z.infer<typeof previewBlockImpactSchema>).siteId
+    )
+  )
+  .output(blockImpactSchema)
+  .handler(async ({ context, input }) => {
+    if (input.startsAt.getTime() >= input.endsAt.getTime()) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El inicio del bloque debe ser anterior al fin.",
+      });
+    }
+
+    const rows = await context.db
+      .select({
+        id: appointment.id,
+        scheduledAt: appointment.scheduledAt,
+        durationMinutes: appointment.durationMinutes,
+        practitionerId: appointment.practitionerId,
+      })
+      .from(appointment)
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          inArray(appointment.status, [...ACTIVE_APPOINTMENT_STATUSES]),
+          lt(appointment.scheduledAt, input.endsAt),
+          gt(
+            sql`${appointment.scheduledAt} + ${appointment.durationMinutes} * 60000`,
+            input.startsAt
+          ),
+          input.practitionerId
+            ? or(
+                isNull(appointment.practitionerId),
+                eq(appointment.practitionerId, input.practitionerId)
+              )
+            : undefined
+        )
+      );
+
+    const affectedPractitioners = new Set(
+      rows
+        .map((row) => row.practitionerId)
+        .filter((practitionerId): practitionerId is string =>
+          Boolean(practitionerId)
+        )
+    ).size;
+
+    return {
+      affectedAppointments: rows.length,
+      affectedPractitioners,
+      appointments: rows.map((row) => ({
+        id: row.id,
+        scheduledAt: row.scheduledAt,
+        durationMinutes: row.durationMinutes,
+        practitionerId: row.practitionerId,
+      })),
+    };
+  });
+
 export interface SchedulingRouter extends Record<string, AnyRouter> {
+  availability: {
+    filters: typeof listFiltersProcedure;
+    search: typeof searchAvailabilityProcedure;
+  };
   blocks: {
     create: typeof createBlockProcedure;
     delete: typeof deleteBlockProcedure;
     list: typeof listBlocksProcedure;
+    previewImpact: typeof previewBlockImpactProcedure;
   };
   schedules: {
     create: typeof createScheduleProcedure;
@@ -487,10 +722,15 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
 }
 
 export const schedulingRouter: SchedulingRouter = {
+  availability: {
+    filters: listFiltersProcedure,
+    search: searchAvailabilityProcedure,
+  },
   blocks: {
     create: createBlockProcedure,
     delete: deleteBlockProcedure,
     list: listBlocksProcedure,
+    previewImpact: previewBlockImpactProcedure,
   },
   schedules: {
     create: createScheduleProcedure,

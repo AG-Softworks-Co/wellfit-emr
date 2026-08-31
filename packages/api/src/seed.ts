@@ -178,7 +178,12 @@ const ROLE_TEST_USERS: ReadonlyArray<{
   {
     role: CLINICAL_ROLES.RECEPTION,
     email: "reception@wellfit.local",
-    name: "Test Recepción",
+    name: "Test Admisión",
+  },
+  {
+    role: CLINICAL_ROLES.SCHEDULING_SUPERVISOR,
+    email: "scheduling-supervisor@wellfit.local",
+    name: "Test Supervisor Agenda",
   },
   {
     role: CLINICAL_ROLES.BILLING,
@@ -2929,25 +2934,61 @@ async function createSchedulingData(facility: FacilityContext): Promise<void> {
   }
   log("SCHEDULING", `Appointment types: ${types.length}`);
 
-  // Weekly template: Mon–Fri 08:00–12:00 and 14:00–18:00 (30-min slots) for the
-  // first practitioners, so the day view has a realistic agenda.
+  // Weekly templates: Mon–Fri 08:00–12:00 and 14:00–18:00 for the first
+  // practitioners, con especialidad, modalidad y buffer (p. ej. 10 min de
+  // preparación en la jornada de la tarde) para la demo del calendario.
+  const SPECIALTY_CODES: Record<string, string> = {
+    "Medicina Interna": "MEDINT",
+    Cardiología: "CARDIO",
+    Pediatría: "PEDIAT",
+    Dermatología: "DERMAT",
+    "Medicina General": "MEDGEN",
+    Psiquiatría: "PSIQUI",
+    Gastroenterología: "GASTRO",
+    "Ginecología y Obstetricia": "GINOBS",
+  };
   const weekdays = [1, 2, 3, 4, 5];
-  const shifts: [number, number][] = [
-    [480, 720], // 08:00–12:00
-    [840, 1020], // 14:00–18:00
+  const shifts: Array<{
+    bufferMinutes: number;
+    endMinute: number;
+    modality: "presencial" | "telemedicina" | "domiciliaria";
+    startMinute: number;
+  }> = [
+    {
+      bufferMinutes: 0,
+      endMinute: 720,
+      modality: "presencial",
+      startMinute: 480, // 08:00–12:00
+    },
+    {
+      bufferMinutes: 10,
+      endMinute: 1020,
+      modality: "presencial",
+      startMinute: 840, // 14:00–18:00
+    },
   ];
   let scheduleCount = 0;
   for (const practitioner of facility.practitioners.slice(0, 4)) {
-    for (const weekday of weekdays) {
-      for (const [startMinute, endMinute] of shifts) {
+    const specialtyCode = SPECIALTY_CODES[practitioner.specialty] ?? null;
+    for (const [shiftIndex, shift] of shifts.entries()) {
+      // Una parrilla de telemedicina para el segundo profesional (demo de filtros).
+      const modality =
+        practitioner.specialty === "Cardiología" && shiftIndex === 1
+          ? "telemedicina"
+          : shift.modality;
+      for (const weekday of weekdays) {
         await client.scheduling.schedules.create({
           practitionerId: practitioner.id,
           siteId: facility.siteId,
           serviceUnitId: facility.serviceUnitId,
+          specialtyCode,
+          specialtyName: practitioner.specialty,
+          modality,
           weekday,
-          startMinute,
-          endMinute,
+          startMinute: shift.startMinute,
+          endMinute: shift.endMinute,
           slotMinutes: 30,
+          bufferMinutes: shift.bufferMinutes,
         });
         scheduleCount++;
       }
@@ -2955,7 +2996,7 @@ async function createSchedulingData(facility: FacilityContext): Promise<void> {
   }
   log(
     "SCHEDULING",
-    `Weekly schedules: ${scheduleCount} rows (4 practitioners, Mon–Fri)`
+    `Weekly schedules: ${scheduleCount} rows (4 practitioners, Mon–Fri, 2 turnos)`
   );
 
   const demoPractitioner = facility.practitioners[0];
@@ -2970,6 +3011,115 @@ async function createSchedulingData(facility: FacilityContext): Promise<void> {
     });
     log("SCHEDULING", `Demo block for ${demoPractitioner.fullName}`);
   }
+}
+
+/**
+ * Citas futuras para la demo de inversores: pueblan el calendario día/semana y
+ * la consola de admisión con actividad real de los próximos días hábiles.
+ * Se crean vía `appointments.create` con `override: true` (auditado) porque
+ * reproducen una agenda ya consolidada.
+ */
+async function createFutureDemoAppointments(
+  facility: FacilityContext,
+  patientIds: string[]
+): Promise<number> {
+  log("SCHEDULING", "Creating future demo appointments (investor demo)...");
+  const client = getClient();
+
+  const types = (await client.scheduling.types.list({})) as Array<{
+    id: string;
+    name: string;
+    defaultDurationMinutes: number;
+  }>;
+  const typeByName = new Map(types.map((type) => [type.name, type]));
+  const consulta = typeByName.get("Consulta nueva");
+  const control = typeByName.get("Control");
+  const procedimiento = typeByName.get("Procedimiento");
+  if (!(consulta && control && procedimiento)) {
+    log("SCHEDULING", "Skipping demo appointments: types not found.");
+    return 0;
+  }
+
+  const practitioners = facility.practitioners.slice(0, 4);
+  const patients = patientIds.slice(0, 6);
+  if (practitioners.length === 0 || patients.length === 0) {
+    return 0;
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // Próximos 5 días hábiles (incluye hoy para la consola de admisión).
+  const days: Date[] = [];
+  for (let offset = 0; days.length < 5; offset++) {
+    const day = new Date(today);
+    day.setDate(day.getDate() + offset);
+    if (day.getDay() === 0 || day.getDay() === 6) {
+      continue;
+    }
+    days.push(day);
+  }
+
+  // Jornada típica: control corto, consulta nueva, consulta de control y
+  // procedimiento — rotando profesional y paciente por día.
+  const slots: Array<{
+    hour: number;
+    minute: number;
+    type: { id: string };
+    reason: string;
+  }> = [
+    {
+      hour: 8,
+      minute: 0,
+      type: control,
+      reason: "Control de paciente crónico",
+    },
+    { hour: 9, minute: 30, type: consulta, reason: "Consulta de valoración" },
+    { hour: 11, minute: 0, type: consulta, reason: "Consulta de seguimiento" },
+    { hour: 15, minute: 0, type: procedimiento, reason: "Procedimiento menor" },
+  ];
+
+  let created = 0;
+  let firstTodayAppointmentId: string | null = null;
+
+  for (const [dayIndex, day] of days.entries()) {
+    for (const [slotIndex, slot] of slots.entries()) {
+      const practitioner =
+        practitioners[(dayIndex + slotIndex) % practitioners.length];
+      const patientId = patients[(dayIndex + slotIndex) % patients.length];
+      if (!(practitioner && patientId)) {
+        continue;
+      }
+
+      const scheduledAt = new Date(day);
+      scheduledAt.setHours(slot.hour, slot.minute, 0, 0);
+
+      const createdAppointment = await client.appointments.create({
+        patientId,
+        practitionerId: practitioner.id,
+        siteId: facility.siteId,
+        serviceUnitId: facility.serviceUnitId,
+        typeId: slot.type.id,
+        scheduledAt,
+        reason: slot.reason,
+        notes: null,
+        override: true,
+        overrideReason: "Seed demo inversores",
+      });
+      created += 1;
+      if (dayIndex === 0 && slotIndex === 0) {
+        firstTodayAppointmentId = createdAppointment.id;
+      }
+    }
+  }
+
+  // Una cita confirmada hoy para la demo del ciclo de vida.
+  if (firstTodayAppointmentId) {
+    await client.appointments.confirm({ id: firstTodayAppointmentId });
+  }
+
+  log("SCHEDULING", `Future demo appointments: ${created}`);
+  return created;
 }
 
 // ─── Main Seed Runner ───────────────────────────────────────────────────────
@@ -3062,10 +3212,22 @@ export async function runSeed(
 
   const totals = createEmptySeedResult();
 
+  const demoPatientIds: string[] = [];
   for (const [index, narrative] of narratives.entries()) {
-    const { stats } = await createPatientData(narrative, facility, index);
+    const { patientId, stats } = await createPatientData(
+      narrative,
+      facility,
+      index
+    );
+    demoPatientIds.push(patientId);
     addSeedStats(totals, stats);
   }
+
+  // Citas futuras en la agenda para la demo (calendario + consola de admisión).
+  totals.appointmentsCreated += await createFutureDemoAppointments(
+    facility,
+    demoPatientIds
+  );
 
   totals.ripsExportsCreated = await createRipsExportsForPayers(
     facility,

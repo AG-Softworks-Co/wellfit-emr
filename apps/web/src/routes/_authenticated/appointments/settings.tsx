@@ -17,7 +17,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wellfit-emr/ui/components/select";
-import { CalendarClock, Plus, Settings, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  Plus,
+  Settings,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -31,6 +38,35 @@ export const Route = createFileRoute("/_authenticated/appointments/settings")({
 });
 
 const DAY_LABELS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+const SPECIALTY_OPTIONS: ReadonlyArray<{ code: string; name: string }> = [
+  { code: "MEDGEN", name: "Medicina General" },
+  { code: "MEDFAM", name: "Medicina Familiar" },
+  { code: "MEDINT", name: "Medicina Interna" },
+  { code: "PEDIAT", name: "Pediatría" },
+  { code: "GINOBS", name: "Ginecología y Obstetricia" },
+  { code: "CIRGEN", name: "Cirugía General" },
+  { code: "ORTOPE", name: "Ortopedia y Traumatología" },
+  { code: "CARDIO", name: "Cardiología" },
+  { code: "DERMAT", name: "Dermatología" },
+  { code: "PSIQUI", name: "Psiquiatría" },
+  { code: "NUTRIC", name: "Nutrición y Dietética" },
+  { code: "ENFERM", name: "Enfermería" },
+];
+
+const MODALITY_OPTIONS = [
+  "presencial",
+  "telemedicina",
+  "domiciliaria",
+] as const;
+
+function modalityLabel(modality: string): string {
+  return modality === "presencial"
+    ? "Presencial"
+    : modality === "telemedicina"
+      ? "Telemedicina"
+      : "Domiciliaria";
+}
 
 function timeToMinute(time: string): number {
   const [hours, minutes] = time
@@ -172,10 +208,13 @@ function SchedulingSettingsPage() {
   }, []);
 
   const [newSchedule, setNewSchedule] = useState({
-    weekday: 1,
+    bufferMinutes: 0,
+    modality: "presencial" as (typeof MODALITY_OPTIONS)[number],
+    specialtyCode: "",
     startTime: "08:00",
     endTime: "12:00",
     slotMinutes: 30,
+    weekday: 1,
   });
 
   function handleAddSchedule() {
@@ -183,13 +222,20 @@ function SchedulingSettingsPage() {
       toast.error("Selecciona profesional y sede");
       return;
     }
+    const specialty = SPECIALTY_OPTIONS.find(
+      (option) => option.code === newSchedule.specialtyCode
+    );
     createScheduleMutation.mutate({
       practitionerId: selectedPractitionerId,
       siteId: selectedSiteId,
+      specialtyCode: specialty?.code ?? null,
+      specialtyName: specialty?.name ?? null,
+      modality: newSchedule.modality,
       weekday: newSchedule.weekday,
       startMinute: timeToMinute(newSchedule.startTime),
       endMinute: timeToMinute(newSchedule.endTime),
       slotMinutes: newSchedule.slotMinutes,
+      bufferMinutes: newSchedule.bufferMinutes,
     });
   }
 
@@ -198,6 +244,30 @@ function SchedulingSettingsPage() {
   const [blockReason, setBlockReason] = useState("");
   const [blockPractitionerId, setBlockPractitionerId] = useState("");
   const [blockPractitionerSearch, setBlockPractitionerSearch] = useState("");
+  const [blockImpact, setBlockImpact] = useState<{
+    affectedAppointments: number;
+    affectedPractitioners: number;
+  } | null>(null);
+
+  const blockImpactMutation = useMutation({
+    ...orpc.scheduling.blocks.previewImpact.mutationOptions(),
+    onSuccess: (data) => setBlockImpact(data),
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  function analyzeBlockImpact() {
+    if (!(blockStart && blockEnd)) {
+      toast.error("Selecciona inicio y fin del bloque");
+      return;
+    }
+    setBlockImpact(null);
+    blockImpactMutation.mutate({
+      siteId: selectedSiteId,
+      practitionerId: blockPractitionerId || null,
+      startsAt: `${blockStart}T00:00:00`,
+      endsAt: `${blockEnd}T23:59:59`,
+    });
+  }
 
   function handleAddBlock() {
     if (!(blockReason && selectedSiteId)) {
@@ -214,6 +284,7 @@ function SchedulingSettingsPage() {
       endsAt: `${blockEnd}T23:59:59`,
       reason: blockReason,
     });
+    setBlockImpact(null);
   }
 
   const [newType, setNewType] = useState({
@@ -350,6 +421,70 @@ function SchedulingSettingsPage() {
                   <span className="ml-1">Agregar</span>
                 </Button>
               </div>
+              <div className="grid grid-cols-1 gap-3 rounded-sm border bg-muted/20 p-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label className="text-[10px]">Especialidad</Label>
+                  <Select
+                    onValueChange={(v) =>
+                      setNewSchedule((s) => ({
+                        ...s,
+                        specialtyCode: v === "none" ? "" : String(v),
+                      }))
+                    }
+                    value={newSchedule.specialtyCode || "none"}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Sin especialidad" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sin especialidad</SelectItem>
+                      {SPECIALTY_OPTIONS.map((specialty) => (
+                        <SelectItem key={specialty.code} value={specialty.code}>
+                          {specialty.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px]">Modalidad</Label>
+                  <Select
+                    onValueChange={(v) =>
+                      setNewSchedule((s) => ({
+                        ...s,
+                        modality: v as (typeof MODALITY_OPTIONS)[number],
+                      }))
+                    }
+                    value={newSchedule.modality}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {MODALITY_OPTIONS.map((modality) => (
+                        <SelectItem key={modality} value={modality}>
+                          {modalityLabel(modality)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px]">Buffer (min)</Label>
+                  <Input
+                    max={120}
+                    min={0}
+                    onChange={(e) =>
+                      setNewSchedule((s) => ({
+                        ...s,
+                        bufferMinutes: Number.parseInt(e.target.value, 10) || 0,
+                      }))
+                    }
+                    type="number"
+                    value={newSchedule.bufferMinutes}
+                  />
+                </div>
+              </div>
               <div className="space-y-1">
                 {schedules?.map((schedule) => (
                   <div
@@ -365,6 +500,17 @@ function SchedulingSettingsPage() {
                     </span>
                     <span className="text-muted-foreground text-xs">
                       slots de {schedule.slotMinutes} min
+                      {schedule.bufferMinutes > 0
+                        ? ` · buffer ${schedule.bufferMinutes} min`
+                        : ""}
+                    </span>
+                    {schedule.specialtyName && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-[10px]">
+                        {schedule.specialtyName}
+                      </span>
+                    )}
+                    <span className="rounded-full border px-2 py-0.5 text-[10px] text-muted-foreground">
+                      {modalityLabel(schedule.modality)}
                     </span>
                     <Button
                       aria-label={
@@ -420,7 +566,10 @@ function SchedulingSettingsPage() {
             <div className="space-y-1">
               <Label className="text-[10px]">Desde</Label>
               <Input
-                onChange={(e) => setBlockStart(e.target.value)}
+                onChange={(e) => {
+                  setBlockStart(e.target.value);
+                  setBlockImpact(null);
+                }}
                 type="date"
                 value={blockStart}
               />
@@ -428,7 +577,10 @@ function SchedulingSettingsPage() {
             <div className="space-y-1">
               <Label className="text-[10px]">Hasta</Label>
               <Input
-                onChange={(e) => setBlockEnd(e.target.value)}
+                onChange={(e) => {
+                  setBlockEnd(e.target.value);
+                  setBlockImpact(null);
+                }}
                 type="date"
                 value={blockEnd}
               />
@@ -436,7 +588,10 @@ function SchedulingSettingsPage() {
             <div className="space-y-1">
               <Label className="text-[10px]">Motivo</Label>
               <Input
-                onChange={(e) => setBlockReason(e.target.value)}
+                onChange={(e) => {
+                  setBlockReason(e.target.value);
+                  setBlockImpact(null);
+                }}
                 placeholder="Motivo del bloque"
                 value={blockReason}
               />
@@ -446,7 +601,10 @@ function SchedulingSettingsPage() {
               <SearchSelect
                 clearable
                 emptyMessage="Escribe para buscar profesionales"
-                onChange={(v) => setBlockPractitionerId(v)}
+                onChange={(v) => {
+                  setBlockPractitionerId(v);
+                  setBlockImpact(null);
+                }}
                 onSearchChange={setBlockPractitionerSearch}
                 options={
                   practitionersData?.practitioners.map((p) => ({
@@ -459,16 +617,85 @@ function SchedulingSettingsPage() {
                 value={blockPractitionerId}
               />
             </div>
-            <Button
-              className="shadow-sm"
-              disabled={createBlockMutation.isPending}
-              onClick={handleAddBlock}
-              size="sm"
-            >
-              <Plus size={14} />
-              <span className="ml-1">Bloquear</span>
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                disabled={blockImpactMutation.isPending}
+                onClick={analyzeBlockImpact}
+                size="sm"
+                variant="outline"
+              >
+                <AlertTriangle size={14} />
+                Impacto
+              </Button>
+              <Button
+                className="shadow-sm"
+                disabled={createBlockMutation.isPending}
+                onClick={() => {
+                  if (!blockImpact) {
+                    analyzeBlockImpact();
+                    return;
+                  }
+                  if (blockImpact.affectedAppointments > 0) {
+                    return;
+                  }
+                  handleAddBlock();
+                }}
+                size="sm"
+              >
+                <Plus size={14} />
+                <span className="ml-1">Bloquear</span>
+              </Button>
+            </div>
           </div>
+
+          {blockImpact && (
+            <div
+              className={`rounded-sm border p-3 text-sm ${
+                blockImpact.affectedAppointments > 0
+                  ? "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40"
+                  : "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40"
+              }`}
+            >
+              {blockImpact.affectedAppointments > 0 ? (
+                <>
+                  <p className="flex items-center gap-1.5 font-medium">
+                    <AlertTriangle className="text-amber-600" size={14} />
+                    El bloque solapa con {blockImpact.affectedAppointments} cita
+                    {blockImpact.affectedAppointments === 1 ? "" : "s"} de{" "}
+                    {blockImpact.affectedPractitioners} profesional
+                    {blockImpact.affectedPractitioners === 1 ? "" : "es"}.
+                  </p>
+                  <p className="mt-1 text-muted-foreground text-xs">
+                    Las citas afectadas seguirán visibles pero el horario
+                    quedará bloqueado para nuevas reservas. ¿Confirmas el
+                    bloqueo?
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      onClick={handleAddBlock}
+                      size="sm"
+                      variant="default"
+                    >
+                      Confirmar bloqueo
+                    </Button>
+                    <Button
+                      onClick={() => setBlockImpact(null)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      Descartar
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="font-medium">
+                  Sin citas activas en el rango: el bloqueo no afecta ninguna
+                  cita programada.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="space-y-1">
             {blocks?.map((block) => (
               <div

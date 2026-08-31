@@ -4,11 +4,12 @@ import {
   dateToWallClock,
   generateDaySlots,
   MINUTES_PER_DAY,
+  type NamedInterval,
   overlaps,
+  type ScheduleWindow,
   toDayIntervals,
   validateBookingWindow,
-  type NamedInterval,
-  type ScheduleWindow,
+  violatesBuffer,
 } from "./schedule-engine";
 
 const WEEKDAY_MONDAY = 1;
@@ -28,6 +29,43 @@ function busy(
 ): NamedInterval {
   return { startMinute, endMinute, label };
 }
+
+describe("violatesBuffer", () => {
+  const occupied = [
+    { startMinute: 540, endMinute: 570, label: "Cita 09:00" },
+    { startMinute: 660, endMinute: 690, label: "Cita 11:00" },
+  ];
+
+  test("returns undefined with zero buffer (back-to-back allowed)", () => {
+    expect(
+      violatesBuffer({ startMinute: 570, endMinute: 600 }, occupied, 0)
+    ).toBeUndefined();
+  });
+
+  test("rejects a slot that invades the buffer of the previous visit", () => {
+    const violation = violatesBuffer(
+      { startMinute: 570, endMinute: 600 },
+      occupied,
+      10
+    );
+    expect(violation?.label).toBe("Cita 09:00");
+  });
+
+  test("rejects a slot that leaves too little buffer for the next visit", () => {
+    const violation = violatesBuffer(
+      { startMinute: 630, endMinute: 660 },
+      occupied,
+      10
+    );
+    expect(violation?.label).toBe("Cita 11:00");
+  });
+
+  test("accepts a slot with enough separation on both sides", () => {
+    expect(
+      violatesBuffer({ startMinute: 580, endMinute: 610 }, occupied, 10)
+    ).toBeUndefined();
+  });
+});
 
 describe("overlaps", () => {
   test("half-open intervals touching at a boundary do not overlap", () => {
