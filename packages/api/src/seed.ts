@@ -5,6 +5,7 @@ import { account, user } from "@wellfit-emr/db/schema/auth";
 import {
   allergyIntolerance,
   appointment,
+  appointmentType,
   attachmentLink,
   billingItem,
   binaryObject,
@@ -32,8 +33,10 @@ import {
   payer,
   practitioner,
   practitionerRole,
+  practitionerSchedule,
   procedureRecord,
   ripsExport,
+  scheduleBlock,
   serviceRequest,
   serviceUnit,
   site,
@@ -108,6 +111,9 @@ async function cleanSeedData(): Promise<void> {
   await db.delete(encounterParticipant);
   await db.delete(encounter);
   await db.delete(appointment);
+  await db.delete(practitionerSchedule);
+  await db.delete(scheduleBlock);
+  await db.delete(appointmentType);
   await db.delete(allergyIntolerance);
   await db.delete(coverage);
   await db.delete(patientContact);
@@ -1958,6 +1964,10 @@ async function createEncounterBundle(
     durationMinutes: 30,
     reason: encNarrative.appointmentReason,
     notes: encNarrative.notes || null,
+    // Historical narrative data: bypasses the past-date hard-block (the seed
+    // user holds security_admin → appointments.override) and is audited.
+    override: true,
+    overrideReason: "Seed histórico",
   });
   stats.appointments++;
 
@@ -2892,6 +2902,76 @@ async function seedBillingItems(): Promise<number> {
   return count;
 }
 
+// ─── Appointment Engine Seed ────────────────────────────────────────────────
+
+/** Next Monday at `hour` local (Colombia), for the demo schedule block. */
+function nextWeekdayAt(weekday: number, hour: number): Date {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const delta = (weekday - date.getDay() + 7) % 7 || 7;
+  date.setDate(date.getDate() + delta);
+  date.setHours(hour, 0, 0, 0);
+  return date;
+}
+
+async function createSchedulingData(facility: FacilityContext): Promise<void> {
+  log("SCHEDULING", "Creating appointment types, schedules and blocks...");
+  const client = getClient();
+
+  const types = [
+    { name: "Consulta nueva", defaultDurationMinutes: 30, color: "#3b82f6" },
+    { name: "Control", defaultDurationMinutes: 20, color: "#22c55e" },
+    { name: "Procedimiento", defaultDurationMinutes: 45, color: "#f59e0b" },
+    { name: "Urgencia", defaultDurationMinutes: 15, color: "#ef4444" },
+  ];
+  for (const type of types) {
+    await client.scheduling.types.create(type);
+  }
+  log("SCHEDULING", `Appointment types: ${types.length}`);
+
+  // Weekly template: Mon–Fri 08:00–12:00 and 14:00–18:00 (30-min slots) for the
+  // first practitioners, so the day view has a realistic agenda.
+  const weekdays = [1, 2, 3, 4, 5];
+  const shifts: [number, number][] = [
+    [480, 720], // 08:00–12:00
+    [840, 1020], // 14:00–18:00
+  ];
+  let scheduleCount = 0;
+  for (const practitioner of facility.practitioners.slice(0, 4)) {
+    for (const weekday of weekdays) {
+      for (const [startMinute, endMinute] of shifts) {
+        await client.scheduling.schedules.create({
+          practitionerId: practitioner.id,
+          siteId: facility.siteId,
+          serviceUnitId: facility.serviceUnitId,
+          weekday,
+          startMinute,
+          endMinute,
+          slotMinutes: 30,
+        });
+        scheduleCount++;
+      }
+    }
+  }
+  log(
+    "SCHEDULING",
+    `Weekly schedules: ${scheduleCount} rows (4 practitioners, Mon–Fri)`
+  );
+
+  const demoPractitioner = facility.practitioners[0];
+  if (demoPractitioner) {
+    const monday = nextWeekdayAt(1, 9); // próximo lunes 09:00
+    await client.scheduling.blocks.create({
+      siteId: facility.siteId,
+      practitionerId: demoPractitioner.id,
+      startsAt: monday,
+      endsAt: new Date(monday.getTime() + 90 * 60_000),
+      reason: "Reunión clínica (demo)",
+    });
+    log("SCHEDULING", `Demo block for ${demoPractitioner.fullName}`);
+  }
+}
+
 // ─── Main Seed Runner ───────────────────────────────────────────────────────
 
 export async function runSeed(
@@ -2965,6 +3045,9 @@ export async function runSeed(
 
   // Create facilities
   const facility = await createFacilities();
+
+  // Appointment engine: types, weekly schedules and a demo block
+  await createSchedulingData(facility);
 
   // Test users: one per clinical role for RBAC matrix testing (site-bound so
   // their actor context resolves sites without needing a practitioner link).

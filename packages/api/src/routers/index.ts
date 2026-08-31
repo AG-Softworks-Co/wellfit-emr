@@ -28,6 +28,7 @@ import { practitionerRolesRouter } from "./practitioner-roles";
 import { retentionRecordsRouter } from "./retention-records";
 import { ripsExportsRouter } from "./rips-exports";
 import { ripsReferenceRouter } from "./rips-reference";
+import { schedulingRouter } from "./scheduling";
 import { securityRouter } from "./security";
 import { serviceRequestsRouter } from "./service-requests";
 
@@ -68,6 +69,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   retentionRecords: typeof retentionRecordsRouter;
   ripsExports: typeof ripsExportsRouter;
   ripsReference: typeof ripsReferenceRouter;
+  scheduling: typeof schedulingRouter;
   security: typeof securityRouter;
   serviceRequests: typeof serviceRequestsRouter;
 }
@@ -104,5 +106,6 @@ export const appRouter: AppRouter = {
   ripsReference: ripsReferenceRouter,
   security: securityRouter,
   serviceRequests: serviceRequestsRouter,
+  scheduling: schedulingRouter,
 };
 export type AppRouterClient = RouterClient<typeof appRouter>;

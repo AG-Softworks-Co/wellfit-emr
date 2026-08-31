@@ -26,6 +26,8 @@ export const PERMISSIONS = {
   IHCE_EXPORT: "ihce.export",
   AUDIT_READ: "audit.read",
   AUDIT_WRITE_INTERNAL: "audit.write_internal",
+  SCHEDULING_MANAGE: "scheduling.manage",
+  APPOINTMENTS_OVERRIDE: "appointments.override",
   ADMIN_USERS_READ: "admin.users.read",
   ADMIN_USERS_MANAGE: "admin.users.manage",
   SUPPORT_IMPERSONATE: "support.impersonate",
@@ -88,6 +90,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.BILLING_READ,
     P.IHCE_READ,
     P.IHCE_EXPORT,
+    P.APPOINTMENTS_OVERRIDE,
   ],
   [CLINICAL_ROLES.NURSE]: [
     P.PATIENTS_READ,
@@ -108,6 +111,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.PATIENTS_WRITE,
     P.ENCOUNTERS_READ,
     P.ENCOUNTERS_WRITE,
+    P.SCHEDULING_MANAGE,
   ],
   [CLINICAL_ROLES.BILLING]: [
     P.PATIENTS_READ,
@@ -139,6 +143,8 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ADMIN_USERS_MANAGE,
     P.RIPS_READ,
     P.RIPS_SYNC,
+    P.SCHEDULING_MANAGE,
+    P.APPOINTMENTS_OVERRIDE,
   ],
   [CLINICAL_ROLES.PATIENT_PORTAL]: [
     P.PATIENTS_READ,

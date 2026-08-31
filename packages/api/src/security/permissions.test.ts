@@ -13,12 +13,12 @@ import {
 } from "./permissions";
 
 describe("permissions catalog", () => {
-  test("ALL_PERMISSIONS has 24 entries covering every PERMISSIONS value", () => {
-    expect(ALL_PERMISSIONS).toHaveLength(24);
-    expect(new Set(ALL_PERMISSIONS).size).toBe(24);
+  test("ALL_PERMISSIONS has 26 entries covering every PERMISSIONS value", () => {
+    expect(ALL_PERMISSIONS).toHaveLength(26);
+    expect(new Set(ALL_PERMISSIONS).size).toBe(26);
 
     const permissionValues = Object.values(PERMISSIONS);
-    expect(permissionValues).toHaveLength(24);
+    expect(permissionValues).toHaveLength(26);
 
     for (const code of permissionValues) {
       expect(ALL_PERMISSIONS).toContain(code);

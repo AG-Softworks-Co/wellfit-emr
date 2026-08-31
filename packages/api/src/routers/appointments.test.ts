@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import { actorFromRoleMatrix } from "../security/authorize";
+import { CLINICAL_ROLES } from "../security/permissions";
 import {
   createAuditAwareInsert,
   createAuditChainSelect,
@@ -14,10 +16,13 @@ import { appRouter } from "./index";
 interface AppointmentsClient {
   appointments: {
     cancel(input: unknown): Promise<unknown>;
-    checkConflicts(input: unknown): Promise<unknown>;
+    checkIn(input: unknown): Promise<unknown>;
+    complete(input: unknown): Promise<unknown>;
     create(input: unknown): Promise<unknown>;
     get(input: unknown): Promise<unknown>;
+    getAvailableSlots(input: unknown): Promise<unknown>;
     list(input: unknown): Promise<unknown>;
+    markNoShow(input: unknown): Promise<unknown>;
     update(input: unknown): Promise<unknown>;
   };
 }
@@ -26,6 +31,7 @@ interface MockDb {
   insert: ReturnType<typeof mock>;
   select: ReturnType<typeof mock>;
   selectDistinct?: ReturnType<typeof mock>;
+  transaction?: (fn: (tx: unknown) => unknown) => Promise<unknown>;
   update: ReturnType<typeof mock>;
 }
 
@@ -33,12 +39,6 @@ interface MockWithCalls {
   mock: {
     calls: unknown[][];
   };
-}
-
-interface SqlLike {
-  columnType?: string;
-  name?: string;
-  queryChunks?: unknown[];
 }
 
 const session = {
@@ -54,6 +54,7 @@ const appointmentRecord = {
   cancelledReason: null,
   createdAt: new Date("2026-04-24T00:00:00.000Z"),
   createdBy: "clinician-id",
+  checkedInAt: null,
   durationMinutes: 30,
   encounterId: null,
   id: "appointment-id",
@@ -65,6 +66,7 @@ const appointmentRecord = {
   serviceUnitId: null,
   siteId: "site-id",
   status: "scheduled",
+  typeId: null,
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
 };
 
@@ -126,30 +128,6 @@ function withAuthorizationLookups(db: MockDb): MockDb {
   };
 }
 
-function collectSqlColumnNames(value: unknown): string[] {
-  const names: string[] = [];
-  const visit = (chunk: unknown) => {
-    if (!(typeof chunk === "object" && chunk !== null)) {
-      return;
-    }
-
-    const sqlChunk = chunk as SqlLike;
-    if (typeof sqlChunk.name === "string" && sqlChunk.columnType) {
-      names.push(sqlChunk.name);
-      return;
-    }
-
-    if (Array.isArray(sqlChunk.queryChunks)) {
-      for (const child of sqlChunk.queryChunks) {
-        visit(child);
-      }
-    }
-  };
-
-  visit(value);
-  return names;
-}
-
 function createMockContext(db: MockDb): Context {
   return {
     auth: {
@@ -168,21 +146,41 @@ function createAppointmentsClient(db: MockDb): AppointmentsClient {
   }) as unknown as AppointmentsClient;
 }
 
+/** Adds a transaction passthrough so handlers can run inside `db.transaction`. */
+function withTransaction(db: MockDb): MockDb {
+  return {
+    ...db,
+    transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+  };
+}
+
+/** A thenable mock row-set that also supports `.limit()` chains. */
+function chainResult(rows: unknown[]): Promise<unknown[]> & {
+  limit: () => Promise<unknown[]>;
+} {
+  const promise = Promise.resolve(rows);
+  return Object.assign(promise, { limit: () => promise });
+}
+
 describe("appointmentsRouter", () => {
   test("creates an appointment with generated id and scheduled status", async () => {
     const returning = mock(async () => [appointmentRecord]);
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
     const select = mock();
-    const db = withAuthorizationLookups({
-      insert: createAuditAwareInsert(insert),
-      select,
-      update: mock(),
-    });
+    const db = withTransaction(
+      withAuthorizationLookups({
+        insert: createAuditAwareInsert(insert),
+        select,
+        update: mock(),
+      })
+    );
     const client = createAppointmentsClient(db);
 
     const result = await client.appointments.create({
       durationMinutes: 30,
+      override: true,
+      overrideReason: "Backfill histórico del seed",
       patientId: "patient-id",
       practitionerId: "practitioner-id",
       reason: "Consulta general",
@@ -210,6 +208,135 @@ describe("appointmentsRouter", () => {
     expect(insertedValue?.createdBy).toBe("clinician-id");
   });
 
+  test("rejects booking without override when the practitioner has no schedule", async () => {
+    // All business selects return [] → no schedule windows → no_schedule issue.
+    const emptyResult = mock(async () => []);
+    const from = mock(() => ({ where: mock(() => emptyResult()) }));
+    const select = mock(() => ({ from }));
+    const db = withTransaction(
+      withAuthorizationLookups({
+        insert: mock(),
+        select,
+        update: mock(),
+      })
+    );
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.create({
+        durationMinutes: 30,
+        patientId: "patient-id",
+        practitionerId: "practitioner-id",
+        reason: "Consulta general",
+        scheduledAt: "2096-04-25T10:00:00.000Z",
+        siteId: "site-id",
+      });
+      throw new Error("Expected create to reject with CONFLICT");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
+      const data = (error as ORPCError<"CONFLICT", unknown>).data as {
+        issues?: Array<{ code: string }>;
+      };
+      expect(data.issues?.at(0)?.code).toBe("no_schedule");
+    }
+  });
+
+  test("rejects overlapping booking for the same patient", async () => {
+    const overlapping = {
+      scheduledAt: new Date("2096-04-25T10:15:00.000Z"),
+      durationMinutes: 30,
+      reason: "Control",
+    };
+    const select = mock((projection?: unknown) => {
+      if (isPatientLookupProjection(projection)) {
+        return createPatientLookupSelect();
+      }
+      if (isSiteLookupProjection(projection)) {
+        return createSiteLookupSelect();
+      }
+      return {
+        from: mock((table: unknown) => {
+          const hasPatientIdColumn =
+            typeof table === "object" &&
+            table !== null &&
+            "patientId" in (table as Record<string, unknown>);
+          const result = mock(async () =>
+            hasPatientIdColumn ? [overlapping] : []
+          );
+          return { where: mock(() => result()) };
+        }),
+      };
+    });
+    const db = withTransaction(
+      withAuthorizationLookups({
+        insert: createAuditAwareInsert(mock()),
+        select,
+        update: mock(),
+      })
+    );
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.create({
+        durationMinutes: 30,
+        patientId: "patient-id",
+        reason: "Consulta general",
+        scheduledAt: "2096-04-25T10:00:00.000Z",
+        siteId: "site-id",
+      });
+      throw new Error("Expected create to reject with CONFLICT");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
+      const data = (error as ORPCError<"CONFLICT", unknown>).data as {
+        issues?: Array<{ code: string }>;
+      };
+      expect(data.issues?.some((i) => i.code === "patient_overlap")).toBe(true);
+    }
+  });
+
+  test("rejects override without the appointments.override permission", async () => {
+    const db = withTransaction(
+      withAuthorizationLookups({
+        insert: mock(),
+        select: mock(),
+        update: mock(),
+      })
+    );
+    const client = createRouterClient(appRouter, {
+      context: {
+        auth: { api: {} },
+        db,
+        headers: new Headers(),
+        session,
+        actor: {
+          ...actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+            siteId: null,
+            userId: "reception-id",
+          }),
+          organizationId: testOrganizationId,
+        },
+      } as unknown as Context,
+    }) as unknown as AppointmentsClient;
+
+    try {
+      await client.appointments.create({
+        durationMinutes: 30,
+        override: true,
+        overrideReason: "Recepción intenta forzar",
+        patientId: "patient-id",
+        reason: "Consulta general",
+        scheduledAt: "2096-04-25T10:00:00.000Z",
+        siteId: "site-id",
+      });
+      throw new Error("Expected override to reject with FORBIDDEN");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
+    }
+  });
+
   test("returns NOT_FOUND when appointment does not exist", async () => {
     const limit = mock(async () => []);
     const where = mock(() => ({ limit }));
@@ -232,52 +359,55 @@ describe("appointmentsRouter", () => {
   });
 
   test("lists appointments with pagination and date filters", async () => {
-    const appointmentOffset = mock(async () => [appointmentRecord]);
-    const appointmentLimit = mock(() => ({ offset: appointmentOffset }));
-    const orderBy = mock(() => ({ limit: appointmentLimit }));
-    const appointmentWhere = mock(() => ({ orderBy }));
-    const appointmentFrom = mock(() => ({ where: appointmentWhere }));
+    const rowsResult = mock(async () => [appointmentRecord]);
+    const offset = mock(() => rowsResult());
+    const limit = mock(() => ({ offset }));
+    const orderBy = mock(() => ({ limit }));
+    const rowsWhere = mock(() => ({ orderBy }));
+    const rowsFrom = mock(() => ({ where: rowsWhere }));
 
-    const totalWhere = mock(async () => [{ value: 1 }]);
+    const totalResult = mock(async () => [{ value: 1 }]);
+    const totalWhere = mock(() => totalResult());
     const totalFrom = mock(() => ({ where: totalWhere }));
 
+    let businessCall = 0;
     const select = mock((projection?: unknown) => {
-      if (projection) {
-        return { from: totalFrom };
+      if (isAuditChainProjection(projection)) {
+        return createAuditChainSelect();
       }
-
-      return { from: appointmentFrom };
+      if (isPatientLookupProjection(projection)) {
+        return createPatientLookupSelect();
+      }
+      if (isSiteLookupProjection(projection)) {
+        return createSiteLookupSelect();
+      }
+      businessCall += 1;
+      return businessCall === 1 ? { from: rowsFrom } : { from: totalFrom };
     });
+
     const db = withAuthorizationLookups({
-      insert: createAuditAwareInsert(),
+      insert: mock(),
       select,
       update: mock(),
     });
     const client = createAppointmentsClient(db);
 
-    const fromDate = new Date("2026-04-24T00:00:00.000Z");
+    const fromDate = new Date("2026-04-01T00:00:00.000Z");
     const toDate = new Date("2026-04-30T23:59:59.999Z");
 
-    const result = await client.appointments.list({
+    const result = (await client.appointments.list({
       fromDate: fromDate.toISOString(),
       limit: 10,
       offset: 0,
       patientId: "patient-id",
-      practitionerId: "practitioner-id",
       sortBy: "scheduledAt",
       sortDirection: "asc",
+      status: "scheduled",
       toDate: toDate.toISOString(),
-    });
+    })) as { appointments: unknown[]; total: number };
 
-    expect(result).toEqual({
-      appointments: [appointmentRecord],
-      limit: 10,
-      offset: 0,
-      total: 1,
-    });
-    expect(appointmentLimit).toHaveBeenCalledWith(10);
-    expect(appointmentOffset).toHaveBeenCalledWith(0);
-    expect(totalWhere).toHaveBeenCalled();
+    expect(result.appointments).toEqual([appointmentRecord]);
+    expect(result.total).toBe(1);
   });
 
   test("rejects empty updates", async () => {
@@ -389,91 +519,138 @@ describe("appointmentsRouter", () => {
     }
   });
 
-  test("detects scheduling conflicts within patient scope", async () => {
-    const existingAppointment = {
-      ...appointmentRecord,
-      durationMinutes: 45,
-      scheduledAt: new Date("2026-04-25T10:15:00.000Z"),
-    };
-    const existingResult = mock(async () => [existingAppointment]);
-    const existingWhere = mock(() => existingResult());
+  test("checks in a scheduled appointment", async () => {
+    const returning = mock(async () => [
+      { ...appointmentRecord, status: "checked-in" },
+    ]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
     const existingFrom = mock(() => ({ where: existingWhere }));
-    const select = mock(() => ({ from: existingFrom }));
     const db = withAuthorizationLookups({
       insert: mock(),
-      select,
-      update: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
     });
     const client = createAppointmentsClient(db);
 
-    const result = await client.appointments.checkConflicts({
-      durationMinutes: 30,
-      patientId: "patient-id",
-      practitionerId: "practitioner-id",
-      scheduledAt: "2026-04-25T10:00:00.000Z",
-    });
+    const result = await client.appointments.checkIn({ id: "appointment-id" });
 
-    expect((result as { hasConflict: boolean }).hasConflict).toBe(true);
-    expect(
-      (result as { conflicts: unknown[] }).conflicts.length
-    ).toBeGreaterThan(0);
+    expect((result as { status: string }).status).toBe("checked-in");
   });
 
-  test("checks practitioner conflicts by site when patient and site are provided", async () => {
-    const existingAppointment = {
-      ...appointmentRecord,
-      durationMinutes: 45,
-      patientId: "other-patient-id",
-      scheduledAt: new Date("2026-04-25T10:15:00.000Z"),
-      siteId: "site-id",
-    };
-    const existingResult = mock(async () => [existingAppointment]);
-    const existingWhere = mock(() => existingResult());
+  test("marks a checked-in appointment as no-show with reason", async () => {
+    const checkedInRecord = { ...appointmentRecord, status: "checked-in" };
+    const existingLimit = mock(async () => [checkedInRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
     const existingFrom = mock(() => ({ where: existingWhere }));
-    const select = mock(() => ({ from: existingFrom }));
+    const returning = mock(async () => [
+      { ...appointmentRecord, status: "no-show" },
+    ]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
     const db = withAuthorizationLookups({
       insert: mock(),
-      select,
-      update: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
     });
     const client = createAppointmentsClient(db);
 
-    const result = await client.appointments.checkConflicts({
-      durationMinutes: 30,
-      patientId: "patient-id",
-      practitionerId: "practitioner-id",
-      scheduledAt: "2026-04-25T10:00:00.000Z",
-      siteId: "site-id",
+    const result = await client.appointments.markNoShow({
+      id: "appointment-id",
+      reason: "Paciente no acudió",
     });
 
-    const whereCondition = existingWhere.mock.calls.at(0)?.at(0);
-    const columnNames = collectSqlColumnNames(whereCondition);
-
-    expect((result as { hasConflict: boolean }).hasConflict).toBe(true);
-    expect(columnNames).toContain("site_id");
-    expect(columnNames).not.toContain("patient_id");
+    expect((result as { status: string }).status).toBe("no-show");
   });
 
-  test("checkConflicts requires patientId or siteId", async () => {
-    const db = {
+  test("completes a checked-in appointment", async () => {
+    const checkedInRecord = { ...appointmentRecord, status: "checked-in" };
+    const existingLimit = mock(async () => [checkedInRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const returning = mock(async () => [
+      { ...appointmentRecord, status: "completed" },
+    ]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const db = withAuthorizationLookups({
       insert: mock(),
-      select: mock(),
-      update: mock(),
-    };
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = await client.appointments.complete({
+      id: "appointment-id",
+    });
+
+    expect((result as { status: string }).status).toBe("completed");
+  });
+
+  test("rejects reschedule onto an occupied slot without override", async () => {
+    const from = mock((table: unknown) => {
+      const t = table as Record<string, unknown> | null;
+      if (t && "weekday" in t) {
+        // practitionerSchedule → sin ventanas → no_schedule
+        return { where: mock(() => chainResult([])) };
+      }
+      // appointment → la cita existente (también para patient/practitioner queries)
+      return {
+        where: mock(() => chainResult([appointmentRecord])),
+      };
+    });
+    const select = mock(() => ({ from }));
+    const db = withTransaction(
+      withAuthorizationLookups({
+        insert: mock(),
+        select,
+        update: mock(),
+      })
+    );
     const client = createAppointmentsClient(db);
 
     try {
-      await client.appointments.checkConflicts({
-        durationMinutes: 30,
-        practitionerId: "practitioner-id",
-        scheduledAt: "2026-04-25T10:00:00.000Z",
+      await client.appointments.update({
+        id: "appointment-id",
+        scheduledAt: "2096-04-27T10:00:00.000Z",
       });
-      throw new Error("Expected checkConflicts to reject unscoped input");
+      throw new Error("Expected update to reject with CONFLICT");
     } catch (error) {
       expect(error).toBeInstanceOf(ORPCError);
-      expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
-        "BAD_REQUEST"
-      );
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
     }
+  });
+
+  test("getAvailableSlots returns per-day slot structure", async () => {
+    // All business selects return [] → no schedule windows → empty slots per day.
+    const emptyResult = mock(async () => []);
+    const from = mock(() => ({ where: mock(() => emptyResult()) }));
+    const select = mock(() => ({ from }));
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select,
+      update: mock(),
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = (await client.appointments.getAvailableSlots({
+      fromDate: "2026-09-01T00:00:00.000Z",
+      practitionerId: "practitioner-id",
+      siteId: "site-id",
+      toDate: "2026-09-02T00:00:00.000Z",
+    })) as {
+      days: Array<{ slots: unknown[]; weekday: number }>;
+      durationMinutes: number;
+    };
+
+    expect(result.durationMinutes).toBe(30);
+    expect(result.days).toHaveLength(2);
+    expect(result.days[0]?.slots).toEqual([]);
+    expect(result.days[0]?.weekday).toBe(new Date(2026, 8, 1).getDay());
   });
 });

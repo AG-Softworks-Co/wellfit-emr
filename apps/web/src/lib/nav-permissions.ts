@@ -18,6 +18,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
       PERMISSIONS.PATIENTS_READ,
     ],
   },
+  "/appointments/settings": PERMISSIONS.SCHEDULING_MANAGE,
   "/encounters": PERMISSIONS.ENCOUNTERS_READ,
   "/clinical-documents": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   "/consents": PERMISSIONS.PATIENTS_READ,

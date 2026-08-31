@@ -1010,6 +1010,8 @@ export const appointment = sqliteTable(
     encounterId: text("encounter_id").references(() => encounter.id, {
       onDelete: "cascade",
     }),
+    typeId: text("type_id").references(() => appointmentType.id),
+    checkedInAt: timestamp("checked_in_at"),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id),
@@ -1033,6 +1035,84 @@ export const appointment = sqliteTable(
       table.scheduledAt
     ),
     index("appointment_encounter_idx").on(table.encounterId),
+    index("appointment_type_idx").on(table.typeId),
+  ]
+);
+
+export const appointmentType = sqliteTable(
+  "appointment_type",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    defaultDurationMinutes: integer("default_duration_minutes")
+      .notNull()
+      .default(30),
+    color: text("color").notNull().default("#3b82f6"),
+    active: integer("active", { mode: "boolean" }).default(true).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex("appointment_type_name_idx").on(table.name)]
+);
+
+export const practitionerSchedule = sqliteTable(
+  "practitioner_schedule",
+  {
+    id: text("id").primaryKey(),
+    practitionerId: text("practitioner_id")
+      .notNull()
+      .references(() => practitioner.id),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    /** Day of week using JS `getDay()` convention: 0=Sunday … 6=Saturday. */
+    weekday: integer("weekday").notNull(),
+    /** Minutes from midnight, e.g. 480 = 08:00, 1020 = 17:00. */
+    startMinute: integer("start_minute").notNull(),
+    endMinute: integer("end_minute").notNull(),
+    slotMinutes: integer("slot_minutes").notNull().default(30),
+    effectiveFrom: requiredTimestamp("effective_from"),
+    effectiveTo: timestamp("effective_to"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("practitioner_schedule_lookup_idx").on(
+      table.practitionerId,
+      table.siteId,
+      table.weekday
+    ),
+  ]
+);
+
+export const scheduleBlock = sqliteTable(
+  "schedule_block",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    /** Null = blocks the whole site (closures). */
+    practitionerId: text("practitioner_id").references(() => practitioner.id),
+    startsAt: requiredTimestamp("starts_at"),
+    endsAt: requiredTimestamp("ends_at"),
+    reason: text("reason").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("schedule_block_site_starts_idx").on(table.siteId, table.startsAt),
+    index("schedule_block_practitioner_starts_idx").on(
+      table.practitionerId,
+      table.startsAt
+    ),
   ]
 );
 
@@ -1239,6 +1319,39 @@ export const appointmentRelations = relations(appointment, ({ one }) => ({
   encounter: one(encounter, {
     fields: [appointment.encounterId],
     references: [encounter.id],
+  }),
+  type: one(appointmentType, {
+    fields: [appointment.typeId],
+    references: [appointmentType.id],
+  }),
+}));
+
+export const practitionerScheduleRelations = relations(
+  practitionerSchedule,
+  ({ one }) => ({
+    practitioner: one(practitioner, {
+      fields: [practitionerSchedule.practitionerId],
+      references: [practitioner.id],
+    }),
+    site: one(site, {
+      fields: [practitionerSchedule.siteId],
+      references: [site.id],
+    }),
+    serviceUnit: one(serviceUnit, {
+      fields: [practitionerSchedule.serviceUnitId],
+      references: [serviceUnit.id],
+    }),
+  })
+);
+
+export const scheduleBlockRelations = relations(scheduleBlock, ({ one }) => ({
+  site: one(site, {
+    fields: [scheduleBlock.siteId],
+    references: [site.id],
+  }),
+  practitioner: one(practitioner, {
+    fields: [scheduleBlock.practitionerId],
+    references: [practitioner.id],
   }),
 }));
 

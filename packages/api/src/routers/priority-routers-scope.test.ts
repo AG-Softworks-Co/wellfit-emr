@@ -182,17 +182,27 @@ describe("priority routers — list scope", () => {
     );
   });
 
-  test("appointments.checkConflicts requires patientId or siteId", async () => {
+  test("appointments.getAvailableSlots rejects a site outside the actor's organization", async () => {
+    const limit = mock(async () => [
+      { organizationId: "other-organization-id" },
+    ]);
+    const siteFrom = mock(() => ({ where: mock(() => ({ limit })) }));
+
     const client = createRouterClientForActor(
-      createPatientLookupDb("patient-id"),
+      {
+        select: mock(() => ({ from: siteFrom })),
+        insert: createAuditAwareInsert(mock()),
+        update: mock(),
+      } as unknown as Context["db"],
       CLINICAL_ROLES.RECEPTION
     );
 
-    await expectBadRequest(() =>
-      client.appointments.checkConflicts({
-        durationMinutes: 30,
+    await expectForbidden(() =>
+      client.appointments.getAvailableSlots({
+        fromDate: "2026-09-01T00:00:00.000Z",
         practitionerId: "practitioner-id",
-        scheduledAt: "2026-04-25T10:00:00.000Z",
+        siteId: "unknown-site",
+        toDate: "2026-09-02T00:00:00.000Z",
       })
     );
   });
