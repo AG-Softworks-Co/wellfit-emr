@@ -13,12 +13,12 @@ import {
 } from "./permissions";
 
 describe("permissions catalog", () => {
-  test("ALL_PERMISSIONS has 24 entries covering every PERMISSIONS value", () => {
-    expect(ALL_PERMISSIONS).toHaveLength(24);
-    expect(new Set(ALL_PERMISSIONS).size).toBe(24);
+  test("ALL_PERMISSIONS has 29 entries covering every PERMISSIONS value", () => {
+    expect(ALL_PERMISSIONS).toHaveLength(29);
+    expect(new Set(ALL_PERMISSIONS).size).toBe(29);
 
     const permissionValues = Object.values(PERMISSIONS);
-    expect(permissionValues).toHaveLength(24);
+    expect(permissionValues).toHaveLength(29);
 
     for (const code of permissionValues) {
       expect(ALL_PERMISSIONS).toContain(code);
@@ -32,13 +32,14 @@ describe("permissions catalog", () => {
 });
 
 describe("CLINICAL_ROLES", () => {
-  test("defines all 8 clinical roles", () => {
-    expect(Object.values(CLINICAL_ROLES)).toHaveLength(8);
+  test("defines all 9 clinical roles", () => {
+    expect(Object.values(CLINICAL_ROLES)).toHaveLength(9);
     expect(Object.values(CLINICAL_ROLES)).toEqual(
       expect.arrayContaining([
         "physician",
         "nurse",
         "reception",
+        "scheduling_admin",
         "billing",
         "auditor",
         "security_admin",

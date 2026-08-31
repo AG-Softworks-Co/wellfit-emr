@@ -1,0 +1,1127 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Button, buttonVariants } from "@wellfit-emr/ui/components/button";
+import { Input } from "@wellfit-emr/ui/components/input";
+import { Label } from "@wellfit-emr/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@wellfit-emr/ui/components/select";
+import { Textarea } from "@wellfit-emr/ui/components/textarea";
+import { cn } from "@wellfit-emr/ui/lib/utils";
+import {
+  ArrowRightLeft,
+  BadgeCheck,
+  CalendarCheck,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ClipboardList,
+  Clock,
+  Eye,
+  LogIn,
+  Plus,
+  Stethoscope,
+  UserCheck,
+  UserX,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
+import { PERMISSIONS } from "@/lib/permissions";
+import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { orpc, queryClient } from "@/utils/orpc";
+
+import {
+  addDays,
+  capitalizeFirst,
+  formatDateLong,
+  formatTime,
+  PractitionerSelect,
+  SelectSiteNotice,
+  SiteSelect,
+  toDateInput,
+} from "./-components/agenda-shared";
+import { RescheduleDialog } from "./-components/reschedule-dialog";
+import { StartEncounterDialog } from "./-components/start-encounter-dialog";
+
+export const Route = createFileRoute("/_authenticated/agenda/admision")({
+  beforeLoad: routeAccessBeforeLoad("/agenda/admision"),
+  component: AdmissionWorklistPage,
+});
+
+const STATUS_CONFIG: Record<
+  string,
+  { label: string; dot: string; chip: string; row: string }
+> = {
+  scheduled: {
+    label: "Programada",
+    dot: "bg-blue-500",
+    chip: "border-blue-500/40 bg-blue-500/10 text-blue-700",
+    row: "border-l-blue-500 bg-blue-500/5",
+  },
+  confirmed: {
+    label: "Confirmada",
+    dot: "bg-emerald-500",
+    chip: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700",
+    row: "border-l-emerald-500 bg-emerald-500/5",
+  },
+  arrived: {
+    label: "En sala",
+    dot: "bg-violet-500",
+    chip: "border-violet-500/40 bg-violet-500/10 text-violet-700",
+    row: "border-l-violet-500 bg-violet-500/5",
+  },
+  completed: {
+    label: "Atendida",
+    dot: "bg-teal-600",
+    chip: "border-teal-600/40 bg-teal-600/10 text-teal-700",
+    row: "border-l-teal-600 bg-teal-600/5",
+  },
+  "no-show": {
+    label: "No asistió",
+    dot: "bg-amber-500",
+    chip: "border-amber-500/40 bg-amber-500/10 text-amber-700",
+    row: "border-l-amber-500 bg-amber-500/5",
+  },
+  cancelled: {
+    label: "Cancelada",
+    dot: "bg-slate-400",
+    chip: "border-slate-400/40 bg-slate-400/10 text-slate-600",
+    row: "border-l-slate-400 bg-muted/40",
+  },
+};
+
+const STATUS_ORDER = [
+  "scheduled",
+  "confirmed",
+  "arrived",
+  "completed",
+  "no-show",
+  "cancelled",
+] as const;
+
+interface WorklistRow {
+  appointmentId: string;
+  durationMinutes: number;
+  encounterId: string | null;
+  notes: string | null;
+  patientDocument: string;
+  patientId: string;
+  patientName: string;
+  practitionerId: string | null;
+  practitionerName: string | null;
+  reason: string;
+  scheduledAt: Date;
+  serviceUnitId: string | null;
+  serviceUnitName: string | null;
+  siteName: string | null;
+  specialtyName: string | null;
+  status: string;
+}
+
+interface FreeSlotRow {
+  bookable: boolean;
+  durationMinutes: number;
+  id: string;
+  practitionerName: string | null;
+  startAt: Date;
+  unavailableReason: string | null;
+}
+
+type TimelineEntry =
+  | { kind: "appointment"; at: Date; row: WorklistRow }
+  | { kind: "slot"; at: Date; slot: FreeSlotRow };
+
+/** Consola operativa de Admisión: agenda del día con el ciclo de vida de cada cita. */
+function AdmissionWorklistPage() {
+  const { hasPermission } = useMyAccess();
+  const canWrite = hasPermission(PERMISSIONS.PATIENTS_WRITE);
+  const canOpenEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_WRITE);
+  const canReadEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_READ);
+
+  const [siteId, setSiteId] = useState("");
+  const [practitionerId, setPractitionerId] = useState("");
+  const [specialtyCode, setSpecialtyCode] = useState("");
+  const [date, setDate] = useState(() => toDateInput(new Date()));
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(true);
+
+  const [cancelTarget, setCancelTarget] = useState<WorklistRow | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [noShowTarget, setNoShowTarget] = useState<WorklistRow | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<WorklistRow | null>(
+    null
+  );
+  const [encounterTarget, setEncounterTarget] = useState<WorklistRow | null>(
+    null
+  );
+
+  const selectedDate = useMemo(() => new Date(`${date}T12:00:00`), [date]);
+  const dayStart = useMemo(() => new Date(`${date}T00:00:00`), [date]);
+
+  const { data: specialties } = useQuery(
+    orpc.scheduling.listSpecialties.queryOptions({ input: {} })
+  );
+
+  const { data, isLoading } = useQuery({
+    ...orpc.scheduling.dailyWorklist.queryOptions({
+      input: {
+        siteId,
+        date: selectedDate,
+        practitionerId: practitionerId || undefined,
+        specialtyCode: specialtyCode || undefined,
+      },
+    }),
+    enabled: Boolean(siteId),
+  });
+
+  // Cupos del día: alimentan los huecos "Agendar cita" y los bloqueos.
+  const { data: dayData } = useQuery({
+    ...orpc.scheduling.dayAvailability.queryOptions({
+      input: {
+        siteId,
+        date: dayStart,
+        practitionerId: practitionerId || undefined,
+        specialtyCode: specialtyCode || undefined,
+      },
+    }),
+    enabled: Boolean(siteId),
+  });
+
+  const dayStrip = useMemo(
+    () => Array.from({ length: 5 }, (_, index) => addDays(dayStart, index - 4)),
+    [dayStart]
+  );
+
+  const { data: countsData } = useQuery({
+    ...orpc.scheduling.appointmentCountsByDay.queryOptions({
+      input: {
+        siteId,
+        fromDate: dayStrip[0] ?? dayStart,
+        toDate: addDays(dayStrip.at(-1) ?? dayStart, 1),
+        practitionerId: practitionerId || undefined,
+        specialtyCode: specialtyCode || undefined,
+      },
+    }),
+    enabled: Boolean(siteId),
+  });
+
+  const countByDate = useMemo(
+    () =>
+      new Map(
+        (countsData?.days ?? []).map((day) => [day.date, day.appointments])
+      ),
+    [countsData]
+  );
+
+  const invalidate = () => {
+    for (const key of [
+      orpc.scheduling.dailyWorklist.key({ type: "query" }),
+      orpc.scheduling.dayAvailability.key({ type: "query" }),
+      orpc.scheduling.appointmentCountsByDay.key({ type: "query" }),
+      orpc.scheduling.searchAvailability.key({ type: "query" }),
+      orpc.scheduling.availabilityCalendar.key({ type: "query" }),
+      orpc.scheduling.listSlots.key({ type: "query" }),
+      orpc.appointments.list.key({ type: "query" }),
+    ]) {
+      queryClient.invalidateQueries({ queryKey: key });
+    }
+  };
+
+  const statusMutation = useMutation({
+    ...orpc.scheduling.setAppointmentStatus.mutationOptions(),
+    onSuccess: (result) => {
+      toast.success(
+        `Cita actualizada a "${STATUS_CONFIG[result.status]?.label ?? result.status}".`
+      );
+      setNoShowTarget(null);
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error(error.message || "No fue posible actualizar la cita.");
+    },
+  });
+
+  /**
+   * Cierra de una vez las citas del día que pasaron sin que el paciente
+   * llegara. Hacerlo a mano se olvida, y entonces la agenda de ayer queda
+   * llena de citas «programadas» que nunca ocurrieron.
+   */
+  const closeNoShowsMutation = useMutation({
+    ...orpc.scheduling.closeNoShows.mutationOptions(),
+    onError: (error: Error) => {
+      toast.error(error.message || "No fue posible cerrar las inasistencias.");
+    },
+    onSuccess: (result) => {
+      toast.success(
+        result.marked === 0
+          ? "No hay citas para marcar como inasistidas."
+          : `${result.marked} cita${result.marked === 1 ? "" : "s"} marcada${result.marked === 1 ? "" : "s"} como inasistencia.`
+      );
+      queryClient.invalidateQueries({
+        queryKey: orpc.scheduling.dailyWorklist.key({ type: "query" }),
+      });
+    },
+  });
+
+  const cancelMutation = useMutation({
+    ...orpc.appointments.cancel.mutationOptions(),
+    onSuccess: () => {
+      toast.success("Cita cancelada y cupo liberado.");
+      setCancelTarget(null);
+      setCancelReason("");
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error(error.message || "No fue posible cancelar la cita.");
+    },
+  });
+
+  const rows = (data?.appointments ?? []) as WorklistRow[];
+  const counts = data?.counts;
+  const selected = rows.find((row) => row.appointmentId === selectedId) ?? null;
+
+  // Timeline: citas y cupos libres del día ordenados por hora.
+  const timeline = useMemo<TimelineEntry[]>(() => {
+    const taken = new Set(
+      rows
+        .filter((row) => row.status !== "cancelled")
+        .map((row) => row.scheduledAt.getTime())
+    );
+    const entries: TimelineEntry[] = rows.map((row) => ({
+      kind: "appointment",
+      at: row.scheduledAt,
+      row,
+    }));
+
+    for (const slot of (dayData?.slots ?? []) as FreeSlotRow[]) {
+      if (
+        slot.unavailableReason === "booked" ||
+        taken.has(slot.startAt.getTime())
+      ) {
+        continue;
+      }
+      entries.push({ kind: "slot", at: slot.startAt, slot });
+    }
+
+    return entries.sort((a, b) => a.at.getTime() - b.at.getTime());
+  }, [rows, dayData]);
+
+  const isToday = date === toDateInput(new Date());
+  const nowLabel = formatTime(new Date());
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <PageHeader
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite && (
+              <Button
+                disabled={!siteId || closeNoShowsMutation.isPending}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Se marcarán como inasistencia las citas de este día que ya pasaron y en las que el paciente nunca llegó. Las que tienen atención abierta no se tocan. ¿Continuar?"
+                    )
+                  ) {
+                    closeNoShowsMutation.mutate({
+                      date: dayStart,
+                      siteId,
+                    });
+                  }
+                }}
+                size="sm"
+                title="Marcar inasistencias del día"
+                variant="outline"
+              >
+                <UserX className="mr-1.5" size={14} />
+                Cerrar inasistencias
+              </Button>
+            )}
+            <Link
+              className={buttonVariants({ size: "sm" })}
+              to="/agenda/agendar"
+            >
+              <Plus className="mr-1.5" size={14} />
+              Nueva cita
+            </Link>
+          </div>
+        }
+        breadcrumbs={[
+          { label: "Maestro de Agenda" },
+          { label: "Admisión" },
+          { label: "Agenda del día" },
+        ]}
+        description="Consulta y gestiona las citas programadas del profesional."
+        icon={ClipboardList}
+        title="Agenda del día"
+      />
+
+      <div className="shrink-0 space-y-3 border-b bg-card px-4 py-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-56 space-y-1">
+            <Label htmlFor="agenda-site-select">Sede</Label>
+            <SiteSelect onChange={setSiteId} value={siteId} />
+          </div>
+          <div className="w-52 space-y-1">
+            <Label htmlFor="agenda-practitioner-select">Profesional</Label>
+            <PractitionerSelect
+              onChange={setPractitionerId}
+              value={practitionerId}
+            />
+          </div>
+          <div className="w-52 space-y-1">
+            <Label htmlFor="worklist-specialty">Especialidad (opcional)</Label>
+            <Select
+              onValueChange={(value) => setSpecialtyCode(String(value))}
+              value={specialtyCode}
+            >
+              <SelectTrigger id="worklist-specialty">
+                <SelectValue placeholder="Todas">
+                  {(value) =>
+                    (specialties ?? []).find((item) => item.code === value)
+                      ?.name ?? "Todas"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {(specialties ?? []).map((item) => (
+                  <SelectItem key={item.code} value={item.code}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => setDate(toDateInput(addDays(dayStart, -1)))}
+              size="icon-xs"
+              type="button"
+              variant="outline"
+            >
+              <ChevronLeft size={14} />
+            </Button>
+            <Input
+              className="w-36"
+              id="worklist-date"
+              onChange={(event) => setDate(event.target.value)}
+              type="date"
+              value={date}
+            />
+            <Button
+              onClick={() => setDate(toDateInput(addDays(dayStart, 1)))}
+              size="icon-xs"
+              type="button"
+              variant="outline"
+            >
+              <ChevronRight size={14} />
+            </Button>
+            <Button
+              onClick={() => setDate(toDateInput(new Date()))}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Hoy
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              {capitalizeFirst(formatDateLong(selectedDate))}
+            </span>
+          </div>
+        </div>
+
+        {siteId && counts && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+            <CountTile
+              icon={CalendarDays}
+              label="Total"
+              tone="neutral"
+              value={counts.total}
+            />
+            <CountTile
+              icon={Clock}
+              label="Por confirmar"
+              tone="blue"
+              value={counts.scheduled}
+            />
+            <CountTile
+              icon={BadgeCheck}
+              label="Confirmadas"
+              tone="emerald"
+              value={counts.confirmed}
+            />
+            <CountTile
+              icon={UserCheck}
+              label="En sala"
+              tone="violet"
+              value={counts.arrived}
+            />
+            <CountTile
+              icon={CalendarCheck}
+              label="Atendidas"
+              tone="teal"
+              value={counts.completed}
+            />
+            <CountTile
+              icon={UserX}
+              label="No asistió"
+              tone="amber"
+              value={counts.noShow}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="grid min-h-0 flex-1 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="flex min-h-0 flex-col gap-3">
+          {!siteId && (
+            <SelectSiteNotice message="Seleccione una sede para ver la agenda del día." />
+          )}
+
+          {siteId && (
+            <>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  onClick={() => setDate(toDateInput(addDays(dayStart, -5)))}
+                  size="icon-xs"
+                  type="button"
+                  variant="outline"
+                >
+                  <ChevronLeft size={14} />
+                </Button>
+                <div className="grid flex-1 grid-cols-5 gap-2">
+                  {dayStrip.map((day) => {
+                    const key = toDateInput(day);
+                    const total = countByDate.get(key) ?? 0;
+                    const active = key === date;
+                    return (
+                      <button
+                        className={cn(
+                          "rounded-sm border px-2 py-1.5 text-center transition-colors",
+                          active
+                            ? "border-primary bg-primary/5"
+                            : "border-border hover:border-primary/50"
+                        )}
+                        key={key}
+                        onClick={() => {
+                          setDate(key);
+                          setSelectedId(null);
+                        }}
+                        type="button"
+                      >
+                        <span
+                          className={cn(
+                            "block font-medium text-xs",
+                            active && "text-primary"
+                          )}
+                        >
+                          {capitalizeFirst(
+                            day.toLocaleDateString("es-CO", {
+                              weekday: "short",
+                              day: "numeric",
+                              month: "short",
+                            })
+                          )}
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {total === 1 ? "1 cita" : `${total} citas`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Button
+                  onClick={() => setDate(toDateInput(addDays(dayStart, 5)))}
+                  size="icon-xs"
+                  type="button"
+                  variant="outline"
+                >
+                  <ChevronRight size={14} />
+                </Button>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                {STATUS_ORDER.map((status) => (
+                  <span
+                    className="flex items-center gap-1.5 text-muted-foreground"
+                    key={status}
+                  >
+                    <span
+                      className={cn(
+                        "size-2 rounded-full",
+                        STATUS_CONFIG[status]?.dot
+                      )}
+                    />
+                    {STATUS_CONFIG[status]?.label}
+                  </span>
+                ))}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-auto rounded-sm border bg-card">
+                <div className="sticky top-0 z-10 border-b bg-muted/60 px-4 py-2 text-center font-medium text-sm backdrop-blur">
+                  {practitionerId
+                    ? (rows.at(0)?.practitionerName ?? "Profesional")
+                    : "Todos los profesionales"}
+                </div>
+
+                {isLoading && (
+                  <p className="p-4 text-muted-foreground text-sm">
+                    Cargando...
+                  </p>
+                )}
+                {!isLoading && timeline.length === 0 && (
+                  <p className="p-8 text-center text-muted-foreground text-sm">
+                    No hay agenda ni citas para este día.
+                  </p>
+                )}
+
+                <div className="divide-y">
+                  {timeline.map((entry) => {
+                    if (entry.kind === "slot") {
+                      return (
+                        <TimelineSlot
+                          key={`slot-${entry.slot.id}`}
+                          slot={entry.slot}
+                        />
+                      );
+                    }
+
+                    const row = entry.row;
+                    const status = STATUS_CONFIG[row.status];
+                    const active = row.appointmentId === selectedId;
+                    return (
+                      <button
+                        className={cn(
+                          "flex w-full items-center gap-3 border-l-4 px-3 py-2.5 text-left transition-colors hover:bg-accent",
+                          status?.row ?? "border-l-border",
+                          active && "ring-2 ring-primary ring-inset"
+                        )}
+                        key={row.appointmentId}
+                        onClick={() => {
+                          setSelectedId(row.appointmentId);
+                          setDetailsOpen(true);
+                        }}
+                        type="button"
+                      >
+                        <span className="w-16 shrink-0">
+                          <span className="block font-semibold text-sm">
+                            {formatTime(row.scheduledAt)}
+                          </span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {row.durationMinutes} min
+                          </span>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium text-sm">
+                            {row.patientName}
+                          </span>
+                          <span className="block truncate text-[11px] text-muted-foreground">
+                            {row.specialtyName ?? row.reason}
+                          </span>
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-sm border px-2 py-0.5 text-xs",
+                            status?.chip ??
+                              "border-border bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {status?.label ?? row.status}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {isToday && timeline.length > 0 && (
+                  <div className="flex items-center gap-2 border-t bg-red-500/5 px-3 py-1.5">
+                    <span className="rounded-sm bg-red-600 px-1.5 py-0.5 font-medium text-[10px] text-white">
+                      {nowLabel} Ahora
+                    </span>
+                    <span className="h-px flex-1 bg-red-500/50" />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        <aside className="flex min-h-0 flex-col overflow-hidden rounded-sm border bg-card">
+          <button
+            className="flex shrink-0 items-center justify-between border-b px-4 py-3 text-left"
+            onClick={() => setDetailsOpen((open) => !open)}
+            type="button"
+          >
+            <span className="font-semibold text-sm">Detalles de la cita</span>
+            <ChevronUp
+              className={cn(
+                "text-muted-foreground transition-transform",
+                !detailsOpen && "rotate-180"
+              )}
+              size={16}
+            />
+          </button>
+
+          {detailsOpen && (
+            <div className="min-h-0 flex-1 overflow-auto">
+              {selected ? (
+                <AppointmentDetails
+                  canOpenEncounter={canOpenEncounter}
+                  canReadEncounter={canReadEncounter}
+                  canWrite={canWrite}
+                  onArrive={() =>
+                    statusMutation.mutate({
+                      appointmentId: selected.appointmentId,
+                      status: "arrived",
+                    })
+                  }
+                  onCancel={() => setCancelTarget(selected)}
+                  onComplete={() =>
+                    statusMutation.mutate({
+                      appointmentId: selected.appointmentId,
+                      status: "completed",
+                    })
+                  }
+                  onConfirm={() =>
+                    statusMutation.mutate({
+                      appointmentId: selected.appointmentId,
+                      status: "confirmed",
+                    })
+                  }
+                  onNoShow={() => setNoShowTarget(selected)}
+                  onReschedule={() => setRescheduleTarget(selected)}
+                  onStartEncounter={() => setEncounterTarget(selected)}
+                  pending={statusMutation.isPending}
+                  row={selected}
+                />
+              ) : (
+                <p className="p-6 text-center text-muted-foreground text-sm">
+                  Seleccione una cita del calendario para ver su detalle y
+                  gestionarla.
+                </p>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        confirmLabel="Cancelar cita"
+        description="La cita quedará cancelada y el cupo volverá a estar disponible para otro paciente."
+        destructive
+        details={
+          cancelTarget && (
+            <div className="space-y-2">
+              <p>
+                <span className="text-muted-foreground">Paciente: </span>
+                <span className="font-medium">{cancelTarget.patientName}</span>
+              </p>
+              <p>
+                <span className="text-muted-foreground">Cita: </span>
+                <span className="font-medium">
+                  {formatTime(cancelTarget.scheduledAt)} · {cancelTarget.reason}
+                </span>
+              </p>
+              <div className="space-y-1">
+                <Label htmlFor="cancel-reason">Motivo de cancelación *</Label>
+                <Textarea
+                  id="cancel-reason"
+                  onChange={(event) => setCancelReason(event.target.value)}
+                  placeholder="Indique el motivo..."
+                  rows={2}
+                  value={cancelReason}
+                />
+              </div>
+            </div>
+          )
+        }
+        loading={cancelMutation.isPending}
+        onConfirm={() => {
+          if (cancelTarget && cancelReason.trim()) {
+            cancelMutation.mutate({
+              id: cancelTarget.appointmentId,
+              cancelledReason: cancelReason.trim(),
+            });
+          } else {
+            toast.error("Indique el motivo de cancelación.");
+          }
+        }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCancelTarget(null);
+            setCancelReason("");
+          }
+        }}
+        open={cancelTarget !== null}
+        title="¿Cancelar esta cita?"
+      />
+
+      <ConfirmDialog
+        confirmLabel="Marcar no asistió"
+        description="El cupo se considera consumido: no vuelve a quedar disponible."
+        destructive
+        details={
+          noShowTarget && (
+            <p>
+              <span className="text-muted-foreground">Paciente: </span>
+              <span className="font-medium">{noShowTarget.patientName}</span> ·{" "}
+              {formatTime(noShowTarget.scheduledAt)}
+            </p>
+          )
+        }
+        loading={statusMutation.isPending}
+        onConfirm={() => {
+          if (noShowTarget) {
+            statusMutation.mutate({
+              appointmentId: noShowTarget.appointmentId,
+              status: "no-show",
+            });
+          }
+        }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setNoShowTarget(null);
+          }
+        }}
+        open={noShowTarget !== null}
+        title="¿Registrar inasistencia?"
+      />
+
+      {encounterTarget && (
+        <StartEncounterDialog
+          appointmentId={encounterTarget.appointmentId}
+          defaultServiceUnitId={encounterTarget.serviceUnitId}
+          onClose={() => setEncounterTarget(null)}
+          onStarted={invalidate}
+          patientName={encounterTarget.patientName}
+          reason={encounterTarget.reason}
+          siteId={siteId}
+        />
+      )}
+
+      {rescheduleTarget && (
+        <RescheduleDialog
+          appointmentId={rescheduleTarget.appointmentId}
+          currentPractitionerId={rescheduleTarget.practitionerId}
+          currentPractitionerName={rescheduleTarget.practitionerName}
+          currentScheduledAt={rescheduleTarget.scheduledAt}
+          currentServiceUnitName={rescheduleTarget.serviceUnitName}
+          onClose={() => setRescheduleTarget(null)}
+          onRescheduled={invalidate}
+          patientName={rescheduleTarget.patientName}
+          siteId={siteId}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Hueco libre o bloqueo de la parrilla dentro del timeline. */
+function TimelineSlot({ slot }: { slot: FreeSlotRow }) {
+  if (slot.bookable) {
+    return (
+      <div className="flex items-center gap-3 px-3 py-2">
+        <span className="w-16 shrink-0">
+          <span className="block font-medium text-muted-foreground text-sm">
+            {formatTime(slot.startAt)}
+          </span>
+          <span className="block text-[11px] text-muted-foreground">
+            {slot.durationMinutes} min
+          </span>
+        </span>
+        <Link
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-sm border border-dashed py-1.5 text-muted-foreground text-xs transition-colors hover:border-primary hover:text-primary"
+          to="/agenda/agendar"
+        >
+          <Plus size={13} />
+          Agendar cita
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-3 bg-muted/40 px-3 py-2">
+      <span className="w-16 shrink-0">
+        <span className="block font-medium text-muted-foreground text-sm">
+          {formatTime(slot.startAt)}
+        </span>
+        <span className="block text-[11px] text-muted-foreground">
+          {slot.durationMinutes} min
+        </span>
+      </span>
+      <span className="flex-1 text-muted-foreground text-xs">
+        {slot.unavailableReason === "blocked"
+          ? "Bloqueado · No disponible"
+          : "No disponible"}
+      </span>
+    </div>
+  );
+}
+
+/** Panel lateral: datos y acciones disponibles según el estado de la cita. */
+function AppointmentDetails({
+  row,
+  canWrite,
+  canOpenEncounter,
+  canReadEncounter,
+  pending,
+  onConfirm,
+  onArrive,
+  onComplete,
+  onNoShow,
+  onReschedule,
+  onCancel,
+  onStartEncounter,
+}: {
+  canOpenEncounter: boolean;
+  canReadEncounter: boolean;
+  canWrite: boolean;
+  onArrive: () => void;
+  onCancel: () => void;
+  onComplete: () => void;
+  onConfirm: () => void;
+  onNoShow: () => void;
+  onReschedule: () => void;
+  onStartEncounter: () => void;
+  pending: boolean;
+  row: WorklistRow;
+}) {
+  const status = STATUS_CONFIG[row.status];
+  const closed =
+    row.status === "cancelled" ||
+    row.status === "completed" ||
+    row.status === "no-show";
+
+  return (
+    <div className="space-y-4 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="font-semibold text-base leading-tight">
+          {row.patientName}
+        </h3>
+        <span
+          className={cn(
+            "shrink-0 rounded-sm border px-2 py-0.5 text-xs",
+            status?.chip ?? "border-border bg-muted text-muted-foreground"
+          )}
+        >
+          {status?.label ?? row.status}
+        </span>
+      </div>
+
+      <dl className="space-y-2 text-xs">
+        <DetailRow label="ID paciente" value={row.patientDocument} />
+        <DetailRow label="Fecha" value={formatDateLong(row.scheduledAt)} />
+        <DetailRow
+          label="Hora"
+          value={`${formatTime(row.scheduledAt)} – ${formatTime(
+            new Date(row.scheduledAt.getTime() + row.durationMinutes * 60_000)
+          )} (${row.durationMinutes} min)`}
+        />
+        <DetailRow
+          label="Especialidad"
+          value={row.specialtyName ?? "Sin especialidad"}
+        />
+        <DetailRow
+          label="Profesional"
+          value={row.practitionerName ?? "Sin asignar"}
+        />
+        <DetailRow label="Sede" value={row.siteName ?? "—"} />
+        <DetailRow
+          label="Consultorio"
+          value={row.serviceUnitName ?? "Sin consultorio"}
+        />
+        <DetailRow label="Motivo" value={row.reason} />
+        {row.notes && <DetailRow label="Notas" value={row.notes} />}
+      </dl>
+
+      <div className="space-y-2 border-t pt-3">
+        <p className="font-semibold text-muted-foreground text-xs uppercase tracking-wide">
+          Acciones
+        </p>
+
+        <Link
+          className={buttonVariants({
+            variant: "outline",
+            className: "w-full justify-start",
+          })}
+          params={{ patientId: row.patientId }}
+          to="/patients/$patientId"
+        >
+          <Eye className="mr-2" size={14} />
+          Ver ficha
+        </Link>
+
+        {row.encounterId && canReadEncounter && (
+          <Link
+            className={buttonVariants({
+              variant: "outline",
+              className: "w-full justify-start",
+            })}
+            params={{ encounterId: row.encounterId }}
+            search={{ tab: undefined }}
+            to="/encounters/$encounterId"
+          >
+            <Stethoscope className="mr-2" size={14} />
+            Ver atención
+          </Link>
+        )}
+        {!(row.encounterId || closed) && canOpenEncounter && (
+          <Button
+            className="w-full justify-start"
+            onClick={onStartEncounter}
+            type="button"
+          >
+            <Stethoscope className="mr-2" size={14} />
+            Iniciar atención
+          </Button>
+        )}
+
+        {row.status === "scheduled" && (
+          <Button
+            className="w-full justify-start"
+            disabled={!canWrite || pending}
+            onClick={onConfirm}
+            type="button"
+            variant="outline"
+          >
+            <BadgeCheck className="mr-2" size={14} />
+            Confirmar cita
+          </Button>
+        )}
+
+        {(row.status === "scheduled" || row.status === "confirmed") && (
+          <Button
+            className="w-full justify-start"
+            disabled={!canWrite || pending}
+            onClick={onArrive}
+            type="button"
+            variant="outline"
+          >
+            <LogIn className="mr-2" size={14} />
+            Registrar llegada
+          </Button>
+        )}
+
+        {row.status === "arrived" && (
+          <Button
+            className="w-full justify-start"
+            disabled={!canWrite || pending}
+            onClick={onComplete}
+            type="button"
+            variant="outline"
+          >
+            <CalendarCheck className="mr-2" size={14} />
+            Marcar atendida
+          </Button>
+        )}
+
+        {!closed && (
+          <>
+            <Button
+              className="w-full justify-start"
+              disabled={!canWrite}
+              onClick={onReschedule}
+              type="button"
+              variant="outline"
+            >
+              <ArrowRightLeft className="mr-2" size={14} />
+              Reprogramar
+            </Button>
+            {/* `arrived` solo transiciona a `completed`: el backend rechaza no-show. */}
+            {(row.status === "scheduled" || row.status === "confirmed") && (
+              <Button
+                className="w-full justify-start"
+                disabled={!canWrite}
+                onClick={onNoShow}
+                type="button"
+                variant="outline"
+              >
+                <UserX className="mr-2" size={14} />
+                Marcar no asistió
+              </Button>
+            )}
+            <Button
+              className="w-full justify-start text-red-600 hover:text-red-700"
+              disabled={!canWrite}
+              onClick={onCancel}
+              type="button"
+              variant="outline"
+            >
+              <XCircle className="mr-2" size={14} />
+              Cancelar cita
+            </Button>
+          </>
+        )}
+
+        {closed && (
+          <p className="rounded-sm border border-dashed p-3 text-center text-muted-foreground text-xs">
+            La cita está {status?.label.toLowerCase()}; no admite más cambios.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-right font-medium">{value}</dd>
+    </div>
+  );
+}
+
+const TILE_TONES: Record<string, string> = {
+  neutral: "bg-muted text-foreground",
+  blue: "bg-blue-500/10 text-blue-600",
+  emerald: "bg-emerald-500/10 text-emerald-600",
+  violet: "bg-violet-500/10 text-violet-600",
+  teal: "bg-teal-600/10 text-teal-600",
+  amber: "bg-amber-500/10 text-amber-600",
+};
+
+function CountTile({
+  label,
+  value,
+  icon: Icon,
+  tone,
+}: {
+  icon: React.ElementType;
+  label: string;
+  tone: keyof typeof TILE_TONES;
+  value: number;
+}) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-sm border bg-card px-3 py-2">
+      <span
+        className={cn(
+          "flex size-8 shrink-0 items-center justify-center rounded-sm",
+          TILE_TONES[tone]
+        )}
+      >
+        <Icon size={16} />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-semibold text-lg leading-tight">
+          {value}
+        </span>
+        <span className="block truncate text-[11px] text-muted-foreground">
+          {label}
+        </span>
+      </span>
+    </div>
+  );
+}

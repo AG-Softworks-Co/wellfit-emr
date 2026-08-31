@@ -340,11 +340,23 @@ describe("assertChatToolAuthorized — reception", () => {
     trackListScopeSpy(mockPatientCareSiteLinks([]));
   });
 
-  test("allows patient encounters read", async () => {
+  test("denies patient encounters read", async () => {
+    // Admision no tiene alcance clinico: tampoco a traves del chat.
     const context = createChatContext(reception, createPatientLookupDb(true));
     const result = await assertChatToolAuthorized(
       context,
       "get_patient_encounters",
+      { patientId },
+      patientId
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  test("allows patient demographics read", async () => {
+    const context = createChatContext(reception, createPatientLookupDb(true));
+    const result = await assertChatToolAuthorized(
+      context,
+      "get_patient",
       { patientId },
       patientId
     );

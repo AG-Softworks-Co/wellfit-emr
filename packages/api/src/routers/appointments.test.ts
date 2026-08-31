@@ -26,6 +26,7 @@ interface MockDb {
   insert: ReturnType<typeof mock>;
   select: ReturnType<typeof mock>;
   selectDistinct?: ReturnType<typeof mock>;
+  transaction?: ReturnType<typeof mock>;
   update: ReturnType<typeof mock>;
 }
 
@@ -63,9 +64,12 @@ const appointmentRecord = {
   reason: "Consulta general",
   scheduledAt: new Date("2026-04-25T10:00:00.000Z"),
   serviceUnitId: null,
+  seriesId: null,
+  seriesIndex: null,
   siteId: "site-id",
   status: "scheduled",
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
+  visitType: null,
 };
 
 const testOrganizationId = "test-organization-id";
@@ -101,6 +105,59 @@ function isSiteLookupProjection(projection: unknown): boolean {
   );
 }
 
+/**
+ * La cancelación consulta el cupo que ocupaba la cita (con su parrilla) y las
+ * excepciones que pudieran bloquear la franja, para decidir si el cupo vuelve
+ * al público. `slotReleaseFixture` deja fijar ese escenario por prueba.
+ */
+let slotReleaseFixture: {
+  blocked: boolean;
+  slot: {
+    leadMinutes: number | null;
+    practitionerId: string;
+    scheduleStatus: string | null;
+    slotId: string;
+    startAt: Date;
+  } | null;
+} = {
+  blocked: false,
+  slot: null,
+};
+
+function isSlotReleaseProjection(projection: unknown): boolean {
+  return (
+    !!projection &&
+    typeof projection === "object" &&
+    "scheduleStatus" in projection &&
+    "leadMinutes" in projection
+  );
+}
+
+function isBlockingExceptionProjection(projection: unknown): boolean {
+  return (
+    !!projection &&
+    typeof projection === "object" &&
+    "exceptionId" in projection
+  );
+}
+
+function createSlotReleaseSelect() {
+  const limit = mock(async () =>
+    slotReleaseFixture.slot ? [slotReleaseFixture.slot] : []
+  );
+  const where = mock(() => ({ limit }));
+  const leftJoin = mock(() => ({ where }));
+  return { from: mock(() => ({ leftJoin, where })) };
+}
+
+function createBlockingExceptionSelect() {
+  const limit = mock(async () =>
+    slotReleaseFixture.blocked ? [{ exceptionId: "exception-id" }] : []
+  );
+  const where = mock(() => ({ limit }));
+  return { from: mock(() => ({ where })) };
+}
+
 function withAuthorizationLookups(db: MockDb): MockDb {
   const businessSelect = db.select;
   const select = mock((projection?: unknown) => {
@@ -112,6 +169,12 @@ function withAuthorizationLookups(db: MockDb): MockDb {
     }
     if (isSiteLookupProjection(projection)) {
       return createSiteLookupSelect();
+    }
+    if (isSlotReleaseProjection(projection)) {
+      return createSlotReleaseSelect();
+    }
+    if (isBlockingExceptionProjection(projection)) {
+      return createBlockingExceptionSelect();
     }
     return businessSelect(projection);
   });
@@ -345,9 +408,15 @@ describe("appointmentsRouter", () => {
     const where = mock(() => ({ returning }));
     const set = mock(() => ({ where }));
     const update = mock(() => ({ set }));
+    // La cancelación corre en transacción: cancela la cita y libera el cupo.
+    const transaction = mock(
+      async (run: (tx: { update: typeof update }) => Promise<unknown>) =>
+        await run({ update })
+    );
     const db = withAuthorizationLookups({
       insert: mock(),
       select: mock(() => ({ from: existingFrom })),
+      transaction,
       update,
     });
     const client = createAppointmentsClient(db);
@@ -361,6 +430,74 @@ describe("appointmentsRouter", () => {
     expect((result as { cancelledReason: string }).cancelledReason).toBe(
       "Paciente solicita reprogramar"
     );
+    /*
+     * Tres escrituras: la cita y su cupo dentro de la transacción, más la
+     * anulación del recordatorio pendiente — mandarlo sería decirle al paciente
+     * que asista a algo que ya no existe.
+     */
+    expect(update.mock.calls.length).toBe(3);
+  });
+
+  test("rejects cancelling when another user already changed the appointment", async () => {
+    // El cliente envía el `updatedAt` que tenía a la vista; la fila en base
+    // trae otro sello, así que la cancelación se rechaza en vez de pisar el
+    // cambio ajeno (bloqueo optimista).
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const update = mock();
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.cancel({
+        cancelledReason: "Cancelación con datos viejos",
+        id: "appointment-id",
+        expectedUpdatedAt: "2026-04-23T00:00:00.000Z",
+      });
+      throw new Error("Expected cancel to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
+    }
+
+    // Nada se escribió: la cita ajena queda intacta.
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test("cancels when the expected version matches", async () => {
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const returning = mock(async () => [
+      { ...appointmentRecord, status: "cancelled" },
+    ]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const transaction = mock(
+      async (run: (tx: { update: typeof update }) => Promise<unknown>) =>
+        await run({ update })
+    );
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      transaction,
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = await client.appointments.cancel({
+      cancelledReason: "Paciente solicita reprogramar",
+      id: "appointment-id",
+      expectedUpdatedAt: appointmentRecord.updatedAt.toISOString(),
+    });
+
+    expect((result as { status: string }).status).toBe("cancelled");
   });
 
   test("rejects cancelling already cancelled appointment", async () => {
@@ -475,5 +612,144 @@ describe("appointmentsRouter", () => {
         "BAD_REQUEST"
       );
     }
+  });
+
+  /**
+   * Cancelar libera el cupo, pero solo si de verdad alguien puede tomarlo. Se
+   * comprueba el `status` con el que queda el cupo dentro de la transacción:
+   * `available` lo devuelve a la bolsa, `closed` lo retira.
+   */
+  describe("liberación del cupo al cancelar", () => {
+    function createCancelDb() {
+      const existingLimit = mock(async () => [appointmentRecord]);
+      const existingWhere = mock(() => ({ limit: existingLimit }));
+      const existingFrom = mock(() => ({ where: existingWhere }));
+
+      const returning = mock(async () => [
+        { ...appointmentRecord, status: "cancelled" },
+      ]);
+      const slotWhere = mock(async () => undefined);
+      const appointmentWhere = mock(() => ({ returning }));
+
+      let call = 0;
+      const set = mock(() => {
+        call++;
+        return call === 1 ? { where: appointmentWhere } : { where: slotWhere };
+      });
+      const update = mock(() => ({ set }));
+      const transaction = mock(
+        async (run: (tx: { update: typeof update }) => Promise<unknown>) =>
+          await run({ update })
+      );
+
+      return {
+        db: withAuthorizationLookups({
+          insert: mock(),
+          select: mock(() => ({ from: existingFrom })),
+          transaction,
+          update,
+        }),
+        set,
+      };
+    }
+
+    function slotStatusFrom(set: ReturnType<typeof mock>): string | undefined {
+      const segundo = (
+        set as unknown as { mock: { calls: unknown[][] } }
+      ).mock.calls
+        .at(1)
+        ?.at(0) as { status?: string } | undefined;
+      return segundo?.status;
+    }
+
+    const enMinutos = (minutes: number) =>
+      new Date(Date.now() + minutes * 60_000);
+
+    test("republica el cupo si faltan más de dos horas", async () => {
+      slotReleaseFixture = {
+        blocked: false,
+        slot: {
+          leadMinutes: 120,
+          practitionerId: "practitioner-id",
+          scheduleStatus: "active",
+          slotId: "slot-id",
+          startAt: enMinutos(300),
+        },
+      };
+      const { db, set } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "El paciente reprogramó",
+        id: "appointment-id",
+      });
+
+      expect(slotStatusFrom(set)).toBe("available");
+      expect(
+        (result as { slotRelease: { action: string } }).slotRelease.action
+      ).toBe("republish");
+    });
+
+    test("retira el cupo en una cancelación de última hora", async () => {
+      slotReleaseFixture = {
+        blocked: false,
+        slot: {
+          leadMinutes: 120,
+          practitionerId: "practitioner-id",
+          scheduleStatus: "active",
+          slotId: "slot-id",
+          startAt: enMinutos(20),
+        },
+      };
+      const { db, set } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "El paciente no puede venir",
+        id: "appointment-id",
+      });
+
+      expect(slotStatusFrom(set)).toBe("closed");
+      const release = (result as { slotRelease: { reason: string } })
+        .slotRelease;
+      expect(release.reason).toBe("too_close");
+    });
+
+    test("retira el cupo si el profesional tiene la franja bloqueada", async () => {
+      slotReleaseFixture = {
+        blocked: true,
+        slot: {
+          leadMinutes: 120,
+          practitionerId: "practitioner-id",
+          scheduleStatus: "active",
+          slotId: "slot-id",
+          startAt: enMinutos(600),
+        },
+      };
+      const { db, set } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "El paciente reprogramó",
+        id: "appointment-id",
+      });
+
+      expect(slotStatusFrom(set)).toBe("closed");
+      expect(
+        (result as { slotRelease: { reason: string } }).slotRelease.reason
+      ).toBe("practitioner_unavailable");
+    });
+
+    /** Un sobrecupo no ocupa cupo de parrilla: no hay nada que devolver. */
+    test("una cita de sobrecupo se cancela sin cupo que liberar", async () => {
+      slotReleaseFixture = { blocked: false, slot: null };
+      const { db } = createCancelDb();
+
+      const result = await createAppointmentsClient(db).appointments.cancel({
+        cancelledReason: "Ya no requiere la consulta",
+        id: "appointment-id",
+      });
+
+      expect(
+        (result as { slotRelease: { message: string } }).slotRelease.message
+      ).toContain("sobrecupo");
+    });
   });
 });

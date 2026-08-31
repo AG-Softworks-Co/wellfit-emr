@@ -11,6 +11,7 @@ import { clinicalDocumentsRouter } from "./clinical-documents";
 import { clinicalRecordsRouter } from "./clinical-records";
 import { consentsRouter } from "./consents";
 import { coverageRouter } from "./coverage";
+import { dashboardRouter } from "./dashboard";
 import { encounterParticipantsRouter } from "./encounter-participants";
 import { encountersRouter } from "./encounters";
 import { facilitiesRouter } from "./facilities";
@@ -18,6 +19,7 @@ import { ihceBundlesRouter } from "./ihce-bundles";
 import { incapacityCertificatesRouter } from "./incapacity-certificates";
 import { interconsultationsRouter } from "./interconsultations";
 import { medicationOrdersRouter } from "./medication-orders";
+import { notificationsRouter } from "./notifications";
 import { patientContactsRouter } from "./patient-contacts";
 import { patientCopyRequestsRouter } from "./patient-copy-requests";
 import { patientDocumentsRouter } from "./patient-documents";
@@ -28,8 +30,10 @@ import { practitionerRolesRouter } from "./practitioner-roles";
 import { retentionRecordsRouter } from "./retention-records";
 import { ripsExportsRouter } from "./rips-exports";
 import { ripsReferenceRouter } from "./rips-reference";
+import { schedulingRouter } from "./scheduling";
 import { securityRouter } from "./security";
 import { serviceRequestsRouter } from "./service-requests";
+import { waitlistRouter } from "./waitlist";
 
 const healthCheckProcedure = publicProcedure.handler(() => "OK");
 
@@ -49,6 +53,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   clinicalRecords: typeof clinicalRecordsRouter;
   consents: typeof consentsRouter;
   coverage: typeof coverageRouter;
+  dashboard: typeof dashboardRouter;
   encounterParticipants: typeof encounterParticipantsRouter;
   encounters: typeof encountersRouter;
   facilities: typeof facilitiesRouter;
@@ -57,6 +62,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   incapacityCertificates: typeof incapacityCertificatesRouter;
   interconsultations: typeof interconsultationsRouter;
   medicationOrders: typeof medicationOrdersRouter;
+  notifications: typeof notificationsRouter;
   patientContacts: typeof patientContactsRouter;
   patientCopyRequests: typeof patientCopyRequestsRouter;
   patientDocuments: typeof patientDocumentsRouter;
@@ -68,8 +74,10 @@ export interface AppRouter extends Record<string, AnyRouter> {
   retentionRecords: typeof retentionRecordsRouter;
   ripsExports: typeof ripsExportsRouter;
   ripsReference: typeof ripsReferenceRouter;
+  scheduling: typeof schedulingRouter;
   security: typeof securityRouter;
   serviceRequests: typeof serviceRequestsRouter;
+  waitlist: typeof waitlistRouter;
 }
 
 export const appRouter: AppRouter = {
@@ -82,6 +90,7 @@ export const appRouter: AppRouter = {
   clinicalDocuments: clinicalDocumentsRouter,
   clinicalRecords: clinicalRecordsRouter,
   consents: consentsRouter,
+  dashboard: dashboardRouter,
   coverage: coverageRouter,
   encounterParticipants: encounterParticipantsRouter,
   encounters: encountersRouter,
@@ -95,6 +104,7 @@ export const appRouter: AppRouter = {
   patientCopyRequests: patientCopyRequestsRouter,
   patientDocuments: patientDocumentsRouter,
   patientIdentifiers: patientIdentifiersRouter,
+  notifications: notificationsRouter,
   patients: patientsRouter,
   payers: payersRouter,
   practitionerRoles: practitionerRolesRouter,
@@ -102,6 +112,8 @@ export const appRouter: AppRouter = {
   retentionRecords: retentionRecordsRouter,
   ripsExports: ripsExportsRouter,
   ripsReference: ripsReferenceRouter,
+  scheduling: schedulingRouter,
+  waitlist: waitlistRouter,
   security: securityRouter,
   serviceRequests: serviceRequestsRouter,
 };

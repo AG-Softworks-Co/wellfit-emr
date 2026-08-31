@@ -16,9 +16,11 @@ export const Route = createFileRoute("/login")({
 
 /** Mirrors the test users created by `packages/api/src/seed.ts` (ROLE_TEST_USERS). */
 const DEV_TEST_ACCOUNTS: ReadonlyArray<{ label: string; email: string }> = [
+  { label: "Administrador", email: "seed@wellfit.local" },
   { label: "Médico", email: "physician@wellfit.local" },
   { label: "Enfermera", email: "nurse@wellfit.local" },
-  { label: "Recepción", email: "reception@wellfit.local" },
+  { label: "Admisión", email: "reception@wellfit.local" },
+  { label: "Maestro de Agenda", email: "scheduling@wellfit.local" },
   { label: "Facturación", email: "billing@wellfit.local" },
   { label: "Auditor", email: "auditor@wellfit.local" },
   { label: "Seguridad", email: "security-admin@wellfit.local" },

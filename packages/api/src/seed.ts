@@ -153,6 +153,20 @@ function getClient(): SeedClient {
 // ─── Test Users (one per clinical role) ────────────────────────────────────
 
 export const TEST_USER_PASSWORD = "Wellfit2026!";
+export const SEED_ADMIN_PASSWORD = TEST_USER_PASSWORD;
+
+async function ensureSeedAdminCredential(): Promise<void> {
+  await db
+    .insert(account)
+    .values({
+      accountId: SEED_USER.id,
+      id: "seed-admin-credential",
+      password: await hashAuthPassword(SEED_ADMIN_PASSWORD),
+      providerId: "credential",
+      userId: SEED_USER.id,
+    })
+    .onConflictDoNothing();
+}
 
 const ROLE_TEST_USERS: ReadonlyArray<{
   role: string;
@@ -172,7 +186,12 @@ const ROLE_TEST_USERS: ReadonlyArray<{
   {
     role: CLINICAL_ROLES.RECEPTION,
     email: "reception@wellfit.local",
-    name: "Test Recepción",
+    name: "Test Admisión",
+  },
+  {
+    role: CLINICAL_ROLES.SCHEDULING_ADMIN,
+    email: "scheduling@wellfit.local",
+    name: "Test Maestro de Agenda",
   },
   {
     role: CLINICAL_ROLES.BILLING,
@@ -2918,6 +2937,7 @@ export async function runSeed(
 
   // Ensure seed user exists
   await ensureSeedUserExists(db);
+  await ensureSeedAdminCredential();
   log("AUTH", `Seed user ready: ${SEED_USER.id}`);
 
   const rbacSync = await syncRbacMatrix(db);

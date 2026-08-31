@@ -212,19 +212,54 @@ describe("encountersRouter", () => {
     expect(totalWhere).toHaveBeenCalled();
   });
 
+  /**
+   * `close` hace dos escrituras: cierra la atencion y, si la cita que la
+   * origino sigue «en sala», la marca «atendida». Estos mocks devuelven la
+   * cita enlazada y capturan el segundo `update`.
+   */
+  function createCloseDb(
+    closedEncounter: unknown,
+    linkedAppointment: { id: string; status: string } | null
+  ) {
+    const encounterReturning = mock(async () => [closedEncounter]);
+    const encounterWhere = mock(() => ({ returning: encounterReturning }));
+    const encounterSet = mock(() => ({ where: encounterWhere }));
+
+    const appointmentWhere = mock(async () => undefined);
+    const appointmentSet = mock(() => ({ where: appointmentWhere }));
+
+    let call = 0;
+    const update = mock(() => {
+      call++;
+      return call === 1 ? { set: encounterSet } : { set: appointmentSet };
+    });
+
+    const select = mock(() => ({
+      from: mock(() => ({
+        where: mock(() => ({
+          limit: mock(async () =>
+            linkedAppointment ? [linkedAppointment] : []
+          ),
+        })),
+      })),
+    }));
+
+    return { appointmentSet, encounterSet, select, update };
+  }
+
   test("closes an encounter", async () => {
     const closedEncounter = {
       ...encounterRecord,
       endedAt: new Date("2026-04-23T16:00:00.000Z"),
       status: "finished",
     };
-    const returning = mock(async () => [closedEncounter]);
-    const where = mock(() => ({ returning }));
-    const set = mock(() => ({ where }));
-    const update = mock(() => ({ set }));
+    const { encounterSet, select, update } = createCloseDb(closedEncounter, {
+      id: "appointment-id",
+      status: "arrived",
+    });
     const client = createEncountersClient({
       insert: mock(),
-      select: mock(),
+      select,
       update,
     });
 
@@ -234,9 +269,56 @@ describe("encountersRouter", () => {
     });
 
     expect(result).toEqual(closedEncounter);
-    expect(set).toHaveBeenCalledWith({
+    expect(encounterSet).toHaveBeenCalledWith({
       endedAt: new Date("2026-04-23T16:00:00.000Z"),
       status: "finished",
     });
+  });
+
+  test("cerrar la atencion marca la cita como atendida", async () => {
+    const { appointmentSet, select, update } = createCloseDb(
+      { ...encounterRecord, status: "finished" },
+      { id: "appointment-id", status: "arrived" }
+    );
+    const client = createEncountersClient({ insert: mock(), select, update });
+
+    await client.encounters.close({
+      endedAt: "2026-04-23T16:00:00.000Z",
+      id: "encounter-id",
+    });
+
+    expect(appointmentSet).toHaveBeenCalledWith({ status: "completed" });
+  });
+
+  test("no pisa una cita cancelada al cerrar la atencion", async () => {
+    // `cancelled` es estado final: la maquina de estados no deja salir de ahi.
+    const { appointmentSet, select, update } = createCloseDb(
+      { ...encounterRecord, status: "finished" },
+      { id: "appointment-id", status: "cancelled" }
+    );
+    const client = createEncountersClient({ insert: mock(), select, update });
+
+    await client.encounters.close({
+      endedAt: "2026-04-23T16:00:00.000Z",
+      id: "encounter-id",
+    });
+
+    expect(appointmentSet).not.toHaveBeenCalled();
+  });
+
+  test("una atencion sin cita se cierra igual", async () => {
+    const { appointmentSet, select, update } = createCloseDb(
+      { ...encounterRecord, status: "finished" },
+      null
+    );
+    const client = createEncountersClient({ insert: mock(), select, update });
+
+    await expect(
+      client.encounters.close({
+        endedAt: "2026-04-23T16:00:00.000Z",
+        id: "encounter-id",
+      })
+    ).resolves.toBeDefined();
+    expect(appointmentSet).not.toHaveBeenCalled();
   });
 });

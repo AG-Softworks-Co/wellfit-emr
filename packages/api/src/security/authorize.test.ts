@@ -177,10 +177,43 @@ describe("enforcePermission — physician vs reception vs no roles", () => {
     );
   });
 
-  test("reception can write encounters", () => {
+  test("reception can register and schedule patients", () => {
     expect(() =>
-      enforcePermission(enforceContext, reception, PERMISSIONS.ENCOUNTERS_WRITE)
+      enforcePermission(enforceContext, reception, PERMISSIONS.PATIENTS_WRITE)
     ).not.toThrow();
+    expect(() =>
+      enforcePermission(enforceContext, reception, PERMISSIONS.SCHEDULING_READ)
+    ).not.toThrow();
+  });
+
+  test("reception cannot open or read encounters", () => {
+    // Admision agenda la cita; la atencion clinica no es de su alcance.
+    expectForbidden(() =>
+      enforcePermission(enforceContext, reception, PERMISSIONS.ENCOUNTERS_WRITE)
+    );
+    expectForbidden(() =>
+      enforcePermission(enforceContext, reception, PERMISSIONS.ENCOUNTERS_READ)
+    );
+  });
+
+  test("scheduling admin manages the agenda without patient access", () => {
+    const schedulingAdmin = actorFromRoleMatrix(
+      CLINICAL_ROLES.SCHEDULING_ADMIN
+    );
+    expect(() =>
+      enforcePermission(
+        enforceContext,
+        schedulingAdmin,
+        PERMISSIONS.SCHEDULING_MANAGE
+      )
+    ).not.toThrow();
+    expectForbidden(() =>
+      enforcePermission(
+        enforceContext,
+        schedulingAdmin,
+        PERMISSIONS.PATIENTS_READ
+      )
+    );
   });
 
   test("authenticated user without clinical roles cannot read PHI", () => {

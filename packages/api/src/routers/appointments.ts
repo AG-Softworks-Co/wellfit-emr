@@ -1,6 +1,7 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { appointment } from "@wellfit-emr/db/schema/clinical";
+import { availabilitySlot } from "@wellfit-emr/db/schema/scheduling";
 import {
   and,
   asc,
@@ -15,7 +16,12 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
-
+import {
+  cancelPendingNotificationsSafe,
+  enqueueNotificationSafe,
+} from "../notifications/enqueue";
+import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
+import { recordAuditEventSafe } from "../security/audit";
 import {
   requirePatientAccess,
   requireSiteAccess,
@@ -34,6 +40,7 @@ const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 const appointmentStatusSchema = z.enum([
   "scheduled",
   "confirmed",
+  "arrived",
   "cancelled",
   "completed",
   "no-show",
@@ -54,6 +61,9 @@ const appointmentSchema = z.object({
   createdBy: z.string(),
   cancelledAt: z.date().nullable(),
   cancelledReason: z.string().nullable(),
+  visitType: z.string().nullable(),
+  seriesId: z.string().nullable(),
+  seriesIndex: z.number().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
@@ -92,6 +102,8 @@ const getAppointmentSchema = z.object({
 const cancelAppointmentSchema = z.object({
   id: nonEmptyStringSchema,
   cancelledReason: nonEmptyStringSchema,
+  /** Bloqueo optimista: sello `updatedAt` que el cliente tenía a la vista. */
+  expectedUpdatedAt: z.coerce.date().optional(),
 });
 
 const listAppointmentsSchema = z.object({
@@ -314,7 +326,23 @@ const cancelAppointmentProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_WRITE
 )
   .input(cancelAppointmentSchema)
-  .output(appointmentSchema)
+  .output(
+    appointmentSchema.extend({
+      /** Que paso con el cupo: se republico o se retiro, y por que. */
+      slotRelease: z.object({
+        action: z.enum(["republish", "retire"]),
+        message: z.string(),
+        minutesUntilSlot: z.number(),
+        reason: z.string(),
+        /**
+         * El cupo que ocupaba la cita. Es lo que permite preguntar a quien
+         * espera si le sirve: un cupo retirado no se publica, pero sí se puede
+         * ofrecer por teléfono a alguien de la lista.
+         */
+        slotId: z.string().nullable(),
+      }),
+    })
+  )
   .handler(async ({ context, input }) => {
     const [existing] = await context.db
       .select()
@@ -335,6 +363,16 @@ const cancelAppointmentProcedure = permissionProcedure(
       PERMISSIONS.PATIENTS_WRITE
     );
 
+    if (
+      input.expectedUpdatedAt &&
+      existing.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Otro usuario modificó esta cita mientras la tenía abierta. Se recargaron los datos: revise el estado actual antes de repetir la acción.",
+      });
+    }
+
     if (existing.status === "cancelled") {
       throw new ORPCError("BAD_REQUEST", {
         message: "Appointment is already cancelled.",
@@ -347,15 +385,37 @@ const cancelAppointmentProcedure = permissionProcedure(
       });
     }
 
-    const [cancelled] = await context.db
-      .update(appointment)
-      .set({
-        status: "cancelled",
-        cancelledAt: new Date(),
-        cancelledReason: input.cancelledReason,
-      })
-      .where(eq(appointment.id, input.id))
-      .returning();
+    const release = await resolveSlotRelease(context, input.id);
+
+    const cancelled = await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(appointment)
+        .set({
+          status: "cancelled",
+          cancelledAt: new Date(),
+          cancelledReason: input.cancelledReason,
+        })
+        .where(eq(appointment.id, input.id))
+        .returning();
+
+      /*
+       * El cupo se desliga siempre de la cita cancelada; lo que decide la
+       * politica es si vuelve al publico (`available`) o queda retirado
+       * (`closed`). Retirarlo evita que la agenda ofrezca una consulta que
+       * nadie va a alcanzar a tomar.
+       */
+      await tx
+        .update(availabilitySlot)
+        .set({
+          status:
+            release.decision.action === "republish" ? "available" : "closed",
+          appointmentId: null,
+          patientId: null,
+        })
+        .where(eq(availabilitySlot.appointmentId, input.id));
+
+      return row;
+    });
 
     if (!cancelled) {
       throw new ORPCError("NOT_FOUND", {
@@ -363,7 +423,26 @@ const cancelAppointmentProcedure = permissionProcedure(
       });
     }
 
-    return cancelled;
+    /*
+     * El recordatorio pendiente deja de aplicar: mandarlo seria decirle al
+     * paciente que asista a algo que ya no existe. Y en su lugar se le avisa de
+     * la cancelacion, que es lo que si necesita saber.
+     */
+    await cancelPendingNotificationsSafe(context, input.id);
+    await enqueueNotificationSafe(context, {
+      appointmentId: input.id,
+      kind: "appointment_cancelled",
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.cancel",
+      entityType: "appointment",
+      entityId: input.id,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+
+    return { ...cancelled, slotRelease: release.decision };
   });
 
 const checkConflictsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)

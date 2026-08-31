@@ -3,7 +3,13 @@ import { Skeleton } from "@wellfit-emr/ui/components/skeleton";
 import { cn } from "@wellfit-emr/ui/lib/utils";
 import {
   Archive,
+  BellRing,
   Calendar,
+  CalendarCheck2,
+  CalendarClock,
+  CalendarPlus,
+  CalendarRange,
+  CalendarX2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -58,7 +64,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Clínico",
     items: [
       { icon: Users, label: "Pacientes", to: "/patients" },
-      { icon: Calendar, label: "Agenda", to: "/appointments" },
+      { icon: Calendar, label: "Citas", to: "/appointments" },
       { icon: Stethoscope, label: "Atenciones", to: "/encounters" },
       {
         icon: ScrollText,
@@ -78,6 +84,38 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         label: "Incapacidades",
         to: "/incapacity-certificates",
       },
+    ],
+  },
+  {
+    label: "Maestro de Agenda",
+    items: [
+      {
+        icon: CalendarRange,
+        label: "Calendario maestro",
+        to: "/agenda/maestro",
+      },
+      {
+        icon: ClipboardList,
+        label: "Agenda del día",
+        to: "/agenda/admision",
+      },
+      {
+        icon: CalendarCheck2,
+        label: "Agendar (admisión)",
+        to: "/agenda/agendar",
+      },
+      {
+        icon: CalendarPlus,
+        label: "Disponibilidad",
+        to: "/agenda/disponibilidad",
+      },
+      { icon: CalendarX2, label: "Bloqueos", to: "/agenda/bloqueos" },
+      {
+        icon: CalendarClock,
+        label: "Lista de espera",
+        to: "/agenda/lista-espera",
+      },
+      { icon: BellRing, label: "Avisos a pacientes", to: "/agenda/avisos" },
     ],
   },
   {

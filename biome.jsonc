@@ -21,9 +21,8 @@
       }
     },
     {
-      "includes": [
-        "apps/web/src/routes/_authenticated/facilities/payers.$payerId.tsx"
-      ],
+      // Rutas planas de TanStack Router: `segmento.$param.tsx`.
+      "includes": ["apps/web/src/routes/**/*.$*.tsx"],
       "linter": {
         "rules": {
           "style": {

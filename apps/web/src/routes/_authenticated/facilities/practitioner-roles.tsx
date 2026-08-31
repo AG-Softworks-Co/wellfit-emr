@@ -22,6 +22,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate, ReadOnlyNotice } from "@/components/permission-gate";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -234,24 +236,30 @@ function PractitionerRolesPage() {
     <div className="flex flex-col">
       <PageHeader
         actions={
-          <Button
-            onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                setShowForm(true);
-              }
-            }}
-            size="sm"
-          >
-            <Plus size={14} />
-            <span className="ml-1.5">{showForm ? "Cancelar" : "Nuevo"}</span>
-          </Button>
+          <PermissionGate permission={PERMISSIONS.FACILITIES_WRITE}>
+            <Button
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                  setShowForm(false);
+                } else {
+                  setShowForm(true);
+                }
+              }}
+              size="sm"
+            >
+              <Plus size={14} />
+              <span className="ml-1.5">{showForm ? "Cancelar" : "Nuevo"}</span>
+            </Button>
+          </PermissionGate>
         }
         description="Administre los roles asignados a profesionales de salud"
         title="Roles de profesionales"
       />
+
+      <div className="px-6">
+        <ReadOnlyNotice permission={PERMISSIONS.FACILITIES_WRITE} />
+      </div>
 
       <div className="p-6">
         {showForm && (
@@ -459,27 +467,29 @@ function PractitionerRolesPage() {
                   >
                     <Eye size={14} />
                   </Link>
-                  <Button
-                    aria-label="Editar rol"
-                    onClick={() => startEdit(row)}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <Pencil size={12} />
-                  </Button>
-                  <Button
-                    aria-label="Eliminar rol"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => {
-                      if (confirm("¿Eliminar este rol permanentemente?")) {
-                        deleteMutation.mutate({ id: row.id });
-                      }
-                    }}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <Trash2 size={12} />
-                  </Button>
+                  <PermissionGate permission={PERMISSIONS.FACILITIES_WRITE}>
+                    <Button
+                      aria-label="Editar rol"
+                      onClick={() => startEdit(row)}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Pencil size={12} />
+                    </Button>
+                    <Button
+                      aria-label="Eliminar rol"
+                      disabled={deleteMutation.isPending}
+                      onClick={() => {
+                        if (confirm("¿Eliminar este rol permanentemente?")) {
+                          deleteMutation.mutate({ id: row.id });
+                        }
+                      }}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Trash2 size={12} />
+                    </Button>
+                  </PermissionGate>
                 </div>
               ),
               className: "w-24",

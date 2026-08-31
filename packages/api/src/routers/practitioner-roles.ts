@@ -4,7 +4,8 @@ import { practitionerRole } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -62,7 +63,9 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createPractitionerRoleProcedure = protectedProcedure
+const createPractitionerRoleProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(createPractitionerRoleSchema)
   .output(practitionerRoleSchema)
   .handler(async ({ context, input }) => {
@@ -77,7 +80,9 @@ const createPractitionerRoleProcedure = protectedProcedure
     return created ?? throwCreateError("practitioner role");
   });
 
-const listPractitionerRolesProcedure = protectedProcedure
+const listPractitionerRolesProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
   .input(listPractitionerRolesSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
@@ -115,7 +120,9 @@ const listPractitionerRolesProcedure = protectedProcedure
     };
   });
 
-const updatePractitionerRoleProcedure = protectedProcedure
+const updatePractitionerRoleProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(updatePractitionerRoleSchema)
   .output(practitionerRoleSchema)
   .handler(async ({ context, input }) => {
@@ -135,7 +142,9 @@ const updatePractitionerRoleProcedure = protectedProcedure
     return updated;
   });
 
-const deletePractitionerRoleProcedure = protectedProcedure
+const deletePractitionerRoleProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_WRITE
+)
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {

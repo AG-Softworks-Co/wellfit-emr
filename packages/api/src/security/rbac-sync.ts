@@ -50,7 +50,11 @@ const ROLE_CATALOG: Record<
     scope: "site",
   },
   [CLINICAL_ROLES.RECEPTION]: {
-    name: "Recepción",
+    name: "Admisión",
+    scope: "site",
+  },
+  [CLINICAL_ROLES.SCHEDULING_ADMIN]: {
+    name: "Maestro de Agenda",
     scope: "site",
   },
   [CLINICAL_ROLES.BILLING]: {

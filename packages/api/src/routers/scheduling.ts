@@ -1,0 +1,3996 @@
+import type { AnyRouter } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
+import { user } from "@wellfit-emr/db/schema/auth";
+import {
+  appointment,
+  auditEvent,
+  encounter,
+  patient,
+  practitioner,
+  practitionerRole,
+  serviceUnit,
+  site,
+} from "@wellfit-emr/db/schema/clinical";
+import {
+  availabilitySchedule,
+  availabilitySlot,
+  scheduleException,
+} from "@wellfit-emr/db/schema/scheduling";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  like,
+  lt,
+  lte,
+  ne,
+  or,
+} from "drizzle-orm";
+import { z } from "zod";
+
+import type { Context } from "../context";
+import { enqueueNotificationSafe } from "../notifications/enqueue";
+import {
+  appointmentStatusLabel,
+  canTransitionAppointment,
+  patientHasOverlap,
+} from "../scheduling/appointment-lifecycle";
+import {
+  DEFAULT_NO_SHOW_GRACE_MINUTES,
+  selectNoShowAppointments,
+} from "../scheduling/no-show";
+import { buildOpportunityReport } from "../scheduling/opportunity";
+import {
+  DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+  evaluateOverbooking,
+} from "../scheduling/overbooking-policy";
+import {
+  describeSeries,
+  MAX_OCCURRENCES,
+  planSeries,
+  RECURRENCE_CADENCES,
+  type RecurrenceCadence,
+  recurrenceDates,
+} from "../scheduling/recurrence";
+import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
+import {
+  type BookedSlotRef,
+  describeScheduleChange,
+  planScheduleChange,
+} from "../scheduling/schedule-change";
+import {
+  buildSlotPlan,
+  EXCEPTION_TYPES,
+  rangesOverlap,
+  SCHEDULE_MODALITIES,
+  SlotPlanError,
+  SPECIALTIES,
+  slotsPerDay,
+  specialtyNameForCode,
+  timeBlocksEnvelope,
+} from "../scheduling/slot-generation";
+import { suggestVisitType } from "../scheduling/visit-type";
+import { recordAuditEventSafe } from "../security/audit";
+import { requirePatientAccess, requireSiteAccess } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  patientScopedProcedure,
+  permissionProcedure,
+  siteScopedProcedure,
+} from "../security/procedures";
+
+const SCHEDULING_ENTITY = "availability_schedule";
+const SLOT_ENTITY = "availability_slot";
+const EXCEPTION_ENTITY = "schedule_exception";
+
+const idSchema = z.string().min(1);
+const dateStringSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use el formato AAAA-MM-DD");
+const timeStringSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Use el formato HH:MM");
+const weekdaysSchema = z
+  .string()
+  .regex(/^[0-6](,[0-6])*$/, "Días activos inválidos");
+
+const modalitySchema = z.enum(SCHEDULE_MODALITIES);
+const exceptionTypeSchema = z.enum(EXCEPTION_TYPES);
+const slotStatusSchema = z.enum([
+  "available",
+  "booked",
+  "blocked",
+  "cancelled",
+]);
+
+const scheduleShapeSchema = z.object({
+  practitionerId: idSchema,
+  siteId: idSchema,
+  /**
+   * Servicio y especialidad son obligatorios: Admision filtra por ambos, y una
+   * parrilla que no los declare seria invisible al agendar.
+   */
+  serviceUnitId: idSchema,
+  specialtyCode: idSchema,
+  startDate: dateStringSchema,
+  endDate: dateStringSchema,
+  timeBlocks: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(60).optional(),
+        startTime: timeStringSchema,
+        endTime: timeStringSchema,
+      })
+    )
+    .min(1)
+    .max(6),
+  slotDurationMinutes: z.number().int().min(5).max(480).default(30),
+  bufferMinutes: z.number().int().min(0).max(120).default(0),
+  weekdays: weekdaysSchema.default("1,2,3,4,5"),
+  modality: modalitySchema.default("presencial"),
+  allowOverbooking: z.boolean().default(true),
+  /** Antelacion minima para republicar el cupo de una cita cancelada. */
+  cancellationLeadMinutes: z.number().int().min(0).max(10_080).default(120),
+  /** Tope de sobrecupos por dia sobre esta parrilla. */
+  maxOverbookingsPerDay: z.number().int().min(0).max(20).default(2),
+  notes: z.string().min(1).nullable().optional(),
+});
+
+const scheduleSchema = z.object({
+  id: z.string(),
+  practitionerId: z.string(),
+  practitionerName: z.string().nullable(),
+  siteId: z.string(),
+  serviceUnitId: z.string().nullable(),
+  serviceUnitName: z.string().nullable(),
+  specialtyCode: z.string().nullable(),
+  specialtyName: z.string().nullable(),
+  startDate: z.string(),
+  endDate: z.string(),
+  startTime: z.string(),
+  endTime: z.string(),
+  timeBlocks: z.array(
+    z.object({
+      label: z.string(),
+      startTime: z.string(),
+      endTime: z.string(),
+    })
+  ),
+  slotDurationMinutes: z.number(),
+  bufferMinutes: z.number(),
+  weekdays: z.string(),
+  modality: z.string(),
+  allowOverbooking: z.boolean(),
+  cancellationLeadMinutes: z.number(),
+  maxOverbookingsPerDay: z.number(),
+  status: z.string(),
+  notes: z.string().nullable(),
+  generatedSlots: z.number(),
+  bookedSlots: z.number(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+const slotSchema = z.object({
+  id: z.string(),
+  scheduleId: z.string().nullable(),
+  practitionerId: z.string(),
+  practitionerName: z.string().nullable(),
+  siteId: z.string(),
+  serviceUnitId: z.string().nullable(),
+  serviceUnitName: z.string().nullable(),
+  specialtyCode: z.string().nullable(),
+  specialtyName: z.string().nullable(),
+  startAt: z.date(),
+  endAt: z.date(),
+  durationMinutes: z.number(),
+  modality: z.string(),
+  status: z.string(),
+  appointmentId: z.string().nullable(),
+  patientId: z.string().nullable(),
+  patientName: z.string().nullable(),
+  appointmentReason: z.string().nullable(),
+});
+
+const exceptionSchema = z.object({
+  id: z.string(),
+  practitionerId: z.string().nullable(),
+  practitionerName: z.string().nullable(),
+  siteId: z.string(),
+  exceptionType: z.string(),
+  startAt: z.date(),
+  endAt: z.date(),
+  reason: z.string(),
+  affectedAppointments: z.number(),
+  blockedSlots: z.number(),
+  status: z.string(),
+  releasedAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+
+const impactAppointmentSchema = z.object({
+  appointmentId: z.string(),
+  scheduledAt: z.date(),
+  durationMinutes: z.number(),
+  reason: z.string(),
+  status: z.string(),
+  patientId: z.string(),
+  patientName: z.string().nullable(),
+  practitionerId: z.string().nullable(),
+  practitionerName: z.string().nullable(),
+});
+
+/**
+ * Inicio efectivo de una busqueda de cupos reservables: nunca antes de ahora.
+ * Un cupo cuya hora ya paso no puede ofrecerse aunque siga marcado `available`.
+ */
+function bookableRangeStart(fromDate: Date): Date {
+  const now = new Date();
+  return fromDate.getTime() > now.getTime() ? fromDate : now;
+}
+
+/** Bloquea reservas en el pasado (tolerancia de 1 minuto por latencia de reloj). */
+function assertNotInThePast(startAt: Date): void {
+  if (startAt.getTime() < Date.now() - 60_000) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "No es posible agendar en un horario que ya paso.",
+    });
+  }
+}
+
+/** Impide dos citas activas del mismo paciente en horarios solapados. */
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Dia calendario, resuelto SIEMPRE en la zona del servidor.
+ *
+ * `z.coerce.date()` interpreta «2026-08-31» como medianoche UTC, que en
+ * Colombia (UTC-5) es el dia anterior: la lista del dia devolvia los pacientes
+ * de ayer sin avisar de nada. La interfaz no lo notaba porque manda
+ * `new Date("2026-08-31T00:00:00")`, que ya es hora local; cualquier
+ * integracion o script que mandara la fecha sola recibia el dia equivocado.
+ *
+ * Una marca de tiempo completa se respeta tal cual y solo se lleva al inicio
+ * de su dia local, asi que el contrato anterior sigue funcionando igual.
+ */
+const localDaySchema = z.union([z.string(), z.date()]).transform((value) => {
+  if (typeof value === "string") {
+    const parts = DATE_ONLY.exec(value);
+    if (parts) {
+      return new Date(
+        Number(parts[1]),
+        Number(parts[2]) - 1,
+        Number(parts[3]),
+        0,
+        0,
+        0,
+        0
+      );
+    }
+  }
+  const day = new Date(value);
+  day.setHours(0, 0, 0, 0);
+  return day;
+});
+
+async function assertPatientHasNoOverlap(
+  context: Context,
+  patientId: string,
+  startAt: Date,
+  durationMinutes: number,
+  excludeAppointmentId?: string
+): Promise<void> {
+  const dayStart = new Date(startAt);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+
+  const sameDay = await context.db
+    .select({
+      id: appointment.id,
+      scheduledAt: appointment.scheduledAt,
+      durationMinutes: appointment.durationMinutes,
+    })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.patientId, patientId),
+        inArray(appointment.status, ["scheduled", "confirmed", "arrived"]),
+        gte(appointment.scheduledAt, dayStart),
+        lt(appointment.scheduledAt, dayEnd)
+      )
+    );
+
+  const clash = patientHasOverlap(
+    sameDay,
+    startAt,
+    durationMinutes,
+    excludeAppointmentId
+  );
+
+  if (clash) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "El paciente ya tiene otra cita activa que se cruza con este horario.",
+    });
+  }
+}
+
+/** Clave `YYYY-MM-DD` en hora local, alineada con la generacion de la parrilla. */
+function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function patientFullName(row: {
+  firstName: string;
+  middleName: string | null;
+  lastName1: string;
+  lastName2: string | null;
+}): string {
+  return [row.firstName, row.middleName, row.lastName1, row.lastName2]
+    .filter((part) => part && part.length > 0)
+    .join(" ");
+}
+
+function toPlanError(error: unknown): never {
+  if (error instanceof SlotPlanError) {
+    throw new ORPCError("BAD_REQUEST", { message: error.message });
+  }
+  throw error;
+}
+
+// ─── Catálogo de especialidades ─────────────────────────────────────────────
+
+const listSpecialtiesProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(z.object({}).optional())
+  .output(z.array(z.object({ code: z.string(), name: z.string() })))
+  .handler(() => SPECIALTIES.map((item) => ({ ...item })));
+
+// ─── Parrillas de disponibilidad ────────────────────────────────────────────
+
+const previewScheduleProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(scheduleShapeSchema)
+  .output(
+    z.object({
+      totalSlots: z.number(),
+      slotsPerDay: z.number(),
+      activeDays: z.number(),
+      firstSlotAt: z.date().nullable(),
+      lastSlotAt: z.date().nullable(),
+      preview: z.array(z.object({ startAt: z.date(), endAt: z.date() })),
+    })
+  )
+  .handler(({ input }) => {
+    let plan: { startAt: Date; endAt: Date }[];
+    try {
+      plan = buildSlotPlan(input);
+    } catch (error) {
+      return toPlanError(error);
+    }
+
+    const perDay = slotsPerDay(input);
+    const activeDays = new Set(plan.map((slot) => slot.startAt.toDateString()))
+      .size;
+
+    return {
+      totalSlots: plan.length,
+      slotsPerDay: perDay,
+      activeDays,
+      firstSlotAt: plan.at(0)?.startAt ?? null,
+      lastSlotAt: plan.at(-1)?.endAt ?? null,
+      preview: plan.slice(0, 24),
+    };
+  });
+
+/**
+ * Un profesional solo puede tener parrilla donde tiene responsabilidad
+ * asistencial vigente. Antes los dos maestros no se hablaban: se podia armar
+ * la agenda de un medico en una sede donde no ejerce, y el paciente acababa
+ * citado con alguien que nunca iba a estar ahi.
+ *
+ * Un `practitioner_role` sin sede vale para toda la organizacion. La vigencia
+ * se comprueba contra el primer dia de la parrilla; no se exige que cubra el
+ * rango completo porque los contratos se renuevan y bloquear por eso seria
+ * ruido, no seguridad.
+ */
+async function assertPractitionerIsResponsibleAt(
+  context: Context,
+  practitionerId: string,
+  siteId: string,
+  startDate: string
+): Promise<void> {
+  // La parrilla guarda la fecha como «AAAA-MM-DD» y el rol como marca de
+  // tiempo. Se compara al mediodia local para que ningun desfase de zona
+  // horaria mueva el dia.
+  const [year = 0, month = 1, day = 1] = startDate.split("-").map(Number);
+  const startsOn = new Date(year, month - 1, day, 12, 0, 0, 0);
+
+  const [role] = await context.db
+    .select({ id: practitionerRole.id })
+    .from(practitionerRole)
+    .where(
+      and(
+        eq(practitionerRole.practitionerId, practitionerId),
+        or(
+          isNull(practitionerRole.siteId),
+          eq(practitionerRole.siteId, siteId)
+        ),
+        lte(practitionerRole.startAt, startsOn),
+        or(
+          isNull(practitionerRole.endAt),
+          gte(practitionerRole.endAt, startsOn)
+        )
+      )
+    )
+    .limit(1);
+
+  if (!role) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "El profesional no tiene un rol asistencial vigente en esta sede. Asígnelo en Instituciones › Roles de profesional antes de crear la parrilla.",
+    });
+  }
+}
+
+const createScheduleProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(scheduleShapeSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_MANAGE,
+      (input) => (input as z.infer<typeof scheduleShapeSchema>).siteId
+    )
+  )
+  .output(z.object({ id: z.string(), generatedSlots: z.number() }))
+  .handler(async ({ context, input }) => {
+    let plan: { startAt: Date; endAt: Date }[];
+    let envelope: { startTime: string; endTime: string };
+    try {
+      plan = buildSlotPlan(input);
+      envelope = timeBlocksEnvelope(input.timeBlocks);
+    } catch (error) {
+      return toPlanError(error);
+    }
+
+    const [target] = await context.db
+      .select({ id: practitioner.id, active: practitioner.active })
+      .from(practitioner)
+      .where(eq(practitioner.id, input.practitionerId))
+      .limit(1);
+
+    if (!target) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Profesional no encontrado.",
+      });
+    }
+    if (!target.active) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El profesional está inactivo.",
+      });
+    }
+
+    await assertPractitionerIsResponsibleAt(
+      context,
+      input.practitionerId,
+      input.siteId,
+      input.startDate
+    );
+
+    const scheduleId = crypto.randomUUID();
+    const specialtyName = specialtyNameForCode(input.specialtyCode);
+
+    const generated = await context.db.transaction(async (tx) => {
+      await tx.insert(availabilitySchedule).values({
+        id: scheduleId,
+        practitionerId: input.practitionerId,
+        siteId: input.siteId,
+        serviceUnitId: input.serviceUnitId,
+        specialtyCode: input.specialtyCode,
+        specialtyName,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        startTime: envelope.startTime,
+        endTime: envelope.endTime,
+        timeBlocksJson: input.timeBlocks.map((block, index) => ({
+          label: block.label?.trim() || `Turno ${index + 1}`,
+          startTime: block.startTime,
+          endTime: block.endTime,
+        })),
+        slotDurationMinutes: input.slotDurationMinutes,
+        bufferMinutes: input.bufferMinutes,
+        weekdays: input.weekdays,
+        modality: input.modality,
+        allowOverbooking: input.allowOverbooking,
+        cancellationLeadMinutes: input.cancellationLeadMinutes,
+        maxOverbookingsPerDay: input.maxOverbookingsPerDay,
+        status: "active",
+        notes: input.notes ?? null,
+        createdBy: context.session.user.id,
+      });
+
+      // Slots existentes del profesional en el rango: se respetan (no duplicar).
+      const rangeStart = plan.at(0)?.startAt;
+      const rangeEnd = plan.at(-1)?.endAt;
+      const existing =
+        rangeStart && rangeEnd
+          ? await tx
+              .select({
+                startAt: availabilitySlot.startAt,
+                endAt: availabilitySlot.endAt,
+              })
+              .from(availabilitySlot)
+              .where(
+                and(
+                  eq(availabilitySlot.practitionerId, input.practitionerId),
+                  gte(availabilitySlot.startAt, rangeStart),
+                  lt(availabilitySlot.startAt, rangeEnd),
+                  ne(availabilitySlot.status, "cancelled")
+                )
+              )
+          : [];
+
+      const blocking = await tx
+        .select({
+          startAt: scheduleException.startAt,
+          endAt: scheduleException.endAt,
+        })
+        .from(scheduleException)
+        .where(
+          and(
+            eq(scheduleException.status, "active"),
+            eq(scheduleException.siteId, input.siteId),
+            or(
+              eq(scheduleException.practitionerId, input.practitionerId),
+              isNull(scheduleException.practitionerId)
+            )
+          )
+        );
+
+      const rows = plan
+        .filter(
+          (slot) =>
+            !existing.some((row) =>
+              rangesOverlap(slot.startAt, slot.endAt, row.startAt, row.endAt)
+            )
+        )
+        .map((slot) => {
+          const blocked = blocking.some((row) =>
+            rangesOverlap(slot.startAt, slot.endAt, row.startAt, row.endAt)
+          );
+          return {
+            id: crypto.randomUUID(),
+            scheduleId,
+            practitionerId: input.practitionerId,
+            siteId: input.siteId,
+            serviceUnitId: input.serviceUnitId,
+            specialtyCode: input.specialtyCode,
+            specialtyName,
+            startAt: slot.startAt,
+            endAt: slot.endAt,
+            durationMinutes: input.slotDurationMinutes,
+            modality: input.modality,
+            status: blocked ? "blocked" : "available",
+          };
+        });
+
+      for (let i = 0; i < rows.length; i += 200) {
+        await tx.insert(availabilitySlot).values(rows.slice(i, i + 200));
+      }
+
+      return rows.length;
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.schedule.create",
+      entityType: SCHEDULING_ENTITY,
+      entityId: scheduleId,
+      resultCode: "success",
+    });
+
+    return { id: scheduleId, generatedSlots: generated };
+  });
+
+const listSchedulesProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(
+    z.object({
+      siteId: idSchema,
+      practitionerId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+      status: z.enum(["active", "archived"]).optional(),
+      limit: z.number().int().min(1).max(200).default(50),
+      offset: z.number().int().min(0).default(0),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      schedules: z.array(scheduleSchema),
+      total: z.number(),
+      limit: z.number(),
+      offset: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const where = and(
+      eq(availabilitySchedule.siteId, input.siteId),
+      input.practitionerId
+        ? eq(availabilitySchedule.practitionerId, input.practitionerId)
+        : undefined,
+      input.specialtyCode
+        ? eq(availabilitySchedule.specialtyCode, input.specialtyCode)
+        : undefined,
+      input.status ? eq(availabilitySchedule.status, input.status) : undefined
+    );
+
+    const [rows, totalRows] = await Promise.all([
+      context.db
+        .select({
+          schedule: availabilitySchedule,
+          practitionerName: practitioner.fullName,
+          serviceUnitName: serviceUnit.name,
+        })
+        .from(availabilitySchedule)
+        .leftJoin(
+          practitioner,
+          eq(practitioner.id, availabilitySchedule.practitionerId)
+        )
+        .leftJoin(
+          serviceUnit,
+          eq(serviceUnit.id, availabilitySchedule.serviceUnitId)
+        )
+        .where(where)
+        .orderBy(asc(availabilitySchedule.startDate))
+        .limit(input.limit)
+        .offset(input.offset),
+      context.db
+        .select({ value: count() })
+        .from(availabilitySchedule)
+        .where(where),
+    ]);
+
+    const scheduleIds = rows.map((row) => row.schedule.id);
+    const slotStats =
+      scheduleIds.length > 0
+        ? await context.db
+            .select({
+              scheduleId: availabilitySlot.scheduleId,
+              status: availabilitySlot.status,
+              value: count(),
+            })
+            .from(availabilitySlot)
+            .where(inArray(availabilitySlot.scheduleId, scheduleIds))
+            .groupBy(availabilitySlot.scheduleId, availabilitySlot.status)
+        : [];
+
+    const totals = new Map<string, { generated: number; booked: number }>();
+    for (const stat of slotStats) {
+      if (!stat.scheduleId) {
+        continue;
+      }
+      const entry = totals.get(stat.scheduleId) ?? { generated: 0, booked: 0 };
+      entry.generated += stat.value;
+      if (stat.status === "booked") {
+        entry.booked += stat.value;
+      }
+      totals.set(stat.scheduleId, entry);
+    }
+
+    return {
+      schedules: rows.map((row) => ({
+        ...row.schedule,
+        practitionerName: row.practitionerName,
+        serviceUnitName: row.serviceUnitName,
+        timeBlocks: row.schedule.timeBlocksJson ?? [],
+        generatedSlots: totals.get(row.schedule.id)?.generated ?? 0,
+        bookedSlots: totals.get(row.schedule.id)?.booked ?? 0,
+      })),
+      total: totalRows.at(0)?.value ?? 0,
+      limit: input.limit,
+      offset: input.offset,
+    };
+  });
+
+const updateScheduleProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    z.object({
+      id: idSchema,
+      status: z.enum(["active", "archived"]).optional(),
+      notes: z.string().min(1).nullable().optional(),
+      allowOverbooking: z.boolean().optional(),
+      cancellationLeadMinutes: z.number().int().min(0).max(10_080).optional(),
+      maxOverbookingsPerDay: z.number().int().min(0).max(20).optional(),
+    })
+  )
+  .output(z.object({ id: z.string(), status: z.string() }))
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(availabilitySchedule)
+      .where(eq(availabilitySchedule.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Parrilla no encontrada." });
+    }
+
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.SCHEDULING_MANAGE
+    );
+
+    const [updated] = await context.db
+      .update(availabilitySchedule)
+      .set({
+        status: input.status ?? existing.status,
+        notes: input.notes === undefined ? existing.notes : input.notes,
+        allowOverbooking: input.allowOverbooking ?? existing.allowOverbooking,
+        cancellationLeadMinutes:
+          input.cancellationLeadMinutes ?? existing.cancellationLeadMinutes,
+        maxOverbookingsPerDay:
+          input.maxOverbookingsPerDay ?? existing.maxOverbookingsPerDay,
+      })
+      .where(eq(availabilitySchedule.id, input.id))
+      .returning();
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.schedule.update",
+      entityType: SCHEDULING_ENTITY,
+      entityId: input.id,
+      resultCode: "success",
+    });
+
+    return { id: input.id, status: updated?.status ?? existing.status };
+  });
+
+/** Forma del horario que se puede cambiar sin rehacer la parrilla entera. */
+const scheduleShapeChangeSchema = z.object({
+  bufferMinutes: z.number().int().min(0).max(120).optional(),
+  endDate: dateStringSchema.optional(),
+  id: idSchema,
+  modality: modalitySchema.optional(),
+  slotDurationMinutes: z.number().int().min(5).max(480).optional(),
+  startDate: dateStringSchema.optional(),
+  timeBlocks: z
+    .array(
+      z.object({
+        endTime: timeStringSchema,
+        label: z.string().min(1).max(60).optional(),
+        startTime: timeStringSchema,
+      })
+    )
+    .min(1)
+    .max(6)
+    .optional(),
+  weekdays: weekdaysSchema.optional(),
+});
+
+const scheduleChangePreviewSchema = z.object({
+  orphanedAppointments: z.array(
+    z.object({
+      appointmentId: z.string().nullable(),
+      patientName: z.string(),
+      startAt: z.date(),
+    })
+  ),
+  preservedAppointments: z.number(),
+  removedSlots: z.number(),
+  summary: z.string(),
+  newSlots: z.number(),
+});
+
+/**
+ * Compara la parrilla vigente con la propuesta y devuelve lo que pasaria.
+ *
+ * Es obligatorio mirar esto antes de aplicar: recortar una jornada puede dejar
+ * a un paciente citado a una hora que el profesional ya no atiende, y esa es
+ * una decision que toma una persona, no el sistema.
+ */
+async function buildScheduleChangePlan(
+  context: Context,
+  input: z.infer<typeof scheduleShapeChangeSchema>
+) {
+  const [existing] = await context.db
+    .select()
+    .from(availabilitySchedule)
+    .where(eq(availabilitySchedule.id, input.id))
+    .limit(1);
+
+  if (!existing) {
+    throw new ORPCError("NOT_FOUND", { message: "Parrilla no encontrada." });
+  }
+
+  await requireSiteAccess(
+    context,
+    existing.siteId,
+    PERMISSIONS.SCHEDULING_MANAGE
+  );
+
+  const currentBlocks = existing.timeBlocksJson as {
+    endTime: string;
+    label?: string;
+    startTime: string;
+  }[];
+
+  const shape = {
+    bufferMinutes: input.bufferMinutes ?? existing.bufferMinutes,
+    endDate: input.endDate ?? existing.endDate,
+    modality: input.modality ?? existing.modality,
+    practitionerId: existing.practitionerId,
+    serviceUnitId: existing.serviceUnitId,
+    siteId: existing.siteId,
+    slotDurationMinutes:
+      input.slotDurationMinutes ?? existing.slotDurationMinutes,
+    specialtyCode: existing.specialtyCode,
+    startDate: input.startDate ?? existing.startDate,
+    timeBlocks: input.timeBlocks ?? currentBlocks,
+    weekdays: input.weekdays ?? existing.weekdays,
+  };
+
+  let plannedSlots: { endAt: Date; startAt: Date }[];
+  try {
+    plannedSlots = buildSlotPlan(shape as Parameters<typeof buildSlotPlan>[0]);
+  } catch (error) {
+    return toPlanError(error);
+  }
+
+  const slotRows = await context.db
+    .select({
+      appointmentId: availabilitySlot.appointmentId,
+      durationMinutes: availabilitySlot.durationMinutes,
+      firstName: patient.firstName,
+      lastName1: patient.lastName1,
+      slotId: availabilitySlot.id,
+      startAt: availabilitySlot.startAt,
+      status: availabilitySlot.status,
+    })
+    .from(availabilitySlot)
+    .leftJoin(patient, eq(availabilitySlot.patientId, patient.id))
+    .where(eq(availabilitySlot.scheduleId, input.id));
+
+  const bookedSlots: BookedSlotRef[] = slotRows
+    .filter((row) => row.status === "booked")
+    .map((row) => ({
+      appointmentId: row.appointmentId,
+      durationMinutes: row.durationMinutes,
+      patientName:
+        [row.firstName, row.lastName1].filter(Boolean).join(" ") || "Paciente",
+      slotId: row.slotId,
+      startAt: row.startAt,
+    }));
+
+  const freeSlots = slotRows
+    .filter((row) => row.status !== "booked")
+    .map((row) => ({ slotId: row.slotId, startAt: row.startAt }));
+
+  const plan = planScheduleChange({
+    bookedSlots,
+    freeSlots,
+    plannedSlots: plannedSlots as Parameters<
+      typeof planScheduleChange
+    >[0]["plannedSlots"],
+  });
+
+  return { existing, plan, shape };
+}
+
+const previewScheduleChangeProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(scheduleShapeChangeSchema)
+  .output(scheduleChangePreviewSchema)
+  .handler(async ({ context, input }) => {
+    const { plan } = await buildScheduleChangePlan(context, input);
+
+    return {
+      newSlots: plan.slotsToCreate.length,
+      orphanedAppointments: plan.orphanedAppointments.map((row) => ({
+        appointmentId: row.appointmentId,
+        patientName: row.patientName,
+        startAt: row.startAt,
+      })),
+      preservedAppointments: plan.preservedAppointments,
+      removedSlots: plan.removedSlotIds.length,
+      summary: describeScheduleChange(plan),
+    };
+  });
+
+/**
+ * Aplica el cambio de horario. Se niega si alguna cita quedaria fuera, salvo
+ * que quien lo pide confirme explicitamente que ya las reprogramo: mover el
+ * horario dejando pacientes colgados no puede ser el camino facil.
+ */
+const applyScheduleChangeProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    scheduleShapeChangeSchema.extend({
+      acknowledgeOrphanedAppointments: z.boolean().default(false),
+    })
+  )
+  .output(
+    z.object({
+      id: z.string(),
+      newSlots: z.number(),
+      orphanedAppointments: z.number(),
+      removedSlots: z.number(),
+      summary: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const { existing, plan, shape } = await buildScheduleChangePlan(
+      context,
+      input
+    );
+
+    if (
+      plan.orphanedAppointments.length > 0 &&
+      !input.acknowledgeOrphanedAppointments
+    ) {
+      const nombres = plan.orphanedAppointments
+        .slice(0, 3)
+        .map((row) => row.patientName)
+        .join(", ");
+      throw new ORPCError("CONFLICT", {
+        message: `El nuevo horario deja fuera ${plan.orphanedAppointments.length} cita(s) ya agendada(s) (${nombres}). Reprograme esas citas, o confirme el cambio aceptando que quedaran fuera de la parrilla.`,
+      });
+    }
+
+    await context.db.transaction(async (tx) => {
+      if (plan.removedSlotIds.length > 0) {
+        await tx
+          .delete(availabilitySlot)
+          .where(inArray(availabilitySlot.id, plan.removedSlotIds));
+      }
+
+      if (plan.slotsToCreate.length > 0) {
+        await tx.insert(availabilitySlot).values(
+          plan.slotsToCreate.map((slot) => ({
+            durationMinutes: shape.slotDurationMinutes,
+            endAt: slot.endAt,
+            id: crypto.randomUUID(),
+            modality: shape.modality,
+            practitionerId: existing.practitionerId,
+            scheduleId: existing.id,
+            serviceUnitId: existing.serviceUnitId,
+            siteId: existing.siteId,
+            specialtyCode: existing.specialtyCode,
+            specialtyName: existing.specialtyName,
+            startAt: slot.startAt,
+            status: "available",
+          }))
+        );
+      }
+
+      const envelope = timeBlocksEnvelope(shape.timeBlocks);
+      await tx
+        .update(availabilitySchedule)
+        .set({
+          bufferMinutes: shape.bufferMinutes,
+          endDate: shape.endDate,
+          endTime: envelope.endTime,
+          modality: shape.modality,
+          slotDurationMinutes: shape.slotDurationMinutes,
+          startDate: shape.startDate,
+          startTime: envelope.startTime,
+          // La etiqueta es opcional al pedirla y obligatoria al guardarla:
+          // un turno sin nombre se muestra como «Turno 1», «Turno 2»…
+          timeBlocksJson: shape.timeBlocks.map((block, index) => ({
+            endTime: block.endTime,
+            label: block.label?.trim() || `Turno ${index + 1}`,
+            startTime: block.startTime,
+          })),
+          weekdays: shape.weekdays,
+        })
+        .where(eq(availabilitySchedule.id, existing.id));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.schedule.change_hours",
+      entityType: SCHEDULING_ENTITY,
+      entityId: existing.id,
+      resultCode: "success",
+    });
+
+    return {
+      id: existing.id,
+      newSlots: plan.slotsToCreate.length,
+      orphanedAppointments: plan.orphanedAppointments.length,
+      removedSlots: plan.removedSlotIds.length,
+      summary: describeScheduleChange(plan),
+    };
+  });
+
+const deleteScheduleProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(z.object({ id: idSchema }))
+  .output(z.object({ id: z.string(), removedSlots: z.number() }))
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(availabilitySchedule)
+      .where(eq(availabilitySchedule.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Parrilla no encontrada." });
+    }
+
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.SCHEDULING_MANAGE
+    );
+
+    const [booked] = await context.db
+      .select({ value: count() })
+      .from(availabilitySlot)
+      .where(
+        and(
+          eq(availabilitySlot.scheduleId, input.id),
+          eq(availabilitySlot.status, "booked")
+        )
+      );
+
+    if ((booked?.value ?? 0) > 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "La parrilla tiene citas agendadas. Cancele o reprograme las citas antes de eliminarla.",
+      });
+    }
+
+    const removed = await context.db.transaction(async (tx) => {
+      const [slotCount] = await tx
+        .select({ value: count() })
+        .from(availabilitySlot)
+        .where(eq(availabilitySlot.scheduleId, input.id));
+      await tx
+        .delete(availabilitySlot)
+        .where(eq(availabilitySlot.scheduleId, input.id));
+      await tx
+        .delete(availabilitySchedule)
+        .where(eq(availabilitySchedule.id, input.id));
+      return slotCount?.value ?? 0;
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.schedule.delete",
+      entityType: SCHEDULING_ENTITY,
+      entityId: input.id,
+      resultCode: "success",
+    });
+
+    return { id: input.id, removedSlots: removed };
+  });
+
+// ─── Slots ──────────────────────────────────────────────────────────────────
+
+const listSlotsSchema = z.object({
+  siteId: idSchema,
+  practitionerId: idSchema.optional(),
+  specialtyCode: idSchema.optional(),
+  serviceUnitId: idSchema.optional(),
+  modality: modalitySchema.optional(),
+  status: slotStatusSchema.optional(),
+  fromDate: z.coerce.date(),
+  toDate: z.coerce.date(),
+  limit: z.number().int().min(1).max(2000).default(500),
+});
+
+const listSlotsProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(listSlotsSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(z.object({ slots: z.array(slotSchema), total: z.number() }))
+  .handler(async ({ context, input }) => {
+    if (input.toDate.getTime() < input.fromDate.getTime()) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El rango de fechas es inválido.",
+      });
+    }
+
+    const canSeePhi = context.actor.permissions.has(PERMISSIONS.PATIENTS_READ);
+
+    const rows = await context.db
+      .select({
+        slot: availabilitySlot,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+        appointmentReason: appointment.reason,
+        firstName: patient.firstName,
+        middleName: patient.middleName,
+        lastName1: patient.lastName1,
+        lastName2: patient.lastName2,
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .leftJoin(appointment, eq(appointment.id, availabilitySlot.appointmentId))
+      .leftJoin(patient, eq(patient.id, availabilitySlot.patientId))
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          gte(availabilitySlot.startAt, input.fromDate),
+          lte(availabilitySlot.startAt, input.toDate),
+          input.practitionerId
+            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.serviceUnitId
+            ? eq(availabilitySlot.serviceUnitId, input.serviceUnitId)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined,
+          input.status ? eq(availabilitySlot.status, input.status) : undefined
+        )
+      )
+      .orderBy(asc(availabilitySlot.startAt))
+      .limit(input.limit);
+
+    return {
+      total: rows.length,
+      slots: rows.map((row) => ({
+        ...row.slot,
+        practitionerName: row.practitionerName,
+        serviceUnitName: row.serviceUnitName,
+        appointmentReason: canSeePhi ? row.appointmentReason : null,
+        patientId: canSeePhi ? row.slot.patientId : null,
+        patientName:
+          canSeePhi && row.firstName
+            ? patientFullName({
+                firstName: row.firstName,
+                middleName: row.middleName,
+                lastName1: row.lastName1 ?? "",
+                lastName2: row.lastName2,
+              })
+            : null,
+      })),
+    };
+  });
+
+/** Búsqueda de cupos libres para Admisión (no expone PHI). */
+const searchAvailabilityProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      practitionerId: idSchema.optional(),
+      serviceUnitId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+      modality: modalitySchema.optional(),
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+      limit: z.number().int().min(1).max(500).default(200),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      slots: z.array(
+        slotSchema.omit({
+          patientId: true,
+          patientName: true,
+          appointmentReason: true,
+        })
+      ),
+      total: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({
+        slot: availabilitySlot,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          eq(availabilitySlot.status, "available"),
+          gte(availabilitySlot.startAt, bookableRangeStart(input.fromDate)),
+          lte(availabilitySlot.startAt, input.toDate),
+          input.practitionerId
+            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+            : undefined,
+          input.serviceUnitId
+            ? eq(availabilitySlot.serviceUnitId, input.serviceUnitId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined
+        )
+      )
+      .orderBy(asc(availabilitySlot.startAt))
+      .limit(input.limit);
+
+    return {
+      total: rows.length,
+      slots: rows.map((row) => ({
+        ...row.slot,
+        practitionerName: row.practitionerName,
+        serviceUnitName: row.serviceUnitName,
+      })),
+    };
+  });
+
+/** Admisión: reserva un cupo libre y crea la cita en una transacción. */
+const bookSlotSchema = z.object({
+  slotId: idSchema,
+  patientId: idSchema,
+  reason: z.string().min(1),
+  notes: z.string().min(1).nullable().optional(),
+  /**
+   * Primera vez o control. Se deja opcional a proposito: las citas creadas
+   * antes de que existiera el campo quedan en `null` y no se les inventa un
+   * valor, porque el CUPS de la factura depende de esto.
+   */
+  visitType: z.enum(["first_time", "follow_up"]).nullable().optional(),
+});
+
+const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(bookSlotSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof bookSlotSchema>).patientId
+    )
+  )
+  .output(z.object({ appointmentId: z.string(), slotId: z.string() }))
+  .handler(async ({ context, input }) => {
+    const [slot] = await context.db
+      .select()
+      .from(availabilitySlot)
+      .where(eq(availabilitySlot.id, input.slotId))
+      .limit(1);
+
+    if (!slot) {
+      throw new ORPCError("NOT_FOUND", { message: "Cupo no encontrado." });
+    }
+
+    await requireSiteAccess(context, slot.siteId, PERMISSIONS.PATIENTS_WRITE);
+
+    if (slot.status !== "available") {
+      throw new ORPCError("CONFLICT", {
+        message: "El cupo ya no está disponible.",
+      });
+    }
+
+    assertNotInThePast(slot.startAt);
+    await assertPatientHasNoOverlap(
+      context,
+      input.patientId,
+      slot.startAt,
+      slot.durationMinutes
+    );
+
+    const appointmentId = crypto.randomUUID();
+
+    await context.db.transaction(async (tx) => {
+      // La cita se inserta primero: `availability_slot.appointment_id` la referencia.
+      await tx.insert(appointment).values({
+        id: appointmentId,
+        patientId: input.patientId,
+        practitionerId: slot.practitionerId,
+        siteId: slot.siteId,
+        serviceUnitId: slot.serviceUnitId,
+        scheduledAt: slot.startAt,
+        durationMinutes: slot.durationMinutes,
+        status: "scheduled",
+        reason: input.reason,
+        notes: input.notes ?? null,
+        visitType: input.visitType ?? null,
+        createdBy: context.session.user.id,
+      });
+
+      // Reserva optimista: solo toma el cupo si sigue disponible; si otro
+      // usuario lo tomó primero, el throw revierte también la cita insertada.
+      const claimed = await tx
+        .update(availabilitySlot)
+        .set({
+          status: "booked",
+          appointmentId,
+          patientId: input.patientId,
+        })
+        .where(
+          and(
+            eq(availabilitySlot.id, input.slotId),
+            eq(availabilitySlot.status, "available")
+          )
+        )
+        .returning({ id: availabilitySlot.id });
+
+      if (claimed.length === 0) {
+        throw new ORPCError("CONFLICT", {
+          message: "El cupo ya no está disponible.",
+        });
+      }
+    });
+
+    // El recordatorio se programa solo. Si falla, la cita ya quedo agendada:
+    // encolar un aviso nunca debe tumbar la reserva.
+    await enqueueNotificationSafe(context, {
+      appointmentId,
+      kind: "appointment_reminder",
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.slot.book",
+      entityType: SLOT_ENTITY,
+      entityId: input.slotId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
+    // Segundo evento a nombre de la cita: el historial del panel de agenda se
+    // consulta por `entityId = appointmentId`.
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.book",
+      entityType: "appointment",
+      entityId: appointmentId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
+
+    return { appointmentId, slotId: input.slotId };
+  });
+
+/** Libera un cupo y cancela la cita asociada. */
+const releaseSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(z.object({ slotId: idSchema, cancelledReason: z.string().min(1) }))
+  .output(
+    z.object({
+      slotId: z.string(),
+      appointmentId: z.string().nullable(),
+      /** Misma politica que al cancelar desde la agenda. */
+      slotRelease: z.object({
+        action: z.enum(["republish", "retire"]),
+        message: z.string(),
+        minutesUntilSlot: z.number(),
+        reason: z.string(),
+        slotId: z.string().nullable(),
+      }),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [slot] = await context.db
+      .select()
+      .from(availabilitySlot)
+      .where(eq(availabilitySlot.id, input.slotId))
+      .limit(1);
+
+    if (!slot) {
+      throw new ORPCError("NOT_FOUND", { message: "Cupo no encontrado." });
+    }
+    if (slot.status !== "booked") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El cupo no tiene una cita agendada.",
+      });
+    }
+
+    await requireSiteAccess(context, slot.siteId, PERMISSIONS.PATIENTS_WRITE);
+    if (slot.patientId) {
+      await requirePatientAccess(context, slot.patientId, "write");
+    }
+
+    const releasedAppointmentId = slot.appointmentId;
+    const release = releasedAppointmentId
+      ? await resolveSlotRelease(context, releasedAppointmentId)
+      : {
+          decision: {
+            action: "republish" as const,
+            message: "El cupo volvió a quedar disponible.",
+            minutesUntilSlot: 0,
+            reason: "republished" as const,
+            slotId: input.slotId,
+          },
+        };
+
+    await context.db.transaction(async (tx) => {
+      if (releasedAppointmentId) {
+        await tx
+          .update(appointment)
+          .set({
+            status: "cancelled",
+            cancelledAt: new Date(),
+            cancelledReason: input.cancelledReason,
+          })
+          .where(eq(appointment.id, releasedAppointmentId));
+      }
+      await tx
+        .update(availabilitySlot)
+        .set({
+          /*
+           * Liberar desde el Maestro de Agenda se saltaba la politica y
+           * republicaba siempre, incluso un cupo de dentro de diez minutos.
+           * Ahora decide lo mismo que al cancelar desde la agenda.
+           */
+          status:
+            release.decision.action === "republish" ? "available" : "closed",
+          appointmentId: null,
+          patientId: null,
+        })
+        .where(eq(availabilitySlot.id, input.slotId));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.slot.release",
+      entityType: SLOT_ENTITY,
+      entityId: input.slotId,
+      patientId: slot.patientId,
+      resultCode: "success",
+    });
+
+    return {
+      slotId: input.slotId,
+      appointmentId: releasedAppointmentId,
+      slotRelease: release.decision,
+    };
+  });
+
+// ─── Excepciones y bloqueos ─────────────────────────────────────────────────
+
+const exceptionRangeSchema = z.object({
+  siteId: idSchema,
+  practitionerId: idSchema.nullable().optional(),
+  startAt: z.coerce.date(),
+  endAt: z.coerce.date(),
+  /**
+   * La vista previa no lo usaba para calcular, pero aceptarlo hace que se
+   * valide aqui y no al pulsar «Crear»: antes se podia previsualizar un
+   * bloqueo con un tipo que `createException` iba a rechazar despues.
+   */
+  exceptionType: exceptionTypeSchema.optional(),
+});
+
+function assertRange(startAt: Date, endAt: Date): void {
+  if (endAt.getTime() <= startAt.getTime()) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "La fecha/hora final debe ser posterior a la inicial.",
+    });
+  }
+}
+
+const previewExceptionImpactProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(exceptionRangeSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      affectedAppointments: z.array(impactAppointmentSchema),
+      affectedSlots: z.number(),
+      availableSlots: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    assertRange(input.startAt, input.endAt);
+
+    const practitionerFilter = input.practitionerId
+      ? eq(appointment.practitionerId, input.practitionerId)
+      : undefined;
+
+    const appointmentRows = await context.db
+      .select({
+        appointment,
+        firstName: patient.firstName,
+        middleName: patient.middleName,
+        lastName1: patient.lastName1,
+        lastName2: patient.lastName2,
+        practitionerName: practitioner.fullName,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(patient.id, appointment.patientId))
+      .leftJoin(practitioner, eq(practitioner.id, appointment.practitionerId))
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          inArray(appointment.status, ["scheduled", "confirmed"]),
+          gte(appointment.scheduledAt, input.startAt),
+          lt(appointment.scheduledAt, input.endAt),
+          practitionerFilter
+        )
+      )
+      .orderBy(asc(appointment.scheduledAt));
+
+    const slotRows = await context.db
+      .select({
+        status: availabilitySlot.status,
+        value: count(),
+      })
+      .from(availabilitySlot)
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          gte(availabilitySlot.startAt, input.startAt),
+          lt(availabilitySlot.startAt, input.endAt),
+          input.practitionerId
+            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+            : undefined
+        )
+      )
+      .groupBy(availabilitySlot.status);
+
+    const canSeePhi = context.actor.permissions.has(PERMISSIONS.PATIENTS_READ);
+
+    return {
+      affectedAppointments: appointmentRows.map((row) => ({
+        appointmentId: row.appointment.id,
+        scheduledAt: row.appointment.scheduledAt,
+        durationMinutes: row.appointment.durationMinutes,
+        reason: canSeePhi ? row.appointment.reason : "—",
+        status: row.appointment.status,
+        patientId: row.appointment.patientId,
+        patientName:
+          canSeePhi && row.firstName
+            ? patientFullName({
+                firstName: row.firstName,
+                middleName: row.middleName,
+                lastName1: row.lastName1 ?? "",
+                lastName2: row.lastName2,
+              })
+            : null,
+        practitionerId: row.appointment.practitionerId,
+        practitionerName: row.practitionerName,
+      })),
+      affectedSlots: slotRows.reduce((total, row) => total + row.value, 0),
+      availableSlots:
+        slotRows.find((row) => row.status === "available")?.value ?? 0,
+    };
+  });
+
+const createExceptionSchema = exceptionRangeSchema.extend({
+  exceptionType: exceptionTypeSchema,
+  reason: z.string().min(1),
+  /** Cancela automáticamente las citas del rango con el motivo indicado. */
+  cancelAffectedAppointments: z.boolean().default(false),
+});
+
+const createExceptionProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(createExceptionSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_OVERBOOK,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      id: z.string(),
+      blockedSlots: z.number(),
+      cancelledAppointments: z.number(),
+      pendingAppointments: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    assertRange(input.startAt, input.endAt);
+
+    const practitionerId = input.practitionerId ?? null;
+
+    const pending = await context.db
+      .select({ id: appointment.id })
+      .from(appointment)
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          inArray(appointment.status, ["scheduled", "confirmed"]),
+          gte(appointment.scheduledAt, input.startAt),
+          lt(appointment.scheduledAt, input.endAt),
+          practitionerId
+            ? eq(appointment.practitionerId, practitionerId)
+            : undefined
+        )
+      );
+
+    if (pending.length > 0 && !input.cancelAffectedAppointments) {
+      throw new ORPCError("CONFLICT", {
+        message: `El rango afecta ${pending.length} cita(s) programada(s). Reprograme o confirme la cancelación masiva para continuar.`,
+      });
+    }
+
+    const exceptionId = crypto.randomUUID();
+
+    const result = await context.db.transaction(async (tx) => {
+      await tx.insert(scheduleException).values({
+        id: exceptionId,
+        practitionerId,
+        siteId: input.siteId,
+        exceptionType: input.exceptionType,
+        startAt: input.startAt,
+        endAt: input.endAt,
+        reason: input.reason,
+        status: "active",
+        createdBy: context.session.user.id,
+      });
+
+      let cancelled = 0;
+      if (pending.length > 0) {
+        const cancelledRows = await tx
+          .update(appointment)
+          .set({
+            status: "cancelled",
+            cancelledAt: new Date(),
+            cancelledReason: `Bloqueo de agenda: ${input.reason}`,
+          })
+          .where(
+            inArray(
+              appointment.id,
+              pending.map((row) => row.id)
+            )
+          )
+          .returning({ id: appointment.id });
+        cancelled = cancelledRows.length;
+
+        await tx
+          .update(availabilitySlot)
+          .set({ status: "available", appointmentId: null, patientId: null })
+          .where(
+            inArray(
+              availabilitySlot.appointmentId,
+              pending.map((row) => row.id)
+            )
+          );
+      }
+
+      const blocked = await tx
+        .update(availabilitySlot)
+        .set({ status: "blocked", blockedByExceptionId: exceptionId })
+        .where(
+          and(
+            eq(availabilitySlot.siteId, input.siteId),
+            eq(availabilitySlot.status, "available"),
+            gte(availabilitySlot.startAt, input.startAt),
+            lt(availabilitySlot.startAt, input.endAt),
+            practitionerId
+              ? eq(availabilitySlot.practitionerId, practitionerId)
+              : undefined
+          )
+        )
+        .returning({ id: availabilitySlot.id });
+
+      await tx
+        .update(scheduleException)
+        .set({
+          blockedSlots: blocked.length,
+          affectedAppointments: cancelled,
+        })
+        .where(eq(scheduleException.id, exceptionId));
+
+      return { blocked: blocked.length, cancelled };
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.exception.create",
+      entityType: EXCEPTION_ENTITY,
+      entityId: exceptionId,
+      resultCode: "success",
+    });
+
+    return {
+      id: exceptionId,
+      blockedSlots: result.blocked,
+      cancelledAppointments: result.cancelled,
+      pendingAppointments: pending.length,
+    };
+  });
+
+const listExceptionsProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(
+    z.object({
+      siteId: idSchema,
+      practitionerId: idSchema.optional(),
+      status: z.enum(["active", "released"]).optional(),
+      limit: z.number().int().min(1).max(200).default(50),
+      offset: z.number().int().min(0).default(0),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      exceptions: z.array(exceptionSchema),
+      total: z.number(),
+      limit: z.number(),
+      offset: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const where = and(
+      eq(scheduleException.siteId, input.siteId),
+      input.practitionerId
+        ? eq(scheduleException.practitionerId, input.practitionerId)
+        : undefined,
+      input.status ? eq(scheduleException.status, input.status) : undefined
+    );
+
+    const [rows, totalRows] = await Promise.all([
+      context.db
+        .select({
+          exception: scheduleException,
+          practitionerName: practitioner.fullName,
+        })
+        .from(scheduleException)
+        .leftJoin(
+          practitioner,
+          eq(practitioner.id, scheduleException.practitionerId)
+        )
+        .where(where)
+        .orderBy(asc(scheduleException.startAt))
+        .limit(input.limit)
+        .offset(input.offset),
+      context.db
+        .select({ value: count() })
+        .from(scheduleException)
+        .where(where),
+    ]);
+
+    return {
+      exceptions: rows.map((row) => ({
+        ...row.exception,
+        practitionerName: row.practitionerName,
+      })),
+      total: totalRows.at(0)?.value ?? 0,
+      limit: input.limit,
+      offset: input.offset,
+    };
+  });
+
+const releaseExceptionProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(z.object({ id: idSchema }))
+  .output(z.object({ id: z.string(), releasedSlots: z.number() }))
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(scheduleException)
+      .where(eq(scheduleException.id, input.id))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Bloqueo no encontrado." });
+    }
+    if (existing.status !== "active") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El bloqueo ya fue liberado.",
+      });
+    }
+
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.SCHEDULING_MANAGE
+    );
+
+    const released = await context.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(availabilitySlot)
+        .set({ status: "available", blockedByExceptionId: null })
+        .where(
+          and(
+            eq(availabilitySlot.blockedByExceptionId, input.id),
+            eq(availabilitySlot.status, "blocked")
+          )
+        )
+        .returning({ id: availabilitySlot.id });
+
+      await tx
+        .update(scheduleException)
+        .set({ status: "released", releasedAt: new Date() })
+        .where(eq(scheduleException.id, input.id));
+
+      return rows.length;
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.exception.release",
+      entityType: EXCEPTION_ENTITY,
+      entityId: input.id,
+      resultCode: "success",
+    });
+
+    return { id: input.id, releasedSlots: released };
+  });
+
+/**
+ * Conteo de cupos libres por dia para el calendario de Admision.
+ * Permite ver de un vistazo que dias tienen disponibilidad antes de elegir hora.
+ */
+const availabilityCalendarProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      practitionerId: idSchema.optional(),
+      serviceUnitId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+      modality: modalitySchema.optional(),
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      days: z.array(
+        z.object({
+          date: z.string(),
+          availableSlots: z.number(),
+        })
+      ),
+      totalAvailable: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    if (input.toDate.getTime() < input.fromDate.getTime()) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El rango de fechas es invalido.",
+      });
+    }
+
+    const rows = await context.db
+      .select({ startAt: availabilitySlot.startAt })
+      .from(availabilitySlot)
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          eq(availabilitySlot.status, "available"),
+          gte(availabilitySlot.startAt, bookableRangeStart(input.fromDate)),
+          lte(availabilitySlot.startAt, input.toDate),
+          input.practitionerId
+            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+            : undefined,
+          input.serviceUnitId
+            ? eq(availabilitySlot.serviceUnitId, input.serviceUnitId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined
+        )
+      );
+
+    // Se agrupa en hora local del servidor, igual que la parrilla generada.
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = localDateKey(row.startAt);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    return {
+      days: [...counts.entries()]
+        .map(([date, availableSlots]) => ({ date, availableSlots }))
+        .sort((a, b) => a.date.localeCompare(b.date)),
+      totalAvailable: rows.length,
+    };
+  });
+
+/** Profesionales con cupos libres en el rango, para el panel de Admision. */
+const listAvailablePractitionersProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      serviceUnitId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+      modality: modalitySchema.optional(),
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      practitioners: z.array(
+        z.object({
+          practitionerId: z.string(),
+          practitionerName: z.string().nullable(),
+          specialtyName: z.string().nullable(),
+          availableSlots: z.number(),
+        })
+      ),
+      totalAvailable: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({
+        practitionerId: availabilitySlot.practitionerId,
+        practitionerName: practitioner.fullName,
+        specialtyName: availabilitySlot.specialtyName,
+        value: count(),
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          eq(availabilitySlot.status, "available"),
+          gte(availabilitySlot.startAt, bookableRangeStart(input.fromDate)),
+          lte(availabilitySlot.startAt, input.toDate),
+          input.serviceUnitId
+            ? eq(availabilitySlot.serviceUnitId, input.serviceUnitId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined
+        )
+      )
+      .groupBy(
+        availabilitySlot.practitionerId,
+        practitioner.fullName,
+        availabilitySlot.specialtyName
+      );
+
+    return {
+      practitioners: rows
+        .map((row) => ({
+          practitionerId: row.practitionerId,
+          practitionerName: row.practitionerName,
+          specialtyName: row.specialtyName,
+          availableSlots: row.value,
+        }))
+        .sort((a, b) => b.availableSlots - a.availableSlots),
+      totalAvailable: rows.reduce((total, row) => total + row.value, 0),
+    };
+  });
+
+/** Comprobante de la cita para la pantalla de confirmacion e impresion. */
+const getBookingReceiptProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(z.object({ appointmentId: idSchema }))
+  .output(
+    z.object({
+      appointmentId: z.string(),
+      scheduledAt: z.date(),
+      durationMinutes: z.number(),
+      status: z.string(),
+      reason: z.string(),
+      notes: z.string().nullable(),
+      patientId: z.string(),
+      patientName: z.string(),
+      patientDocument: z.string(),
+      practitionerName: z.string().nullable(),
+      specialtyName: z.string().nullable(),
+      siteName: z.string().nullable(),
+      serviceUnitName: z.string().nullable(),
+      modality: z.string().nullable(),
+      createdAt: z.date(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [row] = await context.db
+      .select({
+        appointment,
+        firstName: patient.firstName,
+        middleName: patient.middleName,
+        lastName1: patient.lastName1,
+        lastName2: patient.lastName2,
+        documentType: patient.primaryDocumentType,
+        documentNumber: patient.primaryDocumentNumber,
+        practitionerName: practitioner.fullName,
+        siteName: site.name,
+        serviceUnitName: serviceUnit.name,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(patient.id, appointment.patientId))
+      .leftJoin(practitioner, eq(practitioner.id, appointment.practitionerId))
+      .leftJoin(site, eq(site.id, appointment.siteId))
+      .leftJoin(serviceUnit, eq(serviceUnit.id, appointment.serviceUnitId))
+      .where(eq(appointment.id, input.appointmentId))
+      .limit(1);
+
+    if (!row) {
+      throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
+    }
+
+    await requirePatientAccess(context, row.appointment.patientId, "read");
+    await requireSiteAccess(
+      context,
+      row.appointment.siteId,
+      PERMISSIONS.PATIENTS_READ
+    );
+
+    const [slot] = await context.db
+      .select({
+        specialtyName: availabilitySlot.specialtyName,
+        modality: availabilitySlot.modality,
+      })
+      .from(availabilitySlot)
+      .where(eq(availabilitySlot.appointmentId, input.appointmentId))
+      .limit(1);
+
+    return {
+      appointmentId: row.appointment.id,
+      scheduledAt: row.appointment.scheduledAt,
+      durationMinutes: row.appointment.durationMinutes,
+      status: row.appointment.status,
+      reason: row.appointment.reason,
+      notes: row.appointment.notes,
+      patientId: row.appointment.patientId,
+      patientName: patientFullName({
+        firstName: row.firstName ?? "",
+        middleName: row.middleName,
+        lastName1: row.lastName1 ?? "",
+        lastName2: row.lastName2,
+      }),
+      patientDocument: [row.documentType, row.documentNumber]
+        .filter(Boolean)
+        .join(" "),
+      practitionerName: row.practitionerName,
+      specialtyName: slot?.specialtyName ?? null,
+      siteName: row.siteName,
+      serviceUnitName: row.serviceUnitName,
+      modality: slot?.modality ?? null,
+      createdAt: row.appointment.createdAt,
+    };
+  });
+
+// ─── Ciclo de vida de la cita (Admision) ────────────────────────────────────
+
+/**
+ * Bloqueo optimista: `updated_at` se refresca en cada `update` (`$onUpdate`),
+ * así que sirve de token de version. Si el cliente envia el sello que vio y no
+ * coincide, otro usuario tocó la cita entre medias y la operacion se rechaza
+ * en vez de pisar su cambio.
+ */
+function assertAppointmentUnchanged(
+  current: Date,
+  expected: Date | undefined
+): void {
+  if (expected && current.getTime() !== expected.getTime()) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "Otro usuario modificó esta cita mientras la tenía abierta. Se recargaron los datos: revise el estado actual antes de repetir la acción.",
+    });
+  }
+}
+
+const setAppointmentStatusProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
+  .input(
+    z.object({
+      appointmentId: idSchema,
+      status: z.enum(["confirmed", "arrived", "no-show", "completed"]),
+      /** Sello que el cliente vio; si cambió, se rechaza el cambio. */
+      expectedUpdatedAt: z.coerce.date().optional(),
+    })
+  )
+  .output(z.object({ appointmentId: z.string(), status: z.string() }))
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.appointmentId))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_WRITE
+    );
+
+    assertAppointmentUnchanged(existing.updatedAt, input.expectedUpdatedAt);
+
+    if (!canTransitionAppointment(existing.status, input.status)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `No es posible pasar la cita de "${appointmentStatusLabel(existing.status)}" a "${appointmentStatusLabel(input.status)}".`,
+      });
+    }
+
+    await context.db
+      .update(appointment)
+      .set({ status: input.status })
+      .where(eq(appointment.id, input.appointmentId));
+
+    recordAuditEventSafe(context, {
+      actionCode: `scheduling.appointment.${input.status}`,
+      entityType: "appointment",
+      entityId: input.appointmentId,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+
+    return { appointmentId: input.appointmentId, status: input.status };
+  });
+
+/** Mueve la cita a otro cupo: libera el anterior y reserva el nuevo. */
+const rescheduleAppointmentProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_WRITE
+)
+  .input(
+    z.object({
+      appointmentId: idSchema,
+      newSlotId: idSchema,
+      reason: z.string().min(1).optional(),
+      expectedUpdatedAt: z.coerce.date().optional(),
+    })
+  )
+  .output(
+    z.object({
+      appointmentId: z.string(),
+      scheduledAt: z.date(),
+      previousSlotId: z.string().nullable(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.appointmentId))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
+    }
+    assertAppointmentUnchanged(existing.updatedAt, input.expectedUpdatedAt);
+
+    if (existing.status === "cancelled" || existing.status === "completed") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `No es posible reprogramar una cita ${existing.status === "cancelled" ? "cancelada" : "completada"}.`,
+      });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_WRITE
+    );
+
+    const [target] = await context.db
+      .select()
+      .from(availabilitySlot)
+      .where(eq(availabilitySlot.id, input.newSlotId))
+      .limit(1);
+
+    if (!target) {
+      throw new ORPCError("NOT_FOUND", { message: "Cupo no encontrado." });
+    }
+    if (target.status !== "available") {
+      throw new ORPCError("CONFLICT", {
+        message: "El cupo destino ya no esta disponible.",
+      });
+    }
+
+    await requireSiteAccess(context, target.siteId, PERMISSIONS.PATIENTS_WRITE);
+    assertNotInThePast(target.startAt);
+    await assertPatientHasNoOverlap(
+      context,
+      existing.patientId,
+      target.startAt,
+      target.durationMinutes,
+      input.appointmentId
+    );
+
+    const [previousSlot] = await context.db
+      .select({ id: availabilitySlot.id })
+      .from(availabilitySlot)
+      .where(eq(availabilitySlot.appointmentId, input.appointmentId))
+      .limit(1);
+
+    await context.db.transaction(async (tx) => {
+      const claimed = await tx
+        .update(availabilitySlot)
+        .set({
+          status: "booked",
+          appointmentId: input.appointmentId,
+          patientId: existing.patientId,
+        })
+        .where(
+          and(
+            eq(availabilitySlot.id, input.newSlotId),
+            eq(availabilitySlot.status, "available")
+          )
+        )
+        .returning({ id: availabilitySlot.id });
+
+      if (claimed.length === 0) {
+        throw new ORPCError("CONFLICT", {
+          message: "El cupo destino ya no esta disponible.",
+        });
+      }
+
+      if (previousSlot) {
+        await tx
+          .update(availabilitySlot)
+          .set({ status: "available", appointmentId: null, patientId: null })
+          .where(eq(availabilitySlot.id, previousSlot.id));
+      }
+
+      await tx
+        .update(appointment)
+        .set({
+          scheduledAt: target.startAt,
+          durationMinutes: target.durationMinutes,
+          practitionerId: target.practitionerId,
+          siteId: target.siteId,
+          serviceUnitId: target.serviceUnitId,
+          status: "scheduled",
+          notes: input.reason
+            ? `${existing.notes ? `${existing.notes}\n` : ""}Reprogramada: ${input.reason}`
+            : existing.notes,
+        })
+        .where(eq(appointment.id, input.appointmentId));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.reschedule",
+      entityType: "appointment",
+      entityId: input.appointmentId,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+
+    return {
+      appointmentId: input.appointmentId,
+      scheduledAt: target.startAt,
+      previousSlotId: previousSlot?.id ?? null,
+    };
+  });
+
+/**
+ * Abre la atencion clinica desde la cita y las vincula
+ * (`appointment.encounter_id`), cerrando el circuito agenda -> expediente.
+ */
+const startEncounterProcedure = permissionProcedure(
+  PERMISSIONS.ENCOUNTERS_WRITE
+)
+  .input(
+    z.object({
+      appointmentId: idSchema,
+      serviceUnitId: idSchema,
+      encounterClass: z.string().min(1).default("ambulatory"),
+      careModality: z.string().min(1).default("intramural"),
+    })
+  )
+  .output(z.object({ encounterId: z.string(), appointmentId: z.string() }))
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.appointmentId))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "write");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.ENCOUNTERS_WRITE
+    );
+
+    if (existing.encounterId) {
+      return {
+        encounterId: existing.encounterId,
+        appointmentId: input.appointmentId,
+      };
+    }
+    if (existing.status === "cancelled") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "La cita esta cancelada.",
+      });
+    }
+
+    const encounterId = crypto.randomUUID();
+
+    await context.db.transaction(async (tx) => {
+      await tx.insert(encounter).values({
+        id: encounterId,
+        patientId: existing.patientId,
+        siteId: existing.siteId,
+        serviceUnitId: input.serviceUnitId,
+        encounterType: "clinical",
+        encounterClass: input.encounterClass,
+        careModality: input.careModality,
+        reasonForVisit: existing.reason,
+        startedAt: new Date(),
+        status: "in-progress",
+      });
+
+      await tx
+        .update(appointment)
+        .set({ encounterId, status: "arrived" })
+        .where(eq(appointment.id, input.appointmentId));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.start_encounter",
+      entityType: "encounter",
+      entityId: encounterId,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.start_encounter",
+      entityType: "appointment",
+      entityId: input.appointmentId,
+      patientId: existing.patientId,
+      resultCode: "success",
+    });
+
+    return { encounterId, appointmentId: input.appointmentId };
+  });
+
+/** Agenda del dia para la consola de Admision. */
+const opportunityMetricSchema = z.object({
+  averageDays: z.number(),
+  maxDays: z.number(),
+  medianDays: z.number(),
+  p90Days: z.number(),
+  total: z.number(),
+});
+
+/**
+ * Oportunidad: dias entre que el paciente pide la cita y la fecha asignada.
+ *
+ * El dato ya existia —`createdAt` es cuando se pidio y `scheduledAt` para
+ * cuando se dio— pero nadie restaba lo uno de lo otro. Es el indicador que
+ * audita el ministerio y el que dice si la oferta alcanza para la demanda.
+ */
+const opportunityReportProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: localDaySchema,
+      toDate: localDaySchema,
+      specialtyCode: idSchema.optional(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      bySpecialty: z.array(
+        opportunityMetricSchema.extend({ specialtyName: z.string() })
+      ),
+      overall: opportunityMetricSchema,
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rangeEnd = new Date(input.toDate);
+    rangeEnd.setDate(rangeEnd.getDate() + 1);
+
+    const conditions = [
+      eq(appointment.siteId, input.siteId),
+      gte(appointment.scheduledAt, input.fromDate),
+      lt(appointment.scheduledAt, rangeEnd),
+    ];
+    if (input.specialtyCode) {
+      conditions.push(eq(availabilitySlot.specialtyCode, input.specialtyCode));
+    }
+
+    const rows = await context.db
+      .select({
+        requestedAt: appointment.createdAt,
+        scheduledAt: appointment.scheduledAt,
+        specialtyName: availabilitySlot.specialtyName,
+        status: appointment.status,
+      })
+      .from(appointment)
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(and(...conditions));
+
+    return buildOpportunityReport(rows);
+  });
+
+/**
+ * Marca como inasistidas las citas que pasaron sin que el paciente llegara.
+ *
+ * Hacerlo a mano se olvida, y entonces la agenda de ayer queda llena de citas
+ * «programadas» que nunca ocurrieron y el indicador de inasistencia miente.
+ * `dryRun` deja ver que se marcaria antes de tocar nada.
+ */
+const closeNoShowsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(
+    z.object({
+      siteId: idSchema,
+      date: localDaySchema,
+      graceMinutes: z
+        .number()
+        .int()
+        .min(15)
+        .max(1440)
+        .default(DEFAULT_NO_SHOW_GRACE_MINUTES),
+      dryRun: z.boolean().default(false),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointments: z.array(
+        z.object({
+          id: z.string(),
+          patientName: z.string(),
+          scheduledAt: z.date(),
+        })
+      ),
+      marked: z.number(),
+      reviewed: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const dayStart = new Date(input.date);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const rows = await context.db
+      .select({
+        durationMinutes: appointment.durationMinutes,
+        encounterId: appointment.encounterId,
+        firstName: patient.firstName,
+        id: appointment.id,
+        lastName1: patient.lastName1,
+        patientId: appointment.patientId,
+        scheduledAt: appointment.scheduledAt,
+        status: appointment.status,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(appointment.patientId, patient.id))
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          gte(appointment.scheduledAt, dayStart),
+          lt(appointment.scheduledAt, dayEnd)
+        )
+      );
+
+    const pending = selectNoShowAppointments(
+      rows,
+      new Date(),
+      input.graceMinutes
+    );
+
+    if (!input.dryRun && pending.length > 0) {
+      await context.db
+        .update(appointment)
+        .set({ status: "no-show" })
+        .where(
+          inArray(
+            appointment.id,
+            pending.map((row) => row.id)
+          )
+        );
+
+      for (const row of pending) {
+        const full = rows.find((candidate) => candidate.id === row.id);
+        recordAuditEventSafe(context, {
+          actionCode: "scheduling.appointment.no_show_auto",
+          entityType: "appointment",
+          entityId: row.id,
+          patientId: full?.patientId ?? null,
+          resultCode: "success",
+        });
+      }
+    }
+
+    return {
+      appointments: pending.map((row) => {
+        const full = rows.find((candidate) => candidate.id === row.id);
+        return {
+          id: row.id,
+          patientName:
+            [full?.firstName, full?.lastName1].filter(Boolean).join(" ") ||
+            "Paciente",
+          scheduledAt: row.scheduledAt,
+        };
+      }),
+      marked: input.dryRun ? 0 : pending.length,
+      reviewed: rows.length,
+    };
+  });
+
+const cadenceSchema = z.enum(
+  RECURRENCE_CADENCES as unknown as [RecurrenceCadence, ...RecurrenceCadence[]]
+);
+
+const seriesInputSchema = z.object({
+  patientId: idSchema,
+  siteId: idSchema,
+  /** Cupo de la primera cita: fija profesional, hora y especialidad. */
+  firstSlotId: idSchema,
+  cadence: cadenceSchema,
+  occurrences: z.number().int().min(2).max(MAX_OCCURRENCES),
+  reason: z.string().min(1),
+  notes: z.string().min(1).nullable().optional(),
+});
+
+const seriesOccurrenceSchema = z.object({
+  slotId: z.string().nullable(),
+  startAt: z.date().nullable(),
+  targetAt: z.date(),
+});
+
+/**
+ * Reune los cupos libres del mismo profesional en el rango de la serie y deja
+ * que `planSeries` decida cual sirve para cada fecha.
+ */
+async function buildSeriesPlan(
+  context: Context,
+  input: z.infer<typeof seriesInputSchema>
+) {
+  const [first] = await context.db
+    .select()
+    .from(availabilitySlot)
+    .where(eq(availabilitySlot.id, input.firstSlotId))
+    .limit(1);
+
+  if (!first) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Cupo inicial no encontrado.",
+    });
+  }
+  if (first.status !== "available") {
+    throw new ORPCError("CONFLICT", {
+      message: "El cupo inicial ya no está disponible.",
+    });
+  }
+
+  const targets = recurrenceDates(
+    first.startAt,
+    input.cadence,
+    input.occurrences
+  );
+  const lastTarget = targets.at(-1) ?? first.startAt;
+  const rangeEnd = new Date(lastTarget);
+  rangeEnd.setHours(23, 59, 59, 999);
+
+  const candidates = await context.db
+    .select({ id: availabilitySlot.id, startAt: availabilitySlot.startAt })
+    .from(availabilitySlot)
+    .where(
+      and(
+        eq(availabilitySlot.practitionerId, first.practitionerId),
+        eq(availabilitySlot.siteId, first.siteId),
+        eq(availabilitySlot.status, "available"),
+        gte(availabilitySlot.startAt, first.startAt),
+        lte(availabilitySlot.startAt, rangeEnd)
+      )
+    );
+
+  return { first, plan: planSeries(targets, candidates) };
+}
+
+/**
+ * Muestra la serie propuesta ANTES de tocar la agenda: que fechas tienen cupo y
+ * cuales no. Sin esto habria que reservar para descubrir que la mitad del ciclo
+ * no cabe.
+ */
+const previewSeriesProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(seriesInputSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      matched: z.number(),
+      occurrences: z.array(seriesOccurrenceSchema),
+      summary: z.string(),
+      unmatched: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const { plan } = await buildSeriesPlan(context, input);
+
+    return {
+      matched: plan.matched,
+      occurrences: plan.occurrences.map((row) => ({
+        slotId: row.slot?.id ?? null,
+        startAt: row.slot?.startAt ?? null,
+        targetAt: row.targetAt,
+      })),
+      summary: describeSeries(plan),
+      unmatched: plan.unmatched,
+    };
+  });
+
+/**
+ * Reserva la serie completa. Todas las citas comparten `seriesId`, asi que
+ * despues se pueden ver juntas y cancelar de una vez.
+ *
+ * Las fechas sin cupo NO se inventan: se informan y quien agenda decide. Va
+ * todo en una transaccion — media serie reservada seria peor que ninguna.
+ */
+const bookSeriesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(seriesInputSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointmentIds: z.array(z.string()),
+      booked: z.number(),
+      seriesId: z.string(),
+      skipped: z.array(z.date()),
+      summary: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "write");
+    const { first, plan } = await buildSeriesPlan(context, input);
+
+    const bookable = plan.occurrences.filter((row) => row.slot !== null);
+    if (bookable.length === 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Ninguna fecha de la serie tiene cupo disponible. Ajuste la cadencia o publique más agenda.",
+      });
+    }
+
+    const seriesId = crypto.randomUUID();
+    const appointmentIds: string[] = [];
+
+    await context.db.transaction(async (tx) => {
+      let index = 0;
+      for (const row of bookable) {
+        index++;
+        const slot = row.slot;
+        if (!slot) {
+          continue;
+        }
+        const appointmentId = crypto.randomUUID();
+        appointmentIds.push(appointmentId);
+
+        await tx.insert(appointment).values({
+          createdBy: context.session.user.id,
+          durationMinutes: first.durationMinutes,
+          id: appointmentId,
+          notes: input.notes ?? null,
+          patientId: input.patientId,
+          practitionerId: first.practitionerId,
+          reason: input.reason,
+          scheduledAt: slot.startAt,
+          seriesId,
+          seriesIndex: index,
+          serviceUnitId: first.serviceUnitId,
+          siteId: first.siteId,
+          status: "scheduled",
+        });
+
+        await tx
+          .update(availabilitySlot)
+          .set({
+            appointmentId,
+            patientId: input.patientId,
+            status: "booked",
+          })
+          .where(eq(availabilitySlot.id, slot.id));
+      }
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.book_series",
+      entityType: "appointment",
+      entityId: seriesId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
+
+    return {
+      appointmentIds,
+      booked: appointmentIds.length,
+      seriesId,
+      skipped: plan.occurrences
+        .filter((row) => row.slot === null)
+        .map((row) => row.targetAt),
+      summary: describeSeries(plan),
+    };
+  });
+
+/**
+ * Sugiere si la cita es de primera vez o de control mirando el historial del
+ * paciente en esa especialidad. Es una sugerencia: quien agenda la confirma o
+ * la corrige, porque hay remisiones que son primera vez aunque el paciente
+ * viniera el mes pasado.
+ */
+const suggestVisitTypeProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      patientId: idSchema,
+      specialtyCode: idSchema.nullable().optional(),
+    })
+  )
+  .output(
+    z.object({
+      lastVisitAt: z.date().nullable(),
+      monthsSinceLastVisit: z.number().nullable(),
+      reason: z.string(),
+      visitType: z.enum(["first_time", "follow_up"]),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "read");
+
+    const rows = await context.db
+      .select({
+        specialtyCode: availabilitySlot.specialtyCode,
+        startedAt: encounter.startedAt,
+      })
+      .from(encounter)
+      .leftJoin(appointment, eq(appointment.encounterId, encounter.id))
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(eq(encounter.patientId, input.patientId));
+
+    return suggestVisitType(rows, {
+      now: new Date(),
+      specialtyCode: input.specialtyCode ?? null,
+    });
+  });
+
+const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      siteId: idSchema,
+      date: localDaySchema,
+      practitionerId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+      status: z
+        .enum([
+          "scheduled",
+          "confirmed",
+          "arrived",
+          "completed",
+          "cancelled",
+          "no-show",
+        ])
+        .optional(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointments: z.array(
+        z.object({
+          appointmentId: z.string(),
+          scheduledAt: z.date(),
+          durationMinutes: z.number(),
+          status: z.string(),
+          reason: z.string(),
+          notes: z.string().nullable(),
+          patientId: z.string(),
+          patientName: z.string(),
+          patientDocument: z.string(),
+          practitionerId: z.string().nullable(),
+          practitionerName: z.string().nullable(),
+          serviceUnitId: z.string().nullable(),
+          serviceUnitName: z.string().nullable(),
+          specialtyName: z.string().nullable(),
+          siteName: z.string().nullable(),
+          encounterId: z.string().nullable(),
+        })
+      ),
+      counts: z.object({
+        total: z.number(),
+        scheduled: z.number(),
+        confirmed: z.number(),
+        arrived: z.number(),
+        completed: z.number(),
+        cancelled: z.number(),
+        noShow: z.number(),
+      }),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const dayStart = new Date(input.date);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const rows = await context.db
+      .select({
+        appointment,
+        firstName: patient.firstName,
+        middleName: patient.middleName,
+        lastName1: patient.lastName1,
+        lastName2: patient.lastName2,
+        documentType: patient.primaryDocumentType,
+        documentNumber: patient.primaryDocumentNumber,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+        siteName: site.name,
+        specialtyName: availabilitySlot.specialtyName,
+        specialtyCode: availabilitySlot.specialtyCode,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(patient.id, appointment.patientId))
+      .leftJoin(practitioner, eq(practitioner.id, appointment.practitionerId))
+      .leftJoin(serviceUnit, eq(serviceUnit.id, appointment.serviceUnitId))
+      .leftJoin(site, eq(site.id, appointment.siteId))
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          gte(appointment.scheduledAt, dayStart),
+          lt(appointment.scheduledAt, dayEnd),
+          input.practitionerId
+            ? eq(appointment.practitionerId, input.practitionerId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.status ? eq(appointment.status, input.status) : undefined
+        )
+      )
+      .orderBy(asc(appointment.scheduledAt));
+
+    const counts = {
+      total: rows.length,
+      scheduled: 0,
+      confirmed: 0,
+      arrived: 0,
+      completed: 0,
+      cancelled: 0,
+      noShow: 0,
+    };
+    for (const row of rows) {
+      if (row.appointment.status === "scheduled") {
+        counts.scheduled++;
+      } else if (row.appointment.status === "confirmed") {
+        counts.confirmed++;
+      } else if (row.appointment.status === "arrived") {
+        counts.arrived++;
+      } else if (row.appointment.status === "completed") {
+        counts.completed++;
+      } else if (row.appointment.status === "cancelled") {
+        counts.cancelled++;
+      } else if (row.appointment.status === "no-show") {
+        counts.noShow++;
+      }
+    }
+
+    return {
+      appointments: rows.map((row) => ({
+        appointmentId: row.appointment.id,
+        scheduledAt: row.appointment.scheduledAt,
+        durationMinutes: row.appointment.durationMinutes,
+        status: row.appointment.status,
+        reason: row.appointment.reason,
+        notes: row.appointment.notes,
+        patientId: row.appointment.patientId,
+        patientName: patientFullName({
+          firstName: row.firstName ?? "",
+          middleName: row.middleName,
+          lastName1: row.lastName1 ?? "",
+          lastName2: row.lastName2,
+        }),
+        patientDocument: [row.documentType, row.documentNumber]
+          .filter(Boolean)
+          .join(" "),
+        practitionerId: row.appointment.practitionerId,
+        practitionerName: row.practitionerName,
+        serviceUnitId: row.appointment.serviceUnitId,
+        serviceUnitName: row.serviceUnitName,
+        specialtyName: row.specialtyName,
+        siteName: row.siteName,
+        encounterId: row.appointment.encounterId,
+      })),
+      counts,
+    };
+  });
+
+/**
+ * Rejilla completa de un dia para Admision: devuelve todos los cupos de la
+ * agenda, marcando cuales son reservables. Los ocupados o bloqueados se
+ * muestran deshabilitados (sin exponer PHI) para que el admisionista vea la
+ * ocupacion real de la jornada, no solo los huecos.
+ */
+const dayAvailabilityProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      date: localDaySchema,
+      practitionerId: idSchema.optional(),
+      serviceUnitId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+      modality: modalitySchema.optional(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      slots: z.array(
+        z.object({
+          id: z.string(),
+          startAt: z.date(),
+          endAt: z.date(),
+          durationMinutes: z.number(),
+          modality: z.string(),
+          practitionerId: z.string(),
+          practitionerName: z.string().nullable(),
+          specialtyName: z.string().nullable(),
+          serviceUnitName: z.string().nullable(),
+          /** `true` solo si es reservable ahora mismo. */
+          bookable: z.boolean(),
+          /** Por que no es reservable: `booked` | `blocked` | `past`. */
+          unavailableReason: z.string().nullable(),
+        })
+      ),
+      bookableCount: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const dayStart = new Date(input.date);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const rows = await context.db
+      .select({
+        slot: availabilitySlot,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          gte(availabilitySlot.startAt, dayStart),
+          lt(availabilitySlot.startAt, dayEnd),
+          ne(availabilitySlot.status, "cancelled"),
+          input.practitionerId
+            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+            : undefined,
+          input.serviceUnitId
+            ? eq(availabilitySlot.serviceUnitId, input.serviceUnitId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined
+        )
+      )
+      .orderBy(asc(availabilitySlot.startAt));
+
+    const now = Date.now();
+    const slots = rows.map((row) => {
+      let unavailableReason: string | null = null;
+      if (row.slot.status === "booked") {
+        unavailableReason = "booked";
+      } else if (row.slot.status === "blocked") {
+        unavailableReason = "blocked";
+      } else if (row.slot.startAt.getTime() < now) {
+        unavailableReason = "past";
+      }
+
+      return {
+        id: row.slot.id,
+        startAt: row.slot.startAt,
+        endAt: row.slot.endAt,
+        durationMinutes: row.slot.durationMinutes,
+        modality: row.slot.modality,
+        practitionerId: row.slot.practitionerId,
+        practitionerName: row.practitionerName,
+        specialtyName: row.slot.specialtyName,
+        serviceUnitName: row.serviceUnitName,
+        bookable: unavailableReason === null,
+        unavailableReason,
+      };
+    });
+
+    return {
+      slots,
+      bookableCount: slots.filter((slot) => slot.bookable).length,
+    };
+  });
+
+/** Citas por dia (tira de navegacion de la agenda del dia). */
+const appointmentCountsByDayProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+      practitionerId: idSchema.optional(),
+      specialtyCode: idSchema.optional(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      days: z.array(z.object({ date: z.string(), appointments: z.number() })),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({
+        scheduledAt: appointment.scheduledAt,
+      })
+      .from(appointment)
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          gte(appointment.scheduledAt, input.fromDate),
+          lte(appointment.scheduledAt, input.toDate),
+          ne(appointment.status, "cancelled"),
+          input.practitionerId
+            ? eq(appointment.practitionerId, input.practitionerId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined
+        )
+      );
+
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = localDateKey(row.scheduledAt);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    return {
+      days: [...counts.entries()]
+        .map(([date, appointments]) => ({ date, appointments }))
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    };
+  });
+
+// ─── Agenda de citas (consola /appointments) ────────────────────────────────
+
+const agendaStatusSchema = z.enum([
+  "scheduled",
+  "confirmed",
+  "arrived",
+  "completed",
+  "cancelled",
+  "no-show",
+]);
+
+const agendaAppointmentSchema = z.object({
+  appointmentId: z.string(),
+  durationMinutes: z.number(),
+  encounterId: z.string().nullable(),
+  modality: z.string().nullable(),
+  notes: z.string().nullable(),
+  patientAge: z.number().nullable(),
+  patientDocument: z.string(),
+  patientId: z.string(),
+  patientName: z.string(),
+  patientPhone: z.string().nullable(),
+  patientSex: z.string().nullable(),
+  practitionerId: z.string().nullable(),
+  practitionerName: z.string().nullable(),
+  reason: z.string(),
+  scheduledAt: z.date(),
+  serviceUnitId: z.string().nullable(),
+  serviceUnitName: z.string().nullable(),
+  siteId: z.string(),
+  siteName: z.string().nullable(),
+  specialtyCode: z.string().nullable(),
+  specialtyName: z.string().nullable(),
+  status: z.string(),
+  /** Sello para detectar que otro usuario modifico la cita. */
+  updatedAt: z.date(),
+});
+
+function ageFrom(birthDate: Date): number {
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && today.getDate() < birthDate.getDate())
+  ) {
+    age--;
+  }
+  return age;
+}
+
+interface AgendaCountable {
+  status: string;
+}
+
+interface AgendaSearchable {
+  appointmentId: string;
+  patientDocument: string;
+  patientName: string;
+  reason: string;
+  specialtyName: string | null;
+}
+
+const AGENDA_COUNT_KEYS: Record<
+  string,
+  "arrived" | "cancelled" | "completed" | "confirmed" | "noShow" | "scheduled"
+> = {
+  scheduled: "scheduled",
+  confirmed: "confirmed",
+  arrived: "arrived",
+  completed: "completed",
+  cancelled: "cancelled",
+  "no-show": "noShow",
+};
+
+function countAgendaByStatus(rows: readonly AgendaCountable[]) {
+  const counts = {
+    total: rows.length,
+    scheduled: 0,
+    confirmed: 0,
+    arrived: 0,
+    completed: 0,
+    cancelled: 0,
+    noShow: 0,
+  };
+  for (const row of rows) {
+    const key = AGENDA_COUNT_KEYS[row.status];
+    if (key) {
+      counts[key]++;
+    }
+  }
+  return counts;
+}
+
+/** Busqueda libre: paciente, documento, motivo, especialidad o id de cita. */
+function agendaRowMatches(row: AgendaSearchable, term: string): boolean {
+  return (
+    row.patientName.toLowerCase().includes(term) ||
+    row.patientDocument.toLowerCase().includes(term) ||
+    row.reason.toLowerCase().includes(term) ||
+    (row.specialtyName?.toLowerCase().includes(term) ?? false) ||
+    row.appointmentId.toLowerCase().startsWith(term)
+  );
+}
+
+/**
+ * Tablero de la agenda por rango (vistas dia/semana/mes/lista).
+ * `dailyWorklist` resuelve un solo dia; aqui se necesita el rango completo,
+ * varios profesionales y busqueda por paciente/documento/motivo en una sola
+ * consulta (evita N peticiones por dia y el N+1 de nombres).
+ */
+const agendaBoardProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+      practitionerIds: z.array(idSchema).optional(),
+      specialtyCode: idSchema.optional(),
+      modality: modalitySchema.optional(),
+      status: agendaStatusSchema.optional(),
+      search: z.string().trim().optional(),
+      includeSlots: z.boolean().default(true),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointments: z.array(agendaAppointmentSchema),
+      blocks: z.array(
+        z.object({
+          endAt: z.date(),
+          exceptionType: z.string(),
+          id: z.string(),
+          practitionerId: z.string().nullable(),
+          reason: z.string(),
+          startAt: z.date(),
+        })
+      ),
+      counts: z.object({
+        arrived: z.number(),
+        cancelled: z.number(),
+        completed: z.number(),
+        confirmed: z.number(),
+        noShow: z.number(),
+        scheduled: z.number(),
+        total: z.number(),
+      }),
+      freeSlots: z.array(
+        z.object({
+          durationMinutes: z.number(),
+          endAt: z.date(),
+          id: z.string(),
+          modality: z.string(),
+          practitionerId: z.string().nullable(),
+          practitionerName: z.string().nullable(),
+          serviceUnitId: z.string().nullable(),
+          specialtyCode: z.string().nullable(),
+          startAt: z.date(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    if (input.toDate.getTime() < input.fromDate.getTime()) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El rango de fechas es invalido.",
+      });
+    }
+
+    const practitionerFilter =
+      input.practitionerIds && input.practitionerIds.length > 0
+        ? inArray(appointment.practitionerId, input.practitionerIds)
+        : undefined;
+
+    const rows = await context.db
+      .select({
+        appointment,
+        firstName: patient.firstName,
+        middleName: patient.middleName,
+        lastName1: patient.lastName1,
+        lastName2: patient.lastName2,
+        birthDate: patient.birthDate,
+        sexAtBirth: patient.sexAtBirth,
+        documentType: patient.primaryDocumentType,
+        documentNumber: patient.primaryDocumentNumber,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+        siteName: site.name,
+        specialtyCode: availabilitySlot.specialtyCode,
+        specialtyName: availabilitySlot.specialtyName,
+        modality: availabilitySlot.modality,
+      })
+      .from(appointment)
+      .leftJoin(patient, eq(patient.id, appointment.patientId))
+      .leftJoin(practitioner, eq(practitioner.id, appointment.practitionerId))
+      .leftJoin(serviceUnit, eq(serviceUnit.id, appointment.serviceUnitId))
+      .leftJoin(site, eq(site.id, appointment.siteId))
+      .leftJoin(
+        availabilitySlot,
+        eq(availabilitySlot.appointmentId, appointment.id)
+      )
+      .where(
+        and(
+          eq(appointment.siteId, input.siteId),
+          gte(appointment.scheduledAt, input.fromDate),
+          lte(appointment.scheduledAt, input.toDate),
+          practitionerFilter,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined,
+          input.status ? eq(appointment.status, input.status) : undefined
+        )
+      )
+      .orderBy(asc(appointment.scheduledAt));
+
+    const mapped = rows.map((row) => ({
+      appointmentId: row.appointment.id,
+      scheduledAt: row.appointment.scheduledAt,
+      durationMinutes: row.appointment.durationMinutes,
+      status: row.appointment.status,
+      reason: row.appointment.reason,
+      notes: row.appointment.notes,
+      modality: row.modality,
+      patientId: row.appointment.patientId,
+      patientName: patientFullName({
+        firstName: row.firstName ?? "",
+        middleName: row.middleName,
+        lastName1: row.lastName1 ?? "",
+        lastName2: row.lastName2,
+      }),
+      patientDocument: [row.documentType, row.documentNumber]
+        .filter(Boolean)
+        .join(" "),
+      patientAge: row.birthDate ? ageFrom(row.birthDate) : null,
+      patientSex: row.sexAtBirth ?? null,
+      patientPhone: null as string | null,
+      practitionerId: row.appointment.practitionerId,
+      practitionerName: row.practitionerName,
+      serviceUnitId: row.appointment.serviceUnitId,
+      serviceUnitName: row.serviceUnitName,
+      specialtyCode: row.specialtyCode,
+      specialtyName: row.specialtyName,
+      siteId: row.appointment.siteId,
+      siteName: row.siteName,
+      encounterId: row.appointment.encounterId,
+      updatedAt: row.appointment.updatedAt,
+    }));
+
+    // La busqueda se aplica sobre el resultado ya compuesto porque cubre el
+    // nombre completo del paciente, que no existe como columna.
+    const term = input.search?.toLowerCase();
+    const appointments = term
+      ? mapped.filter((row) => agendaRowMatches(row, term))
+      : mapped;
+
+    const counts = countAgendaByStatus(appointments);
+
+    const slotPractitionerFilter =
+      input.practitionerIds && input.practitionerIds.length > 0
+        ? inArray(availabilitySlot.practitionerId, input.practitionerIds)
+        : undefined;
+
+    const freeSlots = input.includeSlots
+      ? (
+          await context.db
+            .select({
+              slot: availabilitySlot,
+              practitionerName: practitioner.fullName,
+            })
+            .from(availabilitySlot)
+            .leftJoin(
+              practitioner,
+              eq(practitioner.id, availabilitySlot.practitionerId)
+            )
+            .where(
+              and(
+                eq(availabilitySlot.siteId, input.siteId),
+                eq(availabilitySlot.status, "available"),
+                gte(availabilitySlot.startAt, input.fromDate),
+                lte(availabilitySlot.startAt, input.toDate),
+                slotPractitionerFilter,
+                input.specialtyCode
+                  ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+                  : undefined,
+                input.modality
+                  ? eq(availabilitySlot.modality, input.modality)
+                  : undefined
+              )
+            )
+            .orderBy(asc(availabilitySlot.startAt))
+        ).map((row) => ({
+          id: row.slot.id,
+          startAt: row.slot.startAt,
+          endAt: row.slot.endAt,
+          durationMinutes: row.slot.durationMinutes,
+          modality: row.slot.modality,
+          practitionerId: row.slot.practitionerId,
+          practitionerName: row.practitionerName,
+          serviceUnitId: row.slot.serviceUnitId,
+          specialtyCode: row.slot.specialtyCode,
+        }))
+      : [];
+
+    const blocks = (
+      await context.db
+        .select()
+        .from(scheduleException)
+        .where(
+          and(
+            eq(scheduleException.siteId, input.siteId),
+            eq(scheduleException.status, "active"),
+            lte(scheduleException.startAt, input.toDate),
+            gte(scheduleException.endAt, input.fromDate)
+          )
+        )
+    ).map((row) => ({
+      id: row.id,
+      startAt: row.startAt,
+      endAt: row.endAt,
+      practitionerId: row.practitionerId,
+      reason: row.reason,
+      exceptionType: row.exceptionType,
+    }));
+
+    return { appointments, blocks, counts, freeSlots };
+  });
+
+/**
+ * Catalogo del selector multiple de profesionales: especialidad, consultorio y
+ * modalidad se derivan de la parrilla real (`availability_slot`), que es donde
+ * viven esos datos — `practitioner_role` no los modela.
+ */
+const agendaPractitionersProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      siteId: idSchema,
+      fromDate: z.coerce.date(),
+      toDate: z.coerce.date(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      practitioners: z.array(
+        z.object({
+          availableSlots: z.number(),
+          bookedSlots: z.number(),
+          modalities: z.array(z.string()),
+          practitionerId: z.string(),
+          practitionerName: z.string().nullable(),
+          serviceUnitNames: z.array(z.string()),
+          specialtyCode: z.string().nullable(),
+          specialtyName: z.string().nullable(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({
+        practitionerId: availabilitySlot.practitionerId,
+        practitionerName: practitioner.fullName,
+        specialtyCode: availabilitySlot.specialtyCode,
+        specialtyName: availabilitySlot.specialtyName,
+        serviceUnitName: serviceUnit.name,
+        modality: availabilitySlot.modality,
+        status: availabilitySlot.status,
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          gte(availabilitySlot.startAt, input.fromDate),
+          lte(availabilitySlot.startAt, input.toDate)
+        )
+      );
+
+    const byPractitioner = new Map<
+      string,
+      {
+        availableSlots: number;
+        bookedSlots: number;
+        modalities: Set<string>;
+        practitionerId: string;
+        practitionerName: string | null;
+        serviceUnitNames: Set<string>;
+        specialtyCode: string | null;
+        specialtyName: string | null;
+      }
+    >();
+
+    for (const row of rows) {
+      if (!row.practitionerId) {
+        continue;
+      }
+      const entry = byPractitioner.get(row.practitionerId) ?? {
+        practitionerId: row.practitionerId,
+        practitionerName: row.practitionerName,
+        specialtyCode: row.specialtyCode,
+        specialtyName: row.specialtyName,
+        serviceUnitNames: new Set<string>(),
+        modalities: new Set<string>(),
+        availableSlots: 0,
+        bookedSlots: 0,
+      };
+      if (row.serviceUnitName) {
+        entry.serviceUnitNames.add(row.serviceUnitName);
+      }
+      entry.modalities.add(row.modality);
+      if (row.status === "available") {
+        entry.availableSlots++;
+      } else if (row.status === "booked") {
+        entry.bookedSlots++;
+      }
+      byPractitioner.set(row.practitionerId, entry);
+    }
+
+    return {
+      practitioners: [...byPractitioner.values()]
+        .map((entry) => ({
+          practitionerId: entry.practitionerId,
+          practitionerName: entry.practitionerName,
+          specialtyCode: entry.specialtyCode,
+          specialtyName: entry.specialtyName,
+          serviceUnitNames: [...entry.serviceUnitNames],
+          modalities: [...entry.modalities],
+          availableSlots: entry.availableSlots,
+          bookedSlots: entry.bookedSlots,
+        }))
+        .sort((a, b) =>
+          (a.practitionerName ?? "").localeCompare(b.practitionerName ?? "")
+        ),
+    };
+  });
+
+/**
+ * Traza de una cita para el panel de detalle. `auditEvents.list` exige
+ * `audit.read`, que Admision no tiene; aqui basta `patients.read` mas el
+ * alcance del paciente, y solo se devuelven los eventos de esa cita.
+ */
+const appointmentHistoryProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(z.object({ appointmentId: idSchema }))
+  .output(
+    z.object({
+      events: z.array(
+        z.object({
+          actionCode: z.string(),
+          actorName: z.string().nullable(),
+          id: z.number(),
+          occurredAt: z.date(),
+          resultCode: z.string(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select()
+      .from(appointment)
+      .where(eq(appointment.id, input.appointmentId))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Cita no encontrada." });
+    }
+
+    await requirePatientAccess(context, existing.patientId, "read");
+    await requireSiteAccess(
+      context,
+      existing.siteId,
+      PERMISSIONS.PATIENTS_READ
+    );
+
+    const rows = await context.db
+      .select({
+        id: auditEvent.id,
+        actionCode: auditEvent.actionCode,
+        occurredAt: auditEvent.occurredAt,
+        resultCode: auditEvent.resultCode,
+        actorName: user.name,
+      })
+      .from(auditEvent)
+      .leftJoin(user, eq(user.id, auditEvent.userId))
+      .where(
+        and(
+          eq(auditEvent.entityId, input.appointmentId),
+          like(auditEvent.actionCode, "scheduling.%")
+        )
+      )
+      .orderBy(asc(auditEvent.occurredAt));
+
+    return {
+      events: rows.map((row) => ({
+        id: row.id,
+        actionCode: row.actionCode,
+        occurredAt: row.occurredAt,
+        resultCode: row.resultCode,
+        actorName: row.actorName,
+      })),
+    };
+  });
+
+/**
+ * Sobrecupo: agenda una cita fuera de la parrilla (sin reclamar un cupo).
+ * Exige `scheduling.manage` ademas de `patients.write` porque salta la
+ * capacidad configurada, y deja traza explicita con el motivo.
+ */
+/**
+ * Reune lo que la politica de sobrecupo necesita comprobar contra la base:
+ * si el profesional tiene parrilla ese dia en esa sede, si esa parrilla admite
+ * excederse y con que tope, y si una excepcion vigente cubre la franja.
+ *
+ * `allowOverbooking` existia en la tabla desde el principio pero nadie lo
+ * consultaba: era una bandera muerta que el Maestro de Agenda podia mover sin
+ * ningun efecto. Aqui empieza a significar algo.
+ */
+async function loadOverbookingContext(
+  context: Context,
+  input: {
+    practitionerId?: string | null;
+    scheduledAt: Date;
+    siteId: string;
+  }
+): Promise<{
+  existingOverbookingsToday: number;
+  maxPerDay: number;
+  practitionerBlocked: boolean;
+  scheduleAllowsOverbooking: boolean;
+  scheduleExists: boolean;
+}> {
+  const dayStart = new Date(input.scheduledAt);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+
+  if (!input.practitionerId) {
+    /*
+     * Sobrecupo sin profesional asignado: no hay parrilla contra la que medir
+     * capacidad, asi que la politica no aplica y solo manda el cruce del
+     * paciente, que ya se comprobo aparte.
+     */
+    return {
+      existingOverbookingsToday: 0,
+      maxPerDay: DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+      practitionerBlocked: false,
+      scheduleAllowsOverbooking: true,
+      scheduleExists: true,
+    };
+  }
+
+  const practitionerId = input.practitionerId;
+  const dayKey = formatLocalDate(input.scheduledAt);
+
+  const [schedule] = await context.db
+    .select({
+      allowOverbooking: availabilitySchedule.allowOverbooking,
+      maxPerDay: availabilitySchedule.maxOverbookingsPerDay,
+    })
+    .from(availabilitySchedule)
+    .where(
+      and(
+        eq(availabilitySchedule.practitionerId, practitionerId),
+        eq(availabilitySchedule.siteId, input.siteId),
+        eq(availabilitySchedule.status, "active"),
+        lte(availabilitySchedule.startDate, dayKey),
+        gte(availabilitySchedule.endDate, dayKey)
+      )
+    )
+    .limit(1);
+
+  const [blocking] = await context.db
+    .select({ exceptionId: scheduleException.id })
+    .from(scheduleException)
+    .where(
+      and(
+        eq(scheduleException.status, "active"),
+        eq(scheduleException.practitionerId, practitionerId),
+        lte(scheduleException.startAt, input.scheduledAt),
+        gt(scheduleException.endAt, input.scheduledAt)
+      )
+    )
+    .limit(1);
+
+  const [used] = await context.db
+    .select({ value: count() })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.practitionerId, practitionerId),
+        gte(appointment.scheduledAt, dayStart),
+        lt(appointment.scheduledAt, dayEnd),
+        inArray(appointment.status, ["scheduled", "confirmed", "arrived"]),
+        like(appointment.notes, "%Sobrecupo:%")
+      )
+    );
+
+  return {
+    existingOverbookingsToday: used?.value ?? 0,
+    maxPerDay: schedule?.maxPerDay ?? DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+    practitionerBlocked: Boolean(blocking),
+    scheduleAllowsOverbooking: schedule?.allowOverbooking ?? false,
+    scheduleExists: Boolean(schedule),
+  };
+}
+
+/** «AAAA-MM-DD» en hora local, que es como la parrilla guarda sus fechas. */
+function formatLocalDate(value: Date): string {
+  const year = value.getFullYear();
+  const month = `${value.getMonth() + 1}`.padStart(2, "0");
+  const day = `${value.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+const bookOverbookingProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_OVERBOOK
+)
+  .input(
+    z.object({
+      patientId: idSchema,
+      siteId: idSchema,
+      practitionerId: idSchema.nullable().optional(),
+      serviceUnitId: idSchema.nullable().optional(),
+      scheduledAt: z.coerce.date(),
+      durationMinutes: z.number().int().min(5).max(480).default(30),
+      reason: z.string().min(1),
+      notes: z.string().nullable().optional(),
+      /** Justificacion obligatoria: queda en las notas y en la auditoria. */
+      overbookingReason: z.string().min(1),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_OVERBOOK,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appointmentId: z.string(),
+      conflictingAppointments: z.number(),
+      scheduledAt: z.date(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requirePatientAccess(context, input.patientId, "write");
+    assertNotInThePast(input.scheduledAt);
+
+    // El sobrecupo salta la capacidad del profesional, pero NUNCA permite
+    // duplicar al mismo paciente en horarios que se cruzan.
+    await assertPatientHasNoOverlap(
+      context,
+      input.patientId,
+      input.scheduledAt,
+      input.durationMinutes
+    );
+
+    const policy = await loadOverbookingContext(context, input);
+    const verdict = evaluateOverbooking({
+      ...policy,
+      patientHasOverlap: false,
+    });
+
+    if (!verdict.allowed) {
+      recordAuditEventSafe(context, {
+        actionCode: "scheduling.appointment.overbook",
+        entityType: "appointment",
+        entityId: input.patientId,
+        patientId: input.patientId,
+        resultCode: "denied",
+      });
+      throw new ORPCError("BAD_REQUEST", { message: verdict.message });
+    }
+
+    const requestedEnd = new Date(
+      input.scheduledAt.getTime() + input.durationMinutes * 60_000
+    );
+
+    const sameSlotRows = input.practitionerId
+      ? await context.db
+          .select({
+            id: appointment.id,
+            scheduledAt: appointment.scheduledAt,
+            durationMinutes: appointment.durationMinutes,
+          })
+          .from(appointment)
+          .where(
+            and(
+              eq(appointment.practitionerId, input.practitionerId),
+              inArray(appointment.status, ["scheduled", "confirmed", "arrived"])
+            )
+          )
+      : [];
+
+    const conflicting = sameSlotRows.filter((row) => {
+      const start = row.scheduledAt.getTime();
+      const end = start + row.durationMinutes * 60_000;
+      return (
+        input.scheduledAt.getTime() < end && requestedEnd.getTime() > start
+      );
+    }).length;
+
+    const appointmentId = crypto.randomUUID();
+    const notes = [input.notes, `Sobrecupo: ${input.overbookingReason}`]
+      .filter(Boolean)
+      .join(" · ");
+
+    await context.db.insert(appointment).values({
+      id: appointmentId,
+      patientId: input.patientId,
+      practitionerId: input.practitionerId ?? null,
+      siteId: input.siteId,
+      serviceUnitId: input.serviceUnitId ?? null,
+      scheduledAt: input.scheduledAt,
+      durationMinutes: input.durationMinutes,
+      status: "scheduled",
+      reason: input.reason,
+      notes,
+      createdBy: context.session.user.id,
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.appointment.overbook",
+      entityType: "appointment",
+      entityId: appointmentId,
+      patientId: input.patientId,
+      resultCode: "success",
+    });
+
+    return {
+      appointmentId,
+      conflictingAppointments: conflicting,
+      scheduledAt: input.scheduledAt,
+    };
+  });
+
+export interface SchedulingRouter extends Record<string, AnyRouter> {
+  agendaBoard: typeof agendaBoardProcedure;
+  agendaPractitioners: typeof agendaPractitionersProcedure;
+  applyScheduleChange: typeof applyScheduleChangeProcedure;
+  appointmentCountsByDay: typeof appointmentCountsByDayProcedure;
+  appointmentHistory: typeof appointmentHistoryProcedure;
+  availabilityCalendar: typeof availabilityCalendarProcedure;
+  bookOverbooking: typeof bookOverbookingProcedure;
+  bookSeries: typeof bookSeriesProcedure;
+  bookSlot: typeof bookSlotProcedure;
+  closeNoShows: typeof closeNoShowsProcedure;
+  createException: typeof createExceptionProcedure;
+  createSchedule: typeof createScheduleProcedure;
+  dailyWorklist: typeof dailyWorklistProcedure;
+  dayAvailability: typeof dayAvailabilityProcedure;
+  deleteSchedule: typeof deleteScheduleProcedure;
+  getBookingReceipt: typeof getBookingReceiptProcedure;
+  listAvailablePractitioners: typeof listAvailablePractitionersProcedure;
+  listExceptions: typeof listExceptionsProcedure;
+  listSchedules: typeof listSchedulesProcedure;
+  listSlots: typeof listSlotsProcedure;
+  listSpecialties: typeof listSpecialtiesProcedure;
+  opportunityReport: typeof opportunityReportProcedure;
+  previewExceptionImpact: typeof previewExceptionImpactProcedure;
+  previewSchedule: typeof previewScheduleProcedure;
+  previewScheduleChange: typeof previewScheduleChangeProcedure;
+  previewSeries: typeof previewSeriesProcedure;
+  releaseException: typeof releaseExceptionProcedure;
+  releaseSlot: typeof releaseSlotProcedure;
+  rescheduleAppointment: typeof rescheduleAppointmentProcedure;
+  searchAvailability: typeof searchAvailabilityProcedure;
+  setAppointmentStatus: typeof setAppointmentStatusProcedure;
+  startEncounter: typeof startEncounterProcedure;
+  suggestVisitType: typeof suggestVisitTypeProcedure;
+  updateSchedule: typeof updateScheduleProcedure;
+}
+
+export const schedulingRouter: SchedulingRouter = {
+  agendaBoard: agendaBoardProcedure,
+  agendaPractitioners: agendaPractitionersProcedure,
+  appointmentCountsByDay: appointmentCountsByDayProcedure,
+  appointmentHistory: appointmentHistoryProcedure,
+  bookOverbooking: bookOverbookingProcedure,
+  availabilityCalendar: availabilityCalendarProcedure,
+  bookSeries: bookSeriesProcedure,
+  previewSeries: previewSeriesProcedure,
+  suggestVisitType: suggestVisitTypeProcedure,
+  closeNoShows: closeNoShowsProcedure,
+  opportunityReport: opportunityReportProcedure,
+  dailyWorklist: dailyWorklistProcedure,
+  dayAvailability: dayAvailabilityProcedure,
+  bookSlot: bookSlotProcedure,
+  createException: createExceptionProcedure,
+  applyScheduleChange: applyScheduleChangeProcedure,
+  previewScheduleChange: previewScheduleChangeProcedure,
+  createSchedule: createScheduleProcedure,
+  deleteSchedule: deleteScheduleProcedure,
+  getBookingReceipt: getBookingReceiptProcedure,
+  listAvailablePractitioners: listAvailablePractitionersProcedure,
+  listExceptions: listExceptionsProcedure,
+  listSchedules: listSchedulesProcedure,
+  listSlots: listSlotsProcedure,
+  listSpecialties: listSpecialtiesProcedure,
+  previewExceptionImpact: previewExceptionImpactProcedure,
+  previewSchedule: previewScheduleProcedure,
+  releaseException: releaseExceptionProcedure,
+  rescheduleAppointment: rescheduleAppointmentProcedure,
+  releaseSlot: releaseSlotProcedure,
+  setAppointmentStatus: setAppointmentStatusProcedure,
+  startEncounter: startEncounterProcedure,
+  searchAvailability: searchAvailabilityProcedure,
+  updateSchedule: updateScheduleProcedure,
+};
