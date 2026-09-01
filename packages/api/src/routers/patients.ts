@@ -1,8 +1,14 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { patient } from "@wellfit-emr/db/schema/clinical";
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import { patient, patientContact } from "@wellfit-emr/db/schema/clinical";
+import { and, asc, count, desc, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
+import {
+  ageAt,
+  findDuplicates,
+  maskPhone,
+  normalizeDocument,
+} from "../patients/duplicate-detection";
 import { recordAuthorizationSuccess } from "../security/audit";
 import { requirePatientListScope } from "../security/authorize";
 import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
@@ -373,7 +379,167 @@ const getClinicalRecordIndexProcedure = permissionProcedure(
     return result;
   });
 
+// ─── Verificación de duplicados ─────────────────────────────────────────────
+
+const duplicateMatchSchema = z.object({
+  ageYears: z.number(),
+  birthDate: z.date(),
+  fullName: z.string(),
+  id: z.string(),
+  kind: z.enum(["exact_document", "possible"]),
+  maskedPhone: z.string().nullable(),
+  primaryDocumentNumber: z.string(),
+  primaryDocumentType: z.string(),
+  status: z.string(),
+});
+
+/**
+ * Quita los comodines de LIKE del input del usuario. SQLite LIKE no tiene
+ * carácter de escape por defecto (Drizzle no emite la cláusula ESCAPE), así
+ * que escapar no funciona: se sanea. El LIKE es solo prefiltro — la
+ * clasificación final la hace la lógica pura con igualdad exacta.
+ */
+function stripLikeWildcards(value: string): string {
+  return value.replace(/[%_\\]/g, "");
+}
+
+/**
+ * Busca coincidencias antes de crear el paciente. La tabla tiene índice único
+ * sobre (tipo, número) de documento, así que sin esta consulta el usuario solo
+ * descubriría el choque al enviar el formulario. Devuelve además coincidencias
+ * «posibles» por nombre + fecha de nacimiento, que el índice no detecta.
+ */
+const checkDuplicatesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(
+    z.object({
+      birthDate: z.coerce.date().nullable().optional(),
+      firstName: z.string().default(""),
+      lastName1: z.string().default(""),
+      primaryDocumentNumber: nonEmptyStringSchema,
+      primaryDocumentType: nonEmptyStringSchema,
+    })
+  )
+  .output(
+    z.object({
+      hasExactMatch: z.boolean(),
+      matches: z.array(duplicateMatchSchema),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const normalizedDocument = normalizeDocument(input.primaryDocumentNumber);
+    // Saneado único: el nombre sin comodines alimenta tanto el prefiltro LIKE
+    // como la clasificación pura (que compara igualdad exacta normalizada).
+    const firstNameForMatch = stripLikeWildcards(input.firstName);
+    const lastNameForMatch = stripLikeWildcards(input.lastName1);
+
+    // Alcance horizontal: el endpoint revela nombre, documento y fecha de
+    // nacimiento — sin esta condición sería un oráculo de enumeración
+    // cross-sede para cualquier actor con patients.read.
+    const listScope = await requirePatientListScope(context, {});
+    const scopeCondition = patientInListScopeCondition(context.db, listScope);
+
+    // La coincidencia exacta se consulta aparte: sin ORDER BY, una ventana de
+    // limit(25) podría dejarla fuera en organizaciones con muchos homónimos.
+    // Se busca además por el documento normalizado, para atrapar la variante
+    // guardada con puntos/guiones que el índice único (crudo) dejaría pasar.
+    const exactRows = await context.db
+      .select()
+      .from(patient)
+      .where(
+        and(
+          scopeCondition,
+          eq(patient.primaryDocumentType, input.primaryDocumentType),
+          or(
+            eq(patient.primaryDocumentNumber, input.primaryDocumentNumber),
+            like(patient.primaryDocumentNumber, normalizedDocument)
+          )
+        )
+      )
+      .limit(5);
+
+    // Coincidencias «posibles» por nombre: mismo nombre y apellido, que luego
+    // se cruza con la fecha de nacimiento en la lógica pura.
+    const nameRows =
+      input.firstName && input.lastName1
+        ? await context.db
+            .select()
+            .from(patient)
+            .where(
+              and(
+                scopeCondition,
+                like(patient.firstName, `%${firstNameForMatch}%`),
+                like(patient.lastName1, `%${lastNameForMatch}%`)
+              )
+            )
+            .limit(25)
+        : [];
+
+    const seenIds = new Set(exactRows.map((row) => row.id));
+    const candidates = [
+      ...exactRows,
+      ...nameRows.filter((row) => !seenIds.has(row.id)),
+    ];
+
+    // Los candidatos son filas completas de patient: el estado se deriva ahí.
+    const statusByPatient = new Map(
+      candidates.map((row) => [row.id, row.deceasedAt ? "Fallecido" : "Activo"])
+    );
+
+    const found = findDuplicates(
+      {
+        birthDate: input.birthDate ?? null,
+        firstName: firstNameForMatch,
+        lastName1: lastNameForMatch,
+        primaryDocumentNumber: normalizedDocument,
+        primaryDocumentType: input.primaryDocumentType,
+      },
+      candidates
+    );
+
+    const now = new Date();
+    const contacts = found.length
+      ? await context.db
+          .select({
+            patientId: patientContact.patientId,
+            phone: patientContact.phone,
+          })
+          .from(patientContact)
+          .where(
+            inArray(
+              patientContact.patientId,
+              found.map((match) => match.candidate.id)
+            )
+          )
+      : [];
+    const phoneByPatient = new Map(
+      contacts.map((row) => [row.patientId, row.phone])
+    );
+
+    return {
+      hasExactMatch: found.some((match) => match.kind === "exact_document"),
+      matches: found.map((match) => ({
+        ageYears: ageAt(match.candidate.birthDate, now),
+        birthDate: match.candidate.birthDate,
+        fullName: [
+          match.candidate.firstName,
+          match.candidate.middleName,
+          match.candidate.lastName1,
+          match.candidate.lastName2,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        id: match.candidate.id,
+        kind: match.kind,
+        maskedPhone: maskPhone(phoneByPatient.get(match.candidate.id) ?? null),
+        primaryDocumentNumber: match.candidate.primaryDocumentNumber,
+        primaryDocumentType: match.candidate.primaryDocumentType,
+        status: statusByPatient.get(match.candidate.id) ?? "Activo",
+      })),
+    };
+  });
+
 export interface PatientsRouter extends Record<string, AnyRouter> {
+  checkDuplicates: typeof checkDuplicatesProcedure;
   create: typeof createPatientProcedure;
   delete: typeof deletePatientProcedure;
   get: typeof getPatientProcedure;
@@ -383,6 +549,7 @@ export interface PatientsRouter extends Record<string, AnyRouter> {
 }
 
 export const patientsRouter: PatientsRouter = {
+  checkDuplicates: checkDuplicatesProcedure,
   create: createPatientProcedure,
   delete: deletePatientProcedure,
   get: getPatientProcedure,

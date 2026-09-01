@@ -5,6 +5,7 @@
     "includes": [
       "!!.agents",
       "!!**/.pi-lens",
+      "!!**/.review",
       "!!apps/web/src/routeTree.gen.ts",
       "!!packages/db/src/migrations/meta/*.json"
     ]

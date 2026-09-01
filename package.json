@@ -35,6 +35,7 @@
     "db:generate": "turbo -F @wellfit-emr/db db:generate",
     "db:migrate": "turbo -F @wellfit-emr/db db:migrate",
     "db:local": "turbo -F @wellfit-emr/db db:local",
+    "job:close-no-shows": "cd packages/api && bun --env-file=../../apps/server/.env src/jobs/close-no-shows.ts",
     "seed": "cd packages/api && bun --env-file=../../apps/server/.env src/seed.ts",
     "sync-rbac": "cd packages/api && bun --env-file=../../apps/server/.env run sync-rbac",
     "check": "ultracite check",

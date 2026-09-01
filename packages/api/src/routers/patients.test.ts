@@ -13,6 +13,7 @@ import { appRouter } from "./index";
 
 interface PatientsClient {
   patients: {
+    checkDuplicates(input: unknown): Promise<unknown>;
     create(input: unknown): Promise<unknown>;
     get(input: unknown): Promise<unknown>;
     list(input: unknown): Promise<unknown>;
@@ -212,6 +213,78 @@ describe("patientsRouter", () => {
     expect(patientLimit).toHaveBeenCalledWith(10);
     expect(patientOffset).toHaveBeenCalledWith(20);
     expect(totalWhere).toHaveBeenCalled();
+  });
+
+  test("checkDuplicates clasifica exacta y posible; los comodines del nombre no rompen el prefiltro", async () => {
+    mockPatientListScope();
+    const contactWhere = mock(async () => [
+      { patientId: "patient-id", phone: "+57 310 555 0198" },
+    ]);
+    const contactFrom = mock(() => ({ where: contactWhere }));
+
+    const candidateLimit = mock(async () => [
+      patientRecord,
+      {
+        ...patientRecord,
+        id: "posible",
+        primaryDocumentNumber: "999",
+        primaryDocumentType: "TI",
+      },
+      {
+        ...patientRecord,
+        id: "otro",
+        firstName: "Pedro",
+        primaryDocumentNumber: "111",
+        primaryDocumentType: "TI",
+      },
+    ]);
+    const candidateWhere = mock(() => ({ limit: candidateLimit }));
+    const candidateFrom = mock(() => ({ where: candidateWhere }));
+
+    const select = createAuditAwareSelect(
+      mock((projection?: unknown) => {
+        if (
+          projection &&
+          typeof projection === "object" &&
+          "phone" in projection
+        ) {
+          return { from: contactFrom };
+        }
+        return { from: candidateFrom };
+      })
+    );
+    const db = {
+      insert: createAuditAwareInsert(),
+      select,
+      update: mock(),
+    };
+    const client = createPatientsClient(db);
+
+    const result = (await client.patients.checkDuplicates({
+      birthDate: "1990-01-01T00:00:00.000Z",
+      // Comodines de LIKE en el nombre: el prefiltro los sanea (SQLite LIKE no
+      // tiene escape por defecto) y la clasificación pura decide con igualdad.
+      firstName: "A_da%\\",
+      lastName1: "Lovelace",
+      primaryDocumentNumber: "123456789",
+      primaryDocumentType: "CC",
+    })) as {
+      hasExactMatch: boolean;
+      matches: { id: string; kind: string; maskedPhone: string | null }[];
+    };
+
+    expect(result.hasExactMatch).toBe(true);
+    expect(result.matches).toHaveLength(2);
+    expect(result.matches[0]).toMatchObject({
+      id: "patient-id",
+      kind: "exact_document",
+      status: "Activo",
+    });
+    expect(result.matches[1]).toMatchObject({
+      id: "posible",
+      kind: "possible",
+    });
+    expect(result.matches[0]?.maskedPhone).toBe("••• ••• 0198");
   });
 
   test("rejects empty updates", async () => {
