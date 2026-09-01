@@ -15,19 +15,20 @@
   --card-foreground: oklch(0.15 0.01 260);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.15 0.01 260);
-  --primary: oklch(0.52 0.13 180);
+  /* Brand primary — IBT Royal Blue (#0033D9), brandbook BRG-C06 */
+  --primary: oklch(0.441 0.25 263.9);
   --primary-foreground: oklch(0.98 0 0);
   --secondary: oklch(0.96 0.005 240);
   --secondary-foreground: oklch(0.25 0.02 260);
   --muted: oklch(0.96 0.005 240);
   --muted-foreground: oklch(0.5 0.02 260);
-  --accent: oklch(0.94 0.02 180);
+  --accent: oklch(0.95 0.02 263.9);
   --accent-foreground: oklch(0.25 0.02 260);
   --destructive: oklch(0.58 0.22 27);
   --border: oklch(0.9 0.01 240);
   --input: oklch(0.9 0.01 240);
-  --ring: oklch(0.52 0.13 180);
-  --chart-1: oklch(0.55 0.13 180);
+  --ring: oklch(0.441 0.25 263.9);
+  --chart-1: oklch(0.441 0.25 263.9);
   --chart-2: oklch(0.65 0.12 200);
   --chart-3: oklch(0.5 0.11 160);
   --chart-4: oklch(0.6 0.1 220);
@@ -35,12 +36,14 @@
   --radius: 0.5rem;
   --sidebar: oklch(0.97 0.005 240);
   --sidebar-foreground: oklch(0.2 0.02 260);
-  --sidebar-primary: oklch(0.52 0.13 180);
+  --sidebar-primary: oklch(0.441 0.25 263.9);
   --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.94 0.02 180);
+  --sidebar-accent: oklch(0.95 0.02 263.9);
   --sidebar-accent-foreground: oklch(0.2 0.02 260);
   --sidebar-border: oklch(0.88 0.01 240);
-  --sidebar-ring: oklch(0.52 0.13 180);
+  --sidebar-ring: oklch(0.441 0.25 263.9);
+  /* Deep brand surface (Blue Night #0000A0) — login/hero panels, not action fill */
+  --brand-deep: oklch(0.319 0.221 264.1);
 }
 
 .dark {
@@ -50,31 +53,33 @@
   --card-foreground: oklch(0.95 0.01 260);
   --popover: oklch(0.18 0.02 260);
   --popover-foreground: oklch(0.95 0.01 260);
-  --primary: oklch(0.6 0.14 180);
+  /* Brand primary — lighter Royal Blue for dark surfaces */
+  --primary: oklch(0.62 0.2 263.9);
   --primary-foreground: oklch(0.1 0.01 260);
   --secondary: oklch(0.22 0.02 260);
   --secondary-foreground: oklch(0.95 0.01 260);
   --muted: oklch(0.22 0.02 260);
   --muted-foreground: oklch(0.65 0.03 260);
-  --accent: oklch(0.25 0.03 180);
+  --accent: oklch(0.25 0.04 263.9);
   --accent-foreground: oklch(0.95 0.01 260);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.6 0.14 180);
-  --chart-1: oklch(0.6 0.14 180);
+  --ring: oklch(0.62 0.2 263.9);
+  --chart-1: oklch(0.62 0.2 263.9);
   --chart-2: oklch(0.7 0.13 200);
   --chart-3: oklch(0.55 0.12 160);
   --chart-4: oklch(0.65 0.11 220);
   --chart-5: oklch(0.5 0.15 140);
   --sidebar: oklch(0.16 0.02 260);
   --sidebar-foreground: oklch(0.95 0.01 260);
-  --sidebar-primary: oklch(0.6 0.14 180);
+  --sidebar-primary: oklch(0.62 0.2 263.9);
   --sidebar-primary-foreground: oklch(0.1 0.01 260);
-  --sidebar-accent: oklch(0.25 0.03 180);
+  --sidebar-accent: oklch(0.25 0.04 263.9);
   --sidebar-accent-foreground: oklch(0.95 0.01 260);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.6 0.14 180);
+  --sidebar-ring: oklch(0.62 0.2 263.9);
+  --brand-deep: oklch(0.38 0.18 264);
 }
 
 @theme inline {
@@ -104,6 +109,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-brand-deep: var(--brand-deep);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
