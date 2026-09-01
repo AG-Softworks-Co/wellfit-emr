@@ -56,18 +56,20 @@ export async function resolveSlotRelease(
     };
   }
 
-  const [blocking] = await context.db
-    .select({ exceptionId: scheduleException.id })
-    .from(scheduleException)
-    .where(
-      and(
-        eq(scheduleException.status, "active"),
-        eq(scheduleException.practitionerId, slot.practitionerId),
-        lte(scheduleException.startAt, slot.startAt),
-        gt(scheduleException.endAt, slot.startAt)
-      )
-    )
-    .limit(1);
+  const [blocking] = slot.practitionerId
+    ? await context.db
+        .select({ exceptionId: scheduleException.id })
+        .from(scheduleException)
+        .where(
+          and(
+            eq(scheduleException.status, "active"),
+            eq(scheduleException.practitionerId, slot.practitionerId),
+            lte(scheduleException.startAt, slot.startAt),
+            gt(scheduleException.endAt, slot.startAt)
+          )
+        )
+        .limit(1)
+    : [undefined];
 
   return {
     decision: {

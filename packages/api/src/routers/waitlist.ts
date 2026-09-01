@@ -300,7 +300,7 @@ const candidatesForSlotProcedure = permissionProcedure(
     z.object({
       candidates: z.array(entrySchema),
       slot: z.object({
-        practitionerId: z.string(),
+        practitionerId: z.string().nullable(),
         siteId: z.string(),
         specialtyName: z.string().nullable(),
         startAt: z.date(),

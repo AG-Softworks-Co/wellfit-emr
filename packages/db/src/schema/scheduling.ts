@@ -33,9 +33,10 @@ export const availabilitySchedule = sqliteTable(
   "availability_schedule",
   {
     id: text("id").primaryKey(),
-    practitionerId: text("practitioner_id")
-      .notNull()
-      .references(() => practitioner.id),
+    /**
+     * Null = parrilla del offering (servicio/especialidad) sin profesional fijo.
+     */
+    practitionerId: text("practitioner_id").references(() => practitioner.id),
     siteId: text("site_id")
       .notNull()
       .references(() => site.id),
@@ -102,6 +103,12 @@ export const availabilitySchedule = sqliteTable(
       table.practitionerId,
       table.startDate
     ),
+    index("availability_schedule_offering_idx").on(
+      table.siteId,
+      table.serviceUnitId,
+      table.specialtyCode,
+      table.startDate
+    ),
     index("availability_schedule_site_idx").on(table.siteId, table.startDate),
     index("availability_schedule_status_idx").on(table.status, table.startDate),
   ]
@@ -115,9 +122,8 @@ export const availabilitySlot = sqliteTable(
     scheduleId: text("schedule_id").references(() => availabilitySchedule.id, {
       onDelete: "cascade",
     }),
-    practitionerId: text("practitioner_id")
-      .notNull()
-      .references(() => practitioner.id),
+    /** Null en cupos service-level hasta ASSIGN_AT_BOOKING. */
+    practitionerId: text("practitioner_id").references(() => practitioner.id),
     siteId: text("site_id")
       .notNull()
       .references(() => site.id),
@@ -141,6 +147,12 @@ export const availabilitySlot = sqliteTable(
   (table) => [
     index("availability_slot_practitioner_start_idx").on(
       table.practitionerId,
+      table.startAt
+    ),
+    index("availability_slot_offering_start_idx").on(
+      table.siteId,
+      table.serviceUnitId,
+      table.specialtyCode,
       table.startAt
     ),
     index("availability_slot_site_start_idx").on(table.siteId, table.startAt),

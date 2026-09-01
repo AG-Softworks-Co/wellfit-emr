@@ -30,7 +30,8 @@ export interface WaitlistEntry {
 
 export interface OpenSlot {
   modality: string;
-  practitionerId: string;
+  /** Null en cupos service-level hasta que se asignen. */
+  practitionerId: string | null;
   siteId: string;
   specialtyCode: string | null;
   startAt: Date;

@@ -69,6 +69,8 @@ interface ScheduleFormState extends SchedulePolicy {
   endDate: string;
   modality: "presencial" | "telemedicina" | "domiciliaria";
   practitionerId: string;
+  /** Parrilla del servicio sin profesional fijo (pool del offering). */
+  serviceLevelSchedule: boolean;
   serviceUnitId: string;
   siteId: string;
   slotDurationMinutes: number;
@@ -102,6 +104,7 @@ function initialForm(): ScheduleFormState {
 
   return {
     practitionerId: "",
+    serviceLevelSchedule: false,
     siteId: "",
     serviceUnitId: "",
     specialtyCode: "",
@@ -153,7 +156,9 @@ function AvailabilityPage() {
   );
 
   const scheduleInput = {
-    practitionerId: form.practitionerId,
+    practitionerId: form.serviceLevelSchedule
+      ? null
+      : form.practitionerId || undefined,
     siteId: form.siteId,
     serviceUnitId: form.serviceUnitId,
     specialtyCode: form.specialtyCode,
@@ -175,7 +180,7 @@ function AvailabilityPage() {
   };
 
   const formComplete = Boolean(
-    form.practitionerId &&
+    (form.serviceLevelSchedule || form.practitionerId) &&
       form.siteId &&
       // Sin servicio ni especialidad la parrilla no seria visible para Admision.
       form.serviceUnitId &&
@@ -307,13 +312,34 @@ function AvailabilityPage() {
               <Field
                 htmlFor="agenda-practitioner-select"
                 label="Profesional"
-                required
+                required={!form.serviceLevelSchedule}
               >
-                <PractitionerSelect
-                  onChange={(value) => update("practitionerId", value)}
-                  placeholder="Buscar profesional..."
-                  value={form.practitionerId}
-                />
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      checked={form.serviceLevelSchedule}
+                      className="size-3.5 rounded border-input"
+                      id="service-level-schedule"
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setForm((prev) => ({
+                          ...prev,
+                          serviceLevelSchedule: checked,
+                          practitionerId: checked ? "" : prev.practitionerId,
+                        }));
+                      }}
+                      type="checkbox"
+                    />
+                    Agenda del servicio (sin profesional fijo)
+                  </label>
+                  {!form.serviceLevelSchedule && (
+                    <PractitionerSelect
+                      onChange={(value) => update("practitionerId", value)}
+                      placeholder="Buscar profesional..."
+                      value={form.practitionerId}
+                    />
+                  )}
+                </div>
               </Field>
 
               <div className="grid gap-3 md:grid-cols-2">

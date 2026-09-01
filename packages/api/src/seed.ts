@@ -2917,6 +2917,28 @@ async function seedOperationalAmbulatoryDemo(
     generatedSlots += result.generatedSlots;
   }
 
+  const cardiologyService = await client.scheduling.createSchedule({
+    practitionerId: null,
+    siteId: facility.siteId,
+    serviceUnitId: facility.serviceUnitId,
+    specialtyCode: "CARDIO",
+    startDate: localDateValue(today),
+    endDate: localDateValue(end),
+    timeBlocks: [
+      { label: "Consulta mañana", startTime: "09:00", endTime: "12:00" },
+      { label: "Consulta tarde", startTime: "14:00", endTime: "17:00" },
+    ],
+    slotDurationMinutes: 30,
+    bufferMinutes: 0,
+    weekdays: "1,2,3,4,5",
+    modality: "presencial",
+    allowOverbooking: true,
+    cancellationLeadMinutes: 120,
+    maxOverbookingsPerDay: 2,
+    notes: "Parrilla service-level demo — Cardiología (pool del offering)",
+  });
+  generatedSlots += cardiologyService.generatedSlots;
+
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const todaysSlots = await db

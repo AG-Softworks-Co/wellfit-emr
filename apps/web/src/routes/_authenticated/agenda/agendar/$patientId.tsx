@@ -294,6 +294,13 @@ function AssignAppointmentPage() {
   const slots = dayData?.slots ?? [];
   const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) ?? null;
 
+  const needsBookingPractitioner = Boolean(
+    selectedSlot &&
+      (selectedSlot.requiresPractitionerSelection ||
+        specialtyCode === "MEDFAM" ||
+        !selectedSlot.practitionerId)
+  );
+
   const dayStrip = useMemo(() => {
     const base = new Date(`${selectedDate}T00:00:00`);
     const start = Number.isNaN(base.getTime()) ? new Date() : base;
@@ -1107,6 +1114,12 @@ function AssignAppointmentPage() {
           if (!selectedSlot) {
             return;
           }
+          if (needsBookingPractitioner && !practitionerId) {
+            toast.error(
+              "Seleccione el profesional que atenderá antes de confirmar."
+            );
+            return;
+          }
           if (series.enabled) {
             seriesMutation.mutate({
               cadence: series.cadence,
@@ -1116,6 +1129,9 @@ function AssignAppointmentPage() {
               patientId,
               reason: reason.trim(),
               siteId,
+              ...(needsBookingPractitioner
+                ? { practitionerId }
+                : {}),
             });
             return;
           }
@@ -1125,6 +1141,7 @@ function AssignAppointmentPage() {
             reason: reason.trim(),
             notes: notes.trim() || null,
             visitType,
+            ...(needsBookingPractitioner ? { practitionerId } : {}),
           });
         }}
         onOpenChange={setConfirmOpen}
