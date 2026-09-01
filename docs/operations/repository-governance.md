@@ -25,8 +25,8 @@ This is a **verified-at-date snapshot**, not continuously enforced. Settings can
 | Dismiss stale approvals on new push | **Yes** |
 | Require approval on last push | **No** (stale dismiss covers re-review after push) |
 | Require conversation resolution | **Yes** |
-| Required status checks | **None** (no CI workflows yet) |
-| Require branch up to date | **N/A** (no required checks) |
+| Required status checks | **`typecheck`, `test`, `build`** |
+| Require branch up to date | **No** (`strict: false`) |
 | Force push | **Blocked** |
 | Branch deletion | **Blocked** |
 | Linear history | **Not required** |
@@ -75,9 +75,13 @@ Granular CODEOWNERS per path may be added later without increasing required appr
 
 ## CI gates
 
-**Current state:** no GitHub Actions workflows (`CI_WORKFLOWS=0`). Therefore **no status checks** are required on `main` — adding fictional check names would block legitimate merges.
+**Current state:** `.github/workflows/ci.yml` runs `typecheck`, `test` and `build` on every PR and on push to `main`. The three are **required** on `main` — enabled only after they existed and had passed, per the rule below.
 
-**Implication:** today the **only** automated gate on `main` is branch protection semantics (PR required, reviews when not bypassed). Human review carries full weight until CI is wired.
+`strict` is **false**: a PR does not have to be up to date with `main` to merge. With `strict: true` every PR would need a rebase each time `main` moves, which for a team this size costs more than it protects. Revisit if two PRs ever break each other by landing out of order.
+
+**Rule:** never mark a check required before its workflow exists and has passed on `main` and on open PRs — a required check with no workflow blocks every legitimate merge.
+
+**Note on `@eXterno01`'s bypass:** it waives the *review* requirement, not status checks. A bypassed merge still has to pass `typecheck`, `test` and `build`. That narrows the unreviewed path documented above: it is no longer also unverified.
 
 ### Local / pre-merge verification (contributor contract)
 
@@ -142,7 +146,7 @@ Default reviewer workflow: squash after CODEOWNER approval and conversation reso
 |-------------|-----|-------|------------------|
 | PR review (incl. CODEOWNER) | `eXterno01` | Waives required approving reviews and CODEOWNER requirement on merge | **Unreviewed merge to `main` possible**; with no CI checks, also **unverified**. Governance/bootstrap only; auditable via PR body or incident doc |
 | Direct push | — | Blocked for everyone incl. admins | `enforce_admins: true` |
-| Required status checks | — | N/A (none configured) | — |
+| Required status checks | — | Not bypassable by anyone | `typecheck`, `test`, `build` apply to every merge, review bypass included |
 
 Removing admin access or bypass requires **HITL** (Hernán + Andrés + Álvaro as applicable).
 
@@ -156,6 +160,7 @@ Removing admin access or bypass requires **HITL** (Hernán + Andrés + Álvaro a
 
 | Date | Change |
 |------|--------|
+| 2026-09-01 | Required status checks enabled on `main`: `typecheck`, `test`, `build` (`strict: false`); snapshot updated |
 | 2026-09-01 | Review reconciliation (#9): bypass asymmetry documented; in-repo `branch-protection.snapshot.json`; freshness note |
 | 2026-09-01 | End-of-day hardening: `enforce_admins`, `required_conversation_resolution`; governance doc added |
 | 2026-09-01 | Genesis bootstrap: CODEOWNERS, PR + CODEOWNER review, force/delete blocked, `eXterno01` bypass |

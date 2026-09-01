@@ -2,7 +2,7 @@
   "schema_version": "ibt.branch_protection_snapshot.v1",
   "repo": "ibt-his/ibt-his-platform",
   "default_branch": "main",
-  "captured_at": "2026-09-01T04:32:00Z",
+  "captured_at": "2026-09-01T07:00:00Z",
   "capture_method": "GitHub REST API GET /repos/{owner}/{repo}/branches/main/protection",
   "notes": "In-repo snapshot of branch protection settings for disaster recovery. Apply protection object with restrictions=null when restoring via API.",
   "protection": {
@@ -12,7 +12,9 @@
       "dismiss_stale_reviews": true,
       "require_last_push_approval": false,
       "bypass_pull_request_allowances": {
-        "users": ["eXterno01"],
+        "users": [
+          "eXterno01"
+        ],
         "teams": [],
         "apps": []
       }
@@ -23,7 +25,14 @@
     "allow_deletions": false,
     "required_linear_history": false,
     "required_signatures": false,
-    "required_status_checks": null,
+    "required_status_checks": {
+      "strict": false,
+      "contexts": [
+        "typecheck",
+        "test",
+        "build"
+      ]
+    },
     "restrictions": null
   }
 }
