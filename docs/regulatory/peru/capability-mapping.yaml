@@ -1,0 +1,126 @@
+# metadata
+version: "0.1.0"
+corpus_version: v0
+legal_validity_status: REVIEW_REQUIRED
+purpose: Map platform capabilities to Peru regulatory requirement IDs (requirements.v0.yaml).
+
+capabilities:
+  patient.search:
+    applicable_requirements: [PER-ID-001, PER-PRIV-001]
+    blocking_requirements: [PER-ID-001]
+    uncertain_requirements: []
+    open_legal_questions: []
+
+  patient.identity:
+    applicable_requirements: [PER-ID-001, PER-PRIV-001]
+    blocking_requirements: [PER-ID-001]
+    uncertain_requirements: []
+    open_legal_questions: ["Biometric data treatment — confirm with Legal if enabled"]
+
+  appointment.create:
+    applicable_requirements: [PER-APT-001, PER-AUD-001, PER-AUTH-001, PER-PRIV-001]
+    blocking_requirements: [PER-APT-001, PER-AUTH-001]
+    uncertain_requirements: []
+    open_legal_questions: []
+
+  appointment.cancel:
+    applicable_requirements: [PER-AUD-001, PER-AUTH-001, PER-PRIV-001]
+    blocking_requirements: [PER-AUD-001]
+    uncertain_requirements: []
+    open_legal_questions: []
+
+  appointment.reschedule:
+    applicable_requirements: [PER-AUD-001, PER-AUTH-001, PER-PRIV-001]
+    blocking_requirements: [PER-AUD-001]
+    uncertain_requirements: []
+    open_legal_questions: []
+
+  appointment.confirm:
+    applicable_requirements: [PER-AUD-001, PER-AUTH-001, PER-APT-001, PER-PRIV-001]
+    blocking_requirements: [PER-AUD-001, PER-AUTH-001]
+    uncertain_requirements: []
+    open_legal_questions: []
+
+  appointment.receipt:
+    applicable_requirements: [PER-PRIV-001]
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: ["Receipt content obligations — not fully specified in v0"]
+
+  encounter:
+    applicable_requirements: [PER-HC-001, PER-SIG-001, PER-CON-001, PER-PRIV-001]
+    blocking_requirements: []
+    uncertain_requirements: [PER-CON-001]
+    open_legal_questions: [EXT-01, EXT-03]
+
+  clinical_record:
+    applicable_requirements: [PER-HC-001, PER-HC-002, PER-PRIV-001, PER-RET-001]
+    blocking_requirements: []
+    uncertain_requirements: [PER-RET-001]
+    open_legal_questions: [EXT-02, EXT-04]
+
+  auth:
+    applicable_requirements: [PER-AUTH-001]
+    blocking_requirements: [PER-AUTH-001]
+    uncertain_requirements: []
+    open_legal_questions: ["Login regulation required-action is PCI for admission Preview"]
+
+  roles:
+    applicable_requirements: [PER-PRIV-001, PER-AUTH-001]
+    blocking_requirements: [PER-PRIV-001]
+    uncertain_requirements: []
+    open_legal_questions: [EXT-06]
+
+  audit:
+    applicable_requirements: [PER-AUD-001, PER-RET-001]
+    blocking_requirements: [PER-AUD-001]
+    uncertain_requirements: [PER-RET-001]
+    open_legal_questions: [EXT-02]
+
+  consent:
+    applicable_requirements: [PER-CON-001]
+    blocking_requirements: []
+    uncertain_requirements: [PER-CON-001]
+    open_legal_questions: [EXT-03]
+
+  signature:
+    applicable_requirements: [PER-SIG-001]
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: [EXT-01, EXT-07]
+
+  pharmacy:
+    applicable_requirements: []
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: [GAP-PHARM-001]
+
+  emergency:
+    applicable_requirements: []
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: ["Domain corpus thin in v0"]
+
+  hospitalization:
+    applicable_requirements: [PER-HC-002]
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: ["Domain corpus thin in v0"]
+
+  prescription:
+    applicable_requirements: [PER-SIG-001, PER-VAC-001]
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: [EXT-01, GAP-PHARM-001]
+
+  document.print:
+    applicable_requirements: [PER-PRIV-001]
+    blocking_requirements: []
+    uncertain_requirements: []
+    open_legal_questions: ["Print/comprobante statutory template TBD"]
+
+  data.export:
+    applicable_requirements: [PER-HC-002, PER-PRIV-001, PER-RET-001]
+    blocking_requirements: []
+    uncertain_requirements: [PER-RET-001]
+    open_legal_questions: [EXT-02, EXT-05]

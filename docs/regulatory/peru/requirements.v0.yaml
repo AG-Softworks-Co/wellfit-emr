@@ -1,0 +1,317 @@
+metadata:
+  version: 0.1.0
+  corpus_version: v0
+  ingested_at: '2026-08-31'
+  purpose: Agent-facing product constraints for IBT HIS Platform development. Not
+    legal advice.
+  legal_validity_status: REVIEW_REQUIRED
+  note: Statute PDFs and full legal analyses live in the program legal archive. This
+    file is the operational subset for engineering.
+requirements:
+- id: PER-ID-001
+  source_id: SRC-LEG-003
+  section: DS 024-2005-SA (identificaciones estándar)
+  domain: 01_PATIENT_IDENTITY
+  requirement: Identificar paciente con tipo y número de documento según identificaciones
+    estándar de salud; evitar fusión silenciosa de identidades.
+  level: MUST
+  product_implication: patient.search / patient.identity / admission deben exigir
+    tipo+número; no merge automático sin flujo controlado.
+  affected_modules:
+  - patient.search
+  - patient.identity
+  - appointment.create
+  data_fields_required: document_type,document_number,patient demographics mínimos
+  data_fields_restricted: —
+  audit_required: 'YES'
+  signature_required: 'NO'
+  consent_required: 'NO'
+  retention_required: UNKNOWN
+  evidence_pointer: REG-SEP-01 / RC-01 · BRIDGE PAC↔DS024
+  legal_confidence: HIGH
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - patient.search
+  - patient.identity
+  - appointment.create
+- id: PER-PRIV-001
+  source_id: SRC-LEG-004
+  section: Ley 29733 (marco protección datos)
+  domain: 05_PRIVACY_DATA_PROTECTION
+  requirement: Tratamiento de datos personales de salud con finalidad, minimización
+    y control de acceso; separar vistas administrativas de contenido clínico innecesario.
+  level: MUST
+  product_implication: 'RBAC: admisionista no ve HC clínica; UI admisiones limita
+    a datos administrativos.'
+  affected_modules:
+  - auth
+  - roles
+  - patient.search
+  - appointment.*
+  - clinical_record
+  data_fields_required: —
+  data_fields_restricted: clinical notes/PAP fuera de rol admisión
+  audit_required: 'YES'
+  signature_required: 'NO'
+  consent_required: UNKNOWN
+  retention_required: UNKNOWN
+  evidence_pointer: REG-SEP-04 / RC-06 · EXT-06
+  legal_confidence: HIGH
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - auth
+  - roles
+  - patient.search
+  - appointment.*
+  - clinical_record
+- id: PER-AUD-001
+  source_id: SRC-LEG-008
+  section: D.L. 1306 / trazabilidad RENHICE-procesos
+  domain: 07_AUDIT_TRACEABILITY
+  requirement: Registrar quién / qué / cuándo en actos de agendamiento y cambios de
+    cita vinculados a paciente.
+  level: MUST
+  product_implication: appointment.create/cancel/reschedule dejan trail append-only
+    con actor, acción, timestamp, paciente/cita.
+  affected_modules:
+  - appointment.create
+  - appointment.cancel
+  - appointment.reschedule
+  - audit
+  data_fields_required: actor_id,action,timestamp,patient_id,appointment_id
+  data_fields_restricted: —
+  audit_required: 'YES'
+  signature_required: 'NO'
+  consent_required: 'NO'
+  retention_required: UNKNOWN
+  evidence_pointer: REG-SEP-03 / RC-03…05 · BRIDGE CIT/HCE
+  legal_confidence: MEDIUM
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - appointment.create
+  - appointment.cancel
+  - appointment.reschedule
+  - audit
+- id: PER-APT-001
+  source_id: SRC-LEG-008
+  section: relación cita↔paciente
+  domain: 02_ADMISSION_APPOINTMENTS
+  requirement: Toda cita debe anclarse a paciente identificado; no crear citas huérfanas
+    en flujo de admisión.
+  level: MUST
+  product_implication: appointment.create exige patient_id resuelto tras búsqueda/selección.
+  affected_modules:
+  - appointment.create
+  data_fields_required: patient_id
+  data_fields_restricted: —
+  audit_required: 'YES'
+  signature_required: 'NO'
+  consent_required: 'NO'
+  retention_required: 'NO'
+  evidence_pointer: RC-04
+  legal_confidence: HIGH
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - appointment.create
+- id: PER-AUTH-001
+  source_id: SRC-LEG-004
+  section: acceso autorizado (derivado 29733 + control institucional)
+  domain: 06_SECURITY_ACCESS_CONTROL
+  requirement: Solo usuarios autorizados (rol Admisión) escriben cita/llegada en el
+    flujo administrativo.
+  level: MUST
+  product_implication: 'auth + roles: sesión Keycloak/HIS AuthZ alineada al rol; denegar
+    escritura sin permiso.'
+  affected_modules:
+  - auth
+  - roles
+  - appointment.*
+  data_fields_required: —
+  data_fields_restricted: —
+  audit_required: 'YES'
+  signature_required: 'NO'
+  consent_required: 'NO'
+  retention_required: 'NO'
+  evidence_pointer: RC-02 · REG-SEP-02
+  legal_confidence: MEDIUM
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - auth
+  - roles
+  - appointment.*
+- id: PER-HC-001
+  source_id: SRC-LEG-010
+  section: NTS 139 — gestión HC
+  domain: 03_CLINICAL_RECORD
+  requirement: Historia clínica debe gestionarse con estructura, integridad y continuidad
+    definidas por NTS 139 (detalle por artículo pendiente de extracción agent-ready).
+  level: SHOULD
+  product_implication: encounter / clinical_record deben asumir SoT HC y trazabilidad
+    clínica; no afirmar compliance NTS 139 completo sin checklist.
+  affected_modules:
+  - encounter
+  - clinical_record
+  - audit
+  data_fields_required: UNKNOWN (detalle artículo)
+  data_fields_restricted: UNKNOWN
+  audit_required: 'YES'
+  signature_required: UNKNOWN
+  consent_required: UNKNOWN
+  retention_required: UNKNOWN
+  evidence_pointer: BRIDGE HCE · Exit F2 CB
+  legal_confidence: MEDIUM
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - encounter
+  - clinical_record
+  - audit
+- id: PER-HC-002
+  source_id: SRC-LEG-005
+  section: Ley 30024 RENHICE
+  domain: 13_INTEROPERABILITY
+  requirement: Marco nacional de HCE/RENHICE impone lineamientos de interoperabilidad
+    y registro — no equivale automáticamente a blocker de cutover Admisión sep.
+  level: REFERENCE
+  product_implication: No afirmar «RENHICE listo»; track acreditación separado de
+    P0/P1 Preview.
+  affected_modules:
+  - clinical_record
+  - data.export
+  - interop
+  data_fields_required: —
+  data_fields_restricted: —
+  audit_required: UNKNOWN
+  signature_required: UNKNOWN
+  consent_required: UNKNOWN
+  retention_required: UNKNOWN
+  evidence_pointer: REG-SEP-06 OUT · EXT-04
+  legal_confidence: HIGH
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - clinical_record
+  - data.export
+  - interop
+- id: PER-SIG-001
+  source_id: SRC-LEG-002
+  section: Ley 27269 + INDECOPI CFE
+  domain: 08_ELECTRONIC_SIGNATURE
+  requirement: Firma digital/electrónica de actos clínicos/Rx debe cumplir mecanismo
+    válido (política institucional + 27269/INDECOPI); PNG/rúbrica ≠ firma digital
+    por defecto.
+  level: SHOULD
+  product_implication: 'signature capability: no tratar imagen de firma como firma
+    digital hasta dictamen Legal (EXT-01).'
+  affected_modules:
+  - signature
+  - prescription
+  - encounter
+  data_fields_required: —
+  data_fields_restricted: —
+  audit_required: 'YES'
+  signature_required: 'YES'
+  consent_required: 'NO'
+  retention_required: UNKNOWN
+  evidence_pointer: EXT-01 · SRC-LEG-016
+  legal_confidence: HIGH
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - signature
+  - prescription
+  - encounter
+- id: PER-CON-001
+  source_id: SRC-LEG-001
+  section: Ley 26842 + CU-017 (marco)
+  domain: 04_CONSENT
+  requirement: Consentimiento informado aplica según procedimiento/contexto clínico;
+    mapa procedimiento→obligatoriedad digital aún OPEN.
+  level: UNCERTAIN
+  product_implication: 'consent capability: no inventar obligatoriedad universal en
+    CE; consultar Legal (EXT-03).'
+  affected_modules:
+  - consent
+  - encounter
+  data_fields_required: UNKNOWN
+  data_fields_restricted: —
+  audit_required: UNKNOWN
+  signature_required: UNKNOWN
+  consent_required: 'YES'
+  retention_required: UNKNOWN
+  evidence_pointer: EXT-03
+  legal_confidence: LOW
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - consent
+  - encounter
+- id: PER-RET-001
+  source_id: SRC-LEG-010
+  section: retención HC/logs (claim abierto)
+  domain: 14_RETENTION_ARCHIVING
+  requirement: Plazo legal de retención/conservación de HC y logs de auditoría aplicable
+    a IBT no está cerrado en corpus operativo.
+  level: UNCERTAIN
+  product_implication: 'retention: ops backup sí; no hardcodear «7 años» como obligación
+    legal sin EXT-02.'
+  affected_modules:
+  - audit
+  - clinical_record
+  - data.export
+  data_fields_required: —
+  data_fields_restricted: —
+  audit_required: 'YES'
+  signature_required: 'NO'
+  consent_required: 'NO'
+  retention_required: 'YES'
+  evidence_pointer: EXT-02 · CLINICAL_DIARY_MEDICO_LEGAL
+  legal_confidence: LOW
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - audit
+  - clinical_record
+  - data.export
+- id: PER-VAC-001
+  source_id: SRC-LEG-020
+  section: NTS 246 / RM 561-2026
+  domain: 09_PRESCRIPTION
+  requirement: Esquema nacional de inmunizaciones y reglas MINSA de vacunación aplican
+    a módulos VAC cuando estén en scope de oleada.
+  level: SHOULD
+  product_implication: 'prescription/vacunación HIS: seguir dual-track y bindings
+    MINSA; fuera de P0/P1 Admisión Preview.'
+  affected_modules:
+  - prescription
+  - reports
+  data_fields_required: UNKNOWN (detalle por regla)
+  data_fields_restricted: —
+  audit_required: UNKNOWN
+  signature_required: UNKNOWN
+  consent_required: UNKNOWN
+  retention_required: UNKNOWN
+  evidence_pointer: SRC-LEG-020 · CU-011 explorations
+  legal_confidence: MEDIUM
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - prescription
+  - reports
+- id: PER-SIHCE-001
+  source_id: SRC-LEG-014
+  section: RM 164-2025 SIHCE
+  domain: 16_REPORTING
+  requirement: Acreditación SIHCE/lineamientos RM 164-2025 son programa de acreditación;
+    no convertirlos en MUST de Preview P0/P1 sin decisión Steering.
+  level: REFERENCE
+  product_implication: 'reportes/acreditación: track paralelo; EXT-04.'
+  affected_modules:
+  - reports
+  - clinical_record
+  data_fields_required: —
+  data_fields_restricted: —
+  audit_required: UNKNOWN
+  signature_required: UNKNOWN
+  consent_required: 'NO'
+  retention_required: UNKNOWN
+  evidence_pointer: EXT-04 · REG-SEP-06/07
+  legal_confidence: HIGH
+  validity_status: VALIDITY_REVIEW_REQUIRED
+  affected_capabilities:
+  - reports
+  - clinical_record
