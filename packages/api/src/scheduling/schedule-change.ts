@@ -100,3 +100,39 @@ export function describeScheduleChange(plan: ScheduleChangePlan): string {
 
   return partes.join(" · ");
 }
+
+/**
+ * Ventana de aplicación del cambio.
+ *
+ * Cambiar la parrilla «desde el lunes en adelante» no puede reescribir las
+ * semanas ya transcurridas: esos cupos son historia y sus citas ya ocurrieron.
+ * Acotar el plan a una ventana deja intacto todo lo que queda fuera de ella —
+ * ni se borran cupos viejos ni se declaran huérfanas citas del pasado.
+ */
+export interface ChangeWindow {
+  /** Instante inclusive desde el que aplica el cambio. `null` = sin límite. */
+  from: Date | null;
+  /** Instante exclusivo hasta el que aplica el cambio. `null` = sin límite. */
+  until: Date | null;
+}
+
+export function isWithinChangeWindow(
+  startAt: Date,
+  window: ChangeWindow
+): boolean {
+  if (window.from && startAt.getTime() < window.from.getTime()) {
+    return false;
+  }
+  if (window.until && startAt.getTime() >= window.until.getTime()) {
+    return false;
+  }
+  return true;
+}
+
+/** Filtra cupos existentes y planificados a la ventana de aplicación. */
+export function scopeToChangeWindow<T extends { startAt: Date }>(
+  rows: readonly T[],
+  window: ChangeWindow
+): T[] {
+  return rows.filter((row) => isWithinChangeWindow(row.startAt, window));
+}
