@@ -5,6 +5,7 @@ import type { Context } from "../../context";
 import {
   createAuditChainSelect,
   createAuditInsertCapture,
+  flushAsyncAuditWork,
 } from "../../test-utils";
 import { buildActorAccessContext } from "../access-context";
 import * as audit from "../audit";
@@ -54,9 +55,7 @@ function createAuditDb(returningRow: unknown = { id: 1 }) {
 
 async function flushAsyncAudit(): Promise<void> {
   for (let tick = 0; tick < 3; tick++) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    await flushAsyncAuditWork();
   }
 }
 

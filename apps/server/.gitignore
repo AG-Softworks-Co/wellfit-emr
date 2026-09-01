@@ -32,6 +32,8 @@ node_modules/
 .env*
 .env.production
 !.env.example
+!.env.test
+!.env.test.example
 .dev.vars
 
 # logs

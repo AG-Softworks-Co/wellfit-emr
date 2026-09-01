@@ -5,6 +5,7 @@ import type { Context } from "../context";
 import {
   createAuditChainSelect,
   createAuditInsertCapture,
+  flushAsyncAuditWork,
 } from "../test-utils";
 import {
   getAuditChainReport,
@@ -202,9 +203,7 @@ describe("recordAuthorizationDenied", () => {
       reasonCode: "access_denied",
     });
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    await flushAsyncAuditWork();
 
     expect(getCapturedValues()).toMatchObject({
       actionCode: PERMISSIONS.PATIENTS_READ,
@@ -237,9 +236,7 @@ describe("recordAuthorizationDenied", () => {
       expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
     }
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    await flushAsyncAuditWork();
 
     expect(getCapturedValues()).toMatchObject({
       actionCode: PERMISSIONS.CLINICAL_RECORDS_READ,
@@ -280,9 +277,7 @@ describe("recordAuthorizationDenied", () => {
       expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
     }
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    await flushAsyncAuditWork();
 
     consoleErrorSpy.mockRestore();
   });
@@ -333,9 +328,7 @@ describe("recordAuthorizationSuccess", () => {
       }
     );
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    await flushAsyncAuditWork();
 
     expect(getCapturedValues()).toMatchObject({
       actionCode: PERMISSIONS.CLINICAL_DOCUMENTS_READ,

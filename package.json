@@ -38,7 +38,10 @@
     "seed": "cd packages/api && bun --env-file=../../apps/server/.env src/seed.ts",
     "sync-rbac": "cd packages/api && bun --env-file=../../apps/server/.env run sync-rbac",
     "check": "ultracite check",
-    "fix": "ultracite fix"
+    "fix": "ultracite fix",
+    "test": "cd packages/api && bun --env-file=../../apps/server/.env.test test",
+    "test:ci": "bun run db:push:test && bun run test",
+    "db:push:test": "turbo -F @ibt-his-platform/db db:push:test"
   },
   "dependencies": {
     "@ibt-his-platform/env": "workspace:*",

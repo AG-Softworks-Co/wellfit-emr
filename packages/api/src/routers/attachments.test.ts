@@ -5,6 +5,7 @@ import type { Context } from "../context";
 import {
   createAuditInsertCapture,
   createAuthorizationAwareDb,
+  flushAsyncAuditWork,
   physicianActorForTests,
 } from "../test-utils";
 import { appRouter } from "./index";
@@ -157,9 +158,7 @@ describe("attachmentsRouter", () => {
       total: 1,
     });
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    await flushAsyncAuditWork();
 
     expect(insert).toHaveBeenCalled();
     expect(auditValues).toHaveBeenCalledWith(

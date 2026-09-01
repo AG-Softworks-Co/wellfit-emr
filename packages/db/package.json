@@ -15,7 +15,8 @@
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "db:migrate": "drizzle-kit migrate",
-    "db:baseline": "bun src/baseline-migrations.ts"
+    "db:baseline": "bun src/baseline-migrations.ts",
+    "db:push:test": "bun --env-file=../../apps/server/.env.test drizzle-kit push"
   },
   "dependencies": {
     "@libsql/client": "catalog:",

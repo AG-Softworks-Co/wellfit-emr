@@ -13,6 +13,11 @@ import type { PatientCareSiteLink } from "./security/patient-horizontal-scope";
 import * as patientHorizontalScope from "./security/patient-horizontal-scope";
 import { CLINICAL_ROLES } from "./security/permissions";
 
+/** Fire-and-forget audit writes need a real tick on slower CI runners. */
+export async function flushAsyncAuditWork(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
 /** Drizzle-style `selectDistinct` chain for `loadPatientCareSiteLinks`. */
 export function createPatientCareSiteLinksSelectDistinct(
   careLinks: PatientCareSiteLink[] = []

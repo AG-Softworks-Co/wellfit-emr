@@ -7,6 +7,7 @@ import { CLINICAL_ROLES, PERMISSIONS } from "../security/permissions";
 import {
   createAuditInsertCapture,
   createAuthorizationAwareDb,
+  flushAsyncAuditWork,
   physicianActorForTests,
 } from "../test-utils";
 import { appRouter } from "./index";
@@ -176,9 +177,7 @@ function createClient(
 }
 
 async function flushAuditQueue(): Promise<void> {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+    await flushAsyncAuditWork();
 }
 
 describe("handler-scoped authorization success audits", () => {

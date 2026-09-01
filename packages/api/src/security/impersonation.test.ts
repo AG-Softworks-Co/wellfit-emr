@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { ORPCError } from "@orpc/server";
 
 import type { AuthenticatedContext } from "../context";
-import { createAuditChainSelect } from "../test-utils";
+import { createAuditChainSelect, flushAsyncAuditWork } from "../test-utils";
 import {
   IMPERSONATION_AUDIT_ACTIONS,
   recordImpersonationEnd,
@@ -88,7 +88,7 @@ describe("impersonation audit", () => {
 
     recordImpersonationStart(context, "target-user");
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushAsyncAuditWork();
 
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -113,7 +113,7 @@ describe("impersonation audit", () => {
       supportUserId: "support-user",
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushAsyncAuditWork();
 
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({
