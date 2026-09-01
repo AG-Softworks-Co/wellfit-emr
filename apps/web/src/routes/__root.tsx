@@ -30,7 +30,8 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       },
       {
         name: "description",
-        content: "Historia Clínica Electrónica conforme normativa colombiana",
+        content:
+          "IBT One Health — plataforma integral para la gestión clínica y operativa",
       },
     ],
     links: [

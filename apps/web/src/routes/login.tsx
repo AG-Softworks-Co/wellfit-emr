@@ -1,7 +1,7 @@
 import { Button } from "@ibt-his-platform/ui/components/button";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { HeartPulse, Shield } from "lucide-react";
+import { Shield } from "lucide-react";
 import { toast } from "sonner";
 
 import FirstAdminForm from "@/components/first-admin-form";
@@ -77,28 +77,32 @@ function RouteComponent() {
       {/* Left column - Branding */}
       <div className="relative hidden w-1/2 flex-col justify-between bg-brand-deep p-12 text-white lg:flex">
         <div className="z-10">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-sm bg-white text-brand-deep shadow-md">
-              <HeartPulse size={20} strokeWidth={2.5} />
-            </div>
-            <span className="font-bold text-xl tracking-tight">
-              IBT HIS Platform
-            </span>
-          </div>
+          <img
+            alt="IBT One Health"
+            className="h-11 w-auto"
+            height={59}
+            src="/brands/ibt-one-health-logo-white.svg"
+            width={143}
+          />
+          <p className="mt-3 font-medium text-blue-100/80 text-sm tracking-tight">
+            IBT HIS Platform
+          </p>
         </div>
 
         <div className="z-10 max-w-md space-y-6">
           <h2 className="font-semibold text-3xl leading-snug">
-            Historia Clínica Electrónica
+            Plataforma integral para la gestión clínica y operativa
           </h2>
           <p className="text-base text-slate-300 leading-relaxed">
-            Sistema integral para la gestión de registros médicos conforme a la
-            normativa colombiana. Diseñado para instituciones de salud que
-            buscan eficiencia, seguridad y cumplimiento regulatorio.
+            Solución diseñada para apoyar la atención, la gestión asistencial y
+            la operación de instituciones de salud.
           </p>
           <div className="flex items-center gap-2 text-sm text-blue-100/70">
             <Shield size={16} />
-            <span>Cumplimiento con Resolución 1888 de 2025</span>
+            <span>
+              Seguridad, trazabilidad y continuidad operativa para equipos de
+              salud.
+            </span>
           </div>
         </div>
 
@@ -121,14 +125,18 @@ function RouteComponent() {
       {/* Right column - Form */}
       <div className="flex w-full flex-col justify-center bg-background px-6 py-12 lg:w-1/2 lg:px-16 xl:px-24">
         <div className="mx-auto w-full max-w-sm">
-          {/* Mobile-only logo */}
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex size-9 items-center justify-center rounded-sm bg-primary text-primary-foreground shadow-md">
-              <HeartPulse size={18} strokeWidth={2.5} />
-            </div>
-            <span className="font-bold text-lg tracking-tight">
+          {/* Mobile-only logo (color on light background) */}
+          <div className="mb-8 lg:hidden">
+            <img
+              alt="IBT One Health"
+              className="h-10 w-auto"
+              height={59}
+              src="/brands/ibt-one-health-logo.svg"
+              width={143}
+            />
+            <p className="mt-2 font-medium text-muted-foreground text-sm tracking-tight">
               IBT HIS Platform
-            </span>
+            </p>
           </div>
 
           {bootstrapQuery.isLoading ? (

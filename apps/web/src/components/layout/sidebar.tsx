@@ -20,7 +20,6 @@ import {
   FileText,
   FlaskConical,
   Gavel,
-  HeartPulse,
   Home,
   Landmark,
   Mail,
@@ -233,18 +232,34 @@ export function Sidebar() {
             collapsed ? "flex-col gap-1.5" : "gap-2.5"
           )}
         >
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground shadow-md">
-            <HeartPulse size={18} strokeWidth={2.5} />
-          </div>
-          {!collapsed && (
-            <div className="flex flex-col">
-              <span className="font-bold text-sidebar-foreground text-sm leading-none tracking-tight">
-                IBT HIS Platform
-              </span>
-              <span className="mt-0.5 text-[9px] text-sidebar-foreground/50 uppercase leading-none tracking-wider">
-                Sistema Hospitalario
-              </span>
+          {collapsed ? (
+            <div className="size-8 shrink-0 overflow-hidden rounded-sm bg-sidebar-primary/10">
+              <img
+                alt="IBT One Health"
+                className="h-8 w-auto max-w-none"
+                height={59}
+                src="/brands/ibt-one-health-logo.svg"
+                width={143}
+              />
             </div>
+          ) : (
+            <>
+              <img
+                alt="IBT One Health"
+                className="h-7 w-auto shrink-0"
+                height={59}
+                src="/brands/ibt-one-health-logo.svg"
+                width={143}
+              />
+              <div className="flex flex-col">
+                <span className="font-bold text-sidebar-foreground text-sm leading-none tracking-tight">
+                  IBT HIS Platform
+                </span>
+                <span className="mt-0.5 text-[9px] text-sidebar-foreground/50 uppercase leading-none tracking-wider">
+                  IBT One Health
+                </span>
+              </div>
+            </>
           )}
         </div>
         <button
@@ -339,7 +354,7 @@ export function Sidebar() {
               IBT HIS Platform
             </div>
             <div className="text-[9px] text-sidebar-foreground/40">
-              v1.0 · Resolución 1888 de 2025
+              v1.0 · IBT One Health
             </div>
           </div>
         )}

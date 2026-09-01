@@ -1,5 +1,4 @@
 import { useLocation } from "@tanstack/react-router";
-import { HeartPulse } from "lucide-react";
 
 import { ModeToggle } from "./mode-toggle";
 import UserMenu from "./user-menu";
@@ -49,9 +48,13 @@ export function Topbar() {
   return (
     <header className="flex h-14 items-center justify-between border-border/60 border-b bg-card/90 px-6 shadow-sm backdrop-blur-md">
       <div className="flex items-center gap-3">
-        <div className="flex size-9 items-center justify-center rounded-sm bg-primary text-primary-foreground shadow-md lg:hidden">
-          <HeartPulse size={18} strokeWidth={2.5} />
-        </div>
+        <img
+          alt="IBT One Health"
+          className="h-8 w-auto lg:hidden"
+          height={59}
+          src="/brands/ibt-one-health-logo.svg"
+          width={143}
+        />
         <div className="flex items-center gap-2">
           <div className="h-4 w-px bg-border" />
           <h2 className="font-semibold text-base text-foreground/90 tracking-tight">
