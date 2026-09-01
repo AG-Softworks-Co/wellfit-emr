@@ -1,0 +1,120 @@
+import type { AnyRouter, RouterClient } from "@orpc/server";
+
+import { protectedProcedure, publicProcedure } from "../index";
+import { adminRouter } from "./admin";
+import { appointmentsRouter } from "./appointments";
+import { attachmentsRouter } from "./attachments";
+import { auditEventsRouter } from "./audit-events";
+import { billingItemsRouter } from "./billing-items";
+import { bootstrapRouter } from "./bootstrap";
+import { clinicalDocumentsRouter } from "./clinical-documents";
+import { clinicalRecordsRouter } from "./clinical-records";
+import { consentsRouter } from "./consents";
+import { coverageRouter } from "./coverage";
+import { dashboardRouter } from "./dashboard";
+import { encounterParticipantsRouter } from "./encounter-participants";
+import { encountersRouter } from "./encounters";
+import { facilitiesRouter } from "./facilities";
+import { ihceBundlesRouter } from "./ihce-bundles";
+import { incapacityCertificatesRouter } from "./incapacity-certificates";
+import { interconsultationsRouter } from "./interconsultations";
+import { medicationOrdersRouter } from "./medication-orders";
+import { notificationsRouter } from "./notifications";
+import { patientContactsRouter } from "./patient-contacts";
+import { patientCopyRequestsRouter } from "./patient-copy-requests";
+import { patientDocumentsRouter } from "./patient-documents";
+import { patientIdentifiersRouter } from "./patient-identifiers";
+import { patientsRouter } from "./patients";
+import { payersRouter } from "./payers";
+import { practitionerRolesRouter } from "./practitioner-roles";
+import { retentionRecordsRouter } from "./retention-records";
+import { ripsExportsRouter } from "./rips-exports";
+import { ripsReferenceRouter } from "./rips-reference";
+import { schedulingRouter } from "./scheduling";
+import { securityRouter } from "./security";
+import { serviceRequestsRouter } from "./service-requests";
+import { waitlistRouter } from "./waitlist";
+
+const healthCheckProcedure = publicProcedure.handler(() => "OK");
+
+const privateDataProcedure = protectedProcedure.handler(({ context }) => ({
+  message: "This is private",
+  user: context.session?.user,
+}));
+
+export interface AppRouter extends Record<string, AnyRouter> {
+  admin: typeof adminRouter;
+  appointments: typeof appointmentsRouter;
+  attachments: typeof attachmentsRouter;
+  auditEvents: typeof auditEventsRouter;
+  billingItems: typeof billingItemsRouter;
+  bootstrap: typeof bootstrapRouter;
+  clinicalDocuments: typeof clinicalDocumentsRouter;
+  clinicalRecords: typeof clinicalRecordsRouter;
+  consents: typeof consentsRouter;
+  coverage: typeof coverageRouter;
+  dashboard: typeof dashboardRouter;
+  encounterParticipants: typeof encounterParticipantsRouter;
+  encounters: typeof encountersRouter;
+  facilities: typeof facilitiesRouter;
+  healthCheck: typeof healthCheckProcedure;
+  ihceBundles: typeof ihceBundlesRouter;
+  incapacityCertificates: typeof incapacityCertificatesRouter;
+  interconsultations: typeof interconsultationsRouter;
+  medicationOrders: typeof medicationOrdersRouter;
+  notifications: typeof notificationsRouter;
+  patientContacts: typeof patientContactsRouter;
+  patientCopyRequests: typeof patientCopyRequestsRouter;
+  patientDocuments: typeof patientDocumentsRouter;
+  patientIdentifiers: typeof patientIdentifiersRouter;
+  patients: typeof patientsRouter;
+  payers: typeof payersRouter;
+  practitionerRoles: typeof practitionerRolesRouter;
+  privateData: typeof privateDataProcedure;
+  retentionRecords: typeof retentionRecordsRouter;
+  ripsExports: typeof ripsExportsRouter;
+  ripsReference: typeof ripsReferenceRouter;
+  scheduling: typeof schedulingRouter;
+  security: typeof securityRouter;
+  serviceRequests: typeof serviceRequestsRouter;
+  waitlist: typeof waitlistRouter;
+}
+
+export const appRouter: AppRouter = {
+  admin: adminRouter,
+  appointments: appointmentsRouter,
+  attachments: attachmentsRouter,
+  auditEvents: auditEventsRouter,
+  bootstrap: bootstrapRouter,
+  billingItems: billingItemsRouter,
+  clinicalDocuments: clinicalDocumentsRouter,
+  clinicalRecords: clinicalRecordsRouter,
+  consents: consentsRouter,
+  dashboard: dashboardRouter,
+  coverage: coverageRouter,
+  encounterParticipants: encounterParticipantsRouter,
+  encounters: encountersRouter,
+  facilities: facilitiesRouter,
+  healthCheck: healthCheckProcedure,
+  ihceBundles: ihceBundlesRouter,
+  incapacityCertificates: incapacityCertificatesRouter,
+  interconsultations: interconsultationsRouter,
+  medicationOrders: medicationOrdersRouter,
+  patientContacts: patientContactsRouter,
+  patientCopyRequests: patientCopyRequestsRouter,
+  patientDocuments: patientDocumentsRouter,
+  patientIdentifiers: patientIdentifiersRouter,
+  notifications: notificationsRouter,
+  patients: patientsRouter,
+  payers: payersRouter,
+  practitionerRoles: practitionerRolesRouter,
+  privateData: privateDataProcedure,
+  retentionRecords: retentionRecordsRouter,
+  ripsExports: ripsExportsRouter,
+  ripsReference: ripsReferenceRouter,
+  scheduling: schedulingRouter,
+  waitlist: waitlistRouter,
+  security: securityRouter,
+  serviceRequests: serviceRequestsRouter,
+};
+export type AppRouterClient = RouterClient<typeof appRouter>;

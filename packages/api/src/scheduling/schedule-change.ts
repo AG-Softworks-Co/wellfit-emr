@@ -1,0 +1,102 @@
+import type { PlannedSlot } from "./slot-generation";
+
+/**
+ * Cambiar el horario de un profesional cuando ya hay pacientes citados.
+ *
+ * Hasta ahora la única forma de mover una jornada era borrar la parrilla y
+ * rehacerla, y borrar está prohibido si hay citas: en la práctica, un horario
+ * con una sola cita agendada quedaba congelado para siempre. Pero rehacer los
+ * cupos a ciegas es peor — dejaría citas colgando en horas que el profesional
+ * ya no atiende, y nadie se enteraría hasta que el paciente se presentara.
+ *
+ * Este módulo compara la parrilla vigente con la propuesta y separa tres
+ * grupos: los cupos libres que sobran (se pueden borrar sin más), los que
+ * faltan (se crean) y las **citas que se quedarían fuera del nuevo horario**,
+ * que son las que obligan a decidir a una persona.
+ *
+ * Módulo puro: quien lee y escribe en base es el router.
+ */
+
+export interface BookedSlotRef {
+  appointmentId: string | null;
+  durationMinutes: number;
+  patientName: string;
+  slotId: string;
+  startAt: Date;
+}
+
+export interface FreeSlotRef {
+  slotId: string;
+  startAt: Date;
+}
+
+export interface ScheduleChangePlan {
+  /** Citas que el nuevo horario ya no cubre. Requieren decisión humana. */
+  orphanedAppointments: BookedSlotRef[];
+  /** Cupos ocupados que el nuevo horario sí mantiene. */
+  preservedAppointments: number;
+  /** Cupos libres que el nuevo horario no contempla: se eliminan. */
+  removedSlotIds: string[];
+  /** Cupos del nuevo horario que todavía no existen: se crean. */
+  slotsToCreate: PlannedSlot[];
+}
+
+/** Clave estable de un cupo: su instante de inicio al minuto. */
+function keyOf(startAt: Date): number {
+  return Math.floor(startAt.getTime() / 60_000);
+}
+
+/**
+ * Una cita se conserva si el nuevo plan tiene un cupo que empieza a la misma
+ * hora. No se intenta encajarla en un hueco cercano a propósito: mover la cita
+ * de un paciente sin avisarle es peor que decir que hay que reprogramarla.
+ */
+export function planScheduleChange(input: {
+  bookedSlots: readonly BookedSlotRef[];
+  freeSlots: readonly FreeSlotRef[];
+  plannedSlots: readonly PlannedSlot[];
+}): ScheduleChangePlan {
+  const plannedKeys = new Set(input.plannedSlots.map((s) => keyOf(s.startAt)));
+  const existingKeys = new Set([
+    ...input.freeSlots.map((s) => keyOf(s.startAt)),
+    ...input.bookedSlots.map((s) => keyOf(s.startAt)),
+  ]);
+
+  const orphanedAppointments = input.bookedSlots.filter(
+    (slot) => !plannedKeys.has(keyOf(slot.startAt))
+  );
+
+  return {
+    orphanedAppointments,
+    removedSlotIds: input.freeSlots
+      .filter((slot) => !plannedKeys.has(keyOf(slot.startAt)))
+      .map((slot) => slot.slotId),
+    slotsToCreate: input.plannedSlots.filter(
+      (slot) => !existingKeys.has(keyOf(slot.startAt))
+    ),
+    preservedAppointments:
+      input.bookedSlots.length - orphanedAppointments.length,
+  };
+}
+
+/**
+ * Resumen para la confirmación: dice en una frase qué va a pasar, para que
+ * quien pulsa «Aplicar» sepa lo que está aceptando.
+ */
+export function describeScheduleChange(plan: ScheduleChangePlan): string {
+  const partes = [
+    `${plan.slotsToCreate.length} cupos nuevos`,
+    `${plan.removedSlotIds.length} cupos libres retirados`,
+  ];
+
+  if (plan.preservedAppointments > 0) {
+    partes.push(`${plan.preservedAppointments} citas conservadas`);
+  }
+  if (plan.orphanedAppointments.length > 0) {
+    partes.push(
+      `${plan.orphanedAppointments.length} citas quedarían fuera del nuevo horario`
+    );
+  }
+
+  return partes.join(" · ");
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@ibt-his-platform/auth",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {},
+  "dependencies": {
+    "@ibt-his-platform/db": "workspace:*",
+    "@ibt-his-platform/env": "workspace:*",
+    "better-auth": "catalog:",
+    "dotenv": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@ibt-his-platform/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

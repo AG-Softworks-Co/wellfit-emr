@@ -1,0 +1,17 @@
+@import "@ibt-his-platform/ui/globals.css";
+
+/* Impresion de comprobantes (Admision): solo el contenido, sin cromo de la app. */
+@media print {
+  [data-print-hidden="true"] {
+    display: none !important;
+  }
+
+  main {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  @page {
+    margin: 14mm;
+  }
+}

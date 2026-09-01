@@ -1,0 +1,43 @@
+{
+  "name": "@ibt-his-platform/api",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {
+    "test": "bun test",
+    "check-types": "tsc --noEmit",
+    "sync-rbac": "bun src/sync-rbac.ts",
+    "job:close-no-shows": "bun src/jobs/close-no-shows.ts",
+    "job:dispatch-notifications": "bun src/jobs/dispatch-notifications.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/fireworks": "^2.0.46",
+    "@ai-sdk/gateway": "^3.0.104",
+    "@ai-sdk/google": "^3.0.64",
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@orpc/client": "catalog:",
+    "@orpc/openapi": "catalog:",
+    "@orpc/server": "catalog:",
+    "@orpc/zod": "catalog:",
+    "@ibt-his-platform/auth": "workspace:*",
+    "@ibt-his-platform/db": "workspace:*",
+    "@ibt-his-platform/env": "workspace:*",
+    "ai": "^6.0.168",
+    "dotenv": "catalog:",
+    "drizzle-orm": "^0.45.1",
+    "unpdf": "^0.12.1",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@libsql/client": "catalog:",
+    "@ibt-his-platform/config": "workspace:*",
+    "hono": "catalog:",
+    "typescript": "catalog:"
+  }
+}

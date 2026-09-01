@@ -1,0 +1,8 @@
+# CODEOWNERS — ibt-his-platform
+#
+# Technical code owner (initial): @JhojanOlivarez
+# Institutional reviewer / consultor: @eXterno01
+# Release / product leadership: @externo02-ibtgroup (paths to refine after intake)
+
+/.github/         @JhojanOlivarez @eXterno01
+*                 @JhojanOlivarez @eXterno01
