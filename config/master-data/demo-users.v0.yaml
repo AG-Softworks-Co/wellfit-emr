@@ -1,0 +1,97 @@
+# Demo / dev user mapping (v0) — no real credentials
+# Password for dev quick-login remains seed-managed (see packages/api/src/seed.ts).
+
+version: v0
+
+demo_users:
+  - demo_user_id: seed-admin
+    email: seed@ibt-his.local
+    login_label: Administrador
+    auth_role_ids: [SYSTEM_ADMIN, SECURITY_ADMIN, PHYSICIAN, BILLING, SCHEDULING_ADMIN]
+    ux_profile_id: ADMIN
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [security_admin, physician, billing, scheduling_admin]
+    source: packages/api/src/seed.ts
+
+  - demo_user_id: physician
+    email: physician@ibt-his.local
+    login_label: Médico
+    auth_role_ids: [PHYSICIAN]
+    ux_profile_id: CLINICAL
+    professional_type_id: physician
+    facility_scope: primary_seed_site
+    platform_role_codes: [physician]
+
+  - demo_user_id: nurse
+    email: nurse@ibt-his.local
+    login_label: Enfermera
+    auth_role_ids: [NURSE]
+    ux_profile_id: CLINICAL
+    professional_type_id: nurse
+    facility_scope: primary_seed_site
+    platform_role_codes: [nurse]
+
+  - demo_user_id: reception
+    email: reception@ibt-his.local
+    login_label: Admisión
+    auth_role_ids: [EXECUTIVO_CITAS]
+    ux_profile_id: ADMISSION
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [reception]
+    notes: Canonical Ejecutivo de Citas; platform RBAC code still `reception`.
+
+  - demo_user_id: scheduling-admin
+    email: scheduling@ibt-his.local
+    login_label: Maestro de Agenda
+    auth_role_ids: [SCHEDULING_ADMIN]
+    ux_profile_id: SCHEDULING
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [scheduling_admin]
+
+  - demo_user_id: billing
+    email: billing@ibt-his.local
+    login_label: Facturación
+    auth_role_ids: [BILLING]
+    ux_profile_id: BILLING
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [billing]
+
+  - demo_user_id: auditor
+    email: auditor@ibt-his.local
+    login_label: Auditor
+    auth_role_ids: [AUDITOR]
+    ux_profile_id: SECURITY
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [auditor]
+
+  - demo_user_id: security-admin
+    email: security-admin@ibt-his.local
+    login_label: Seguridad
+    auth_role_ids: [SECURITY_ADMIN]
+    ux_profile_id: SECURITY
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [security_admin]
+
+  - demo_user_id: support
+    email: support@ibt-his.local
+    login_label: Soporte
+    auth_role_ids: [SUPPORT]
+    ux_profile_id: SUPPORT
+    professional_type_id: null
+    facility_scope: organization
+    platform_role_codes: [support]
+
+  - demo_user_id: patient-portal
+    email: patient-portal@ibt-his.local
+    login_label: Portal Paciente
+    auth_role_ids: [PATIENT_PORTAL]
+    ux_profile_id: PATIENT
+    professional_type_id: null
+    facility_scope: patient_self
+    platform_role_codes: [patient_portal]

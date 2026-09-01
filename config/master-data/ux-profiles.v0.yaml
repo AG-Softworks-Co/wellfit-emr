@@ -1,0 +1,89 @@
+# IBT HIS Platform — UX profiles catalog (v0)
+# Navigation/experience layer only — NOT a substitute for AuthZ.
+
+version: v0
+principle: UX profile selects landing, navigation scope and widgets — not permissions.
+
+ux_profiles:
+  - profile_id: ADMISSION
+    canonical_name: admission
+    display_name: Admisión / Ejecutivo de citas
+    default_landing: /appointments
+    navigation_scope: frontdesk
+    default_modules: [patient.search, appointment.create, appointment.confirm, appointment.receipt]
+    legacy_aliases: [Admisión, ventanilla, frontdesk, adm_006]
+    status: active
+
+  - profile_id: CLINICAL
+    canonical_name: clinical
+    display_name: Clínico
+    default_landing: /
+    navigation_scope: clinician
+    default_modules: [encounter, clinical_record, patient.search]
+    legacy_aliases: [Médico, Enfermera, Psicóloga, clinician, /clinico]
+    status: active
+    notes: Shared workspace for medicine, nursing, psychology per UNIFIED_PROFESSIONAL_WORKSPACE.
+
+  - profile_id: NURSING
+    canonical_name: nursing
+    display_name: Enfermería
+    default_landing: /
+    navigation_scope: clinician
+    default_modules: [encounter, clinical_record]
+    legacy_aliases: [Enfermera, enf]
+    status: active
+    notes: Sub-profile within CLINICAL envelope; jefatura adds supervisor widgets later.
+
+  - profile_id: SCHEDULING
+    canonical_name: scheduling
+    display_name: Agenda institucional
+    default_landing: /agenda/maestro
+    navigation_scope: scheduling
+    default_modules: [availability.read, scheduling.manage]
+    legacy_aliases: [Maestro de Agenda, Líder de agenda, adm_005, scheduling_admin]
+    status: active
+
+  - profile_id: ADMIN
+    canonical_name: admin
+    display_name: Administración
+    default_landing: /admin/users
+    navigation_scope: admin
+    default_modules: [facilities.read, admin.users]
+    legacy_aliases: [Administrador, clinical_admin, admin]
+    status: active
+
+  - profile_id: SECURITY
+    canonical_name: security
+    display_name: Seguridad y auditoría
+    default_landing: /audit-events
+    navigation_scope: security
+    default_modules: [audit.read, admin.users.read]
+    legacy_aliases: [Seguridad, Auditor]
+    status: active
+
+  - profile_id: BILLING
+    canonical_name: billing
+    display_name: Facturación
+    default_landing: /rips-exports
+    navigation_scope: billing
+    default_modules: [billing.read, rips.export]
+    legacy_aliases: [Facturación]
+    status: active
+
+  - profile_id: SUPPORT
+    canonical_name: support
+    display_name: Soporte
+    default_landing: /admin/users
+    navigation_scope: support
+    default_modules: [admin.users.read, support.impersonate]
+    legacy_aliases: [Soporte]
+    status: active
+
+  - profile_id: PATIENT
+    canonical_name: patient
+    display_name: Portal paciente
+    default_landing: /
+    navigation_scope: patient_portal
+    default_modules: [patient.self.read]
+    legacy_aliases: [Portal Paciente, pac_002]
+    status: active

@@ -51,6 +51,7 @@ import {
   demoOrganizationName,
   requireSeedFacility,
 } from "./master-data/facilities";
+import { getDemoUserByPlatformRoleCode } from "./master-data/role-profile";
 import { appRouter } from "./routers/index";
 import { CLINICAL_ROLES } from "./security/permissions";
 import { syncRbacMatrix } from "./security/rbac-sync";
@@ -243,13 +244,17 @@ async function createRoleTestUsers(primarySiteId: string): Promise<void> {
     if (!role) {
       throw new Error(`RBAC sync did not create role: ${spec.role}`);
     }
+    const catalogUser = getDemoUserByPlatformRoleCode(spec.role);
+    const displayName = catalogUser
+      ? `Test ${catalogUser.login_label}`
+      : spec.name;
     const userId = `test-${spec.role}-user`;
     await db
       .insert(user)
       .values({
         id: userId,
         email: spec.email,
-        name: spec.name,
+        name: displayName,
         role: "user",
         emailVerified: true,
         banned: false,

@@ -200,9 +200,15 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
-### 2026-09-01
+### 2026-09-01 — Catalogo canonico de sedes
 
 - **Catálogo canónico de sedes (master data):** `config/master-data/facilities.v0.yaml` es la SSOT de nombres/códigos de establecimiento (HGK, PKL, HBT), cargada por `packages/api/src/master-data/facilities.ts`. Reemplaza los nombres heredados de Bogotá (`WF-BOG-*`, "Sede Bogotá Norte/Sur") por los oficiales del Complejo Guillermo Kaelin. **No crea modelo paralelo**: el seed escribe sobre las tablas `organization`/`site` existentes y los dropdowns de la UI siguen leyendo filas `site` persistidas. Barton (`HBT`, IPRESS `00018319`) queda catalogado pero **no se siembra** (`seed_default: false`) hasta que producto confirme el `site_code`, hoy `PROVISIONAL_REVIEW`. El YAML es input externo: se valida con **Zod** en el borde (`facilitiesCatalogSchema`, tipos derivados con `z.infer`) igual que `@ibt-his-platform/env` — un catálogo malformado revienta al cargar en vez de sembrar una sede a medias, e `facility_id`/`site_code` duplicados se rechazan como invariante. El seed resuelve las sedes por `facility_id` explícito (`requireSeedFacility("HGK"/"PKL")`), nunca por orden del YAML. `ipress_code`, `aliases` y `complex_id` se catalogan pero **aún no se persisten** en `site`. Los códigos de municipio siguen saliendo del catálogo SISPRO local (Colombia); el binding geográfico de Perú es misión aparte. Documentado en `docs/master-data/FACILITY_SITE_CANON.md`.
+
+### 2026-09-01 — Catálogo canónico de roles y perfiles
+
+- **Tres ejes separados a propósito:** `AUTH_ROLE != UX_PROFILE != PROFESSIONAL_TYPE`. Los YAML viven en `config/master-data/` (`auth-roles`, `ux-profiles`, `professional-types`, `demo-users`, `role-capabilities`, `role-gaps`) y los carga `packages/api/src/master-data/role-profile.ts`. **No reescribe AuthZ**: `packages/api/src/security/permissions.ts` sigue siendo la fuente de verdad del RBAC en runtime; el catalogo solo nombra y documenta. Define **Ejecutivo de Citas** (`EXECUTIVO_CITAS`, UX `ADMISSION`) con matriz de capacidades P0/P1 y bind provisional a `reception`, y hace converger Medico/Enfermera/Psicologa al perfil UX `CLINICAL` sin colapsar sus fronteras de autorizacion.
+- **Validacion en el borde:** cada YAML se valida con **Zod** al cargar y los tipos se derivan con `z.infer`, igual que `@ibt-his-platform/env`. `platform_role_code` se valida contra `isClinicalRole`, asi que un codigo que no exista en `permissions.ts` revienta al cargar en vez de propagarse. La **integridad referencial entre archivos** (roles -> perfiles UX -> tipos profesionales -> usuarios demo -> reglas de capacidad) se comprueba en `loadRoleProfileCatalog()` y **lanza**; `validateRoleProfileCatalog()` queda como reporte para tests y diagnostico, no como unica defensa.
+- **Seed:** `createRoleTestUsers` toma el nombre visible del usuario de prueba desde `demo-users.v0.yaml` via `getDemoUserByPlatformRoleCode`, con fallback al literal previo. Documentado en `docs/master-data/ROLE_PROFILE_CANON.md`.
 
 ### 2026-08-27
 

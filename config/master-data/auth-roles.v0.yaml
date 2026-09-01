@@ -1,0 +1,200 @@
+# IBT HIS Platform — auth roles catalog (v0)
+# AUTH_ROLE != UX_PROFILE != PROFESSIONAL_TYPE
+#
+# `platform_role_code` binds to runtime RBAC in packages/api/src/security/permissions.ts
+# when present. Null means catalog-only until AuthZ implements the split.
+
+version: v0
+principle: AUTH_ROLE != UX_PROFILE != PROFESSIONAL_TYPE
+
+auth_roles:
+  - role_id: EXECUTIVO_CITAS
+    canonical_name: ejecutivo_citas
+    display_name: Ejecutivo de citas
+    description: Operador de admisión P0/P1 — búsqueda paciente, citación, confirmación y comprobante sin acceso clínico.
+    platform_role_code: reception
+    ibt_web_role: adm_006
+    ux_profile_ids: [ADMISSION]
+    legacy_aliases: [Admisión, reception, adm_006]
+    status: active
+    scope: site
+    source: ibt-his-web/roleCatalog.ts · P0/P1 admission canon
+    notes: Platform RBAC still uses code `reception`; split to dedicated grants is a follow-up PR.
+
+  - role_id: AGENDA_LEAD
+    canonical_name: agenda_lead
+    display_name: Ejecutivo de agendas
+    description: Supervisión operativa de agenda — parrillas, bloqueos, LEC; no citación ejecutiva P0.
+    platform_role_code: null
+    ibt_web_role: adm_005
+    ux_profile_ids: [SCHEDULING]
+    legacy_aliases: [Líder de agenda, adm_005]
+    status: active
+    scope: site
+    source: ibt-his-web/roleCatalog.ts
+    notes: Platform `scheduling_admin` covers maestro institucional, not adm_005 lead scope — REVIEW ROLE-GAP-001.
+
+  - role_id: SCHEDULING_ADMIN
+    canonical_name: scheduling_admin
+    display_name: Maestro de Agenda
+    description: Administra disponibilidad, parrillas y bloqueos institucionales sin PHI de pacientes.
+    platform_role_code: scheduling_admin
+    ibt_web_role: null
+    ux_profile_ids: [SCHEDULING]
+    legacy_aliases: [Maestro de Agenda, scheduling_admin]
+    status: active
+    scope: organization
+    source: packages/api/src/security/permissions.ts
+
+  - role_id: PHYSICIAN
+    canonical_name: physician
+    display_name: Médico
+    description: Atención clínica, prescripción y documentación asistencial.
+    platform_role_code: physician
+    ibt_web_role: med
+    ux_profile_ids: [CLINICAL]
+    professional_type_ids: [physician]
+    legacy_aliases: [Médico, physician, med]
+    status: active
+    scope: site
+    source: permissions.ts · roleCatalog.ts
+
+  - role_id: NURSE
+    canonical_name: nurse
+    display_name: Enfermera
+    description: Cuidado clínico, monitoreo y registro asistencial en workspace clínico unificado.
+    platform_role_code: nurse
+    ibt_web_role: enf
+    ux_profile_ids: [CLINICAL, NURSING]
+    professional_type_ids: [nurse]
+    legacy_aliases: [Enfermera, nurse, enf]
+    status: active
+    scope: site
+    source: permissions.ts · UNIFIED_PROFESSIONAL_WORKSPACE
+
+  - role_id: NURSING_LEAD
+    canonical_name: nursing_lead
+    display_name: Jefatura de enfermería
+    description: Supervisión del dominio de enfermería; conserva base asistencial del workspace clínico.
+    platform_role_code: null
+    ibt_web_role: enf_003
+    ux_profile_ids: [CLINICAL, NURSING]
+    professional_type_ids: [nurse]
+    legacy_aliases: [Jefatura de enfermería, enf_003]
+    status: active
+    scope: site
+    source: ibt-his-web/roleCatalog.ts
+    notes: No distinct platform RBAC role yet — REVIEW ROLE-GAP-002.
+
+  - role_id: PSYCHOLOGIST
+    canonical_name: psychologist
+    display_name: Psicóloga
+    description: Atención psicológica en workspace clínico unificado; AuthZ clínico compartido con otros profesionales.
+    platform_role_code: null
+    ibt_web_role: psy
+    ux_profile_ids: [CLINICAL]
+    professional_type_ids: [psychologist]
+    legacy_aliases: [Psicóloga, psy]
+    status: active
+    scope: site
+    source: ibt-his-web/roleCatalog.ts · clinicalProfessions.ts
+    notes: Platform has no psychologist RBAC split — maps to physician-like grants pending — REVIEW ROLE-GAP-003.
+
+  - role_id: CLINICAL_ADMIN
+    canonical_name: clinical_admin
+    display_name: Administrador Clínico
+    description: Gobierno funcional clínico — plantillas, reglas y supervisión HCE; no admin de plataforma transversal.
+    platform_role_code: null
+    ibt_web_role: clinical_admin
+    ux_profile_ids: [ADMIN]
+    legacy_aliases: [Administrador Clínico, clinical_admin]
+    status: active
+    scope: organization
+    source: ibt-his-web/roleCatalog.ts
+    notes: Distinct from SYSTEM_ADMIN and SECURITY_ADMIN — REVIEW ROLE-GAP-004.
+
+  - role_id: SYSTEM_ADMIN
+    canonical_name: system_admin
+    display_name: Administrador General
+    description: Usuarios, sedes y configuración transversal de plataforma.
+    platform_role_code: security_admin
+    ibt_web_role: admin
+    ux_profile_ids: [ADMIN]
+    legacy_aliases: [Administrador, admin, security_admin (partial)]
+    status: active
+    scope: organization
+    source: ibt-his-web/roleCatalog.ts · seed admin
+    notes: Demo seed user grants multiple roles; production split TBD.
+
+  - role_id: SECURITY_ADMIN
+    canonical_name: security_admin
+    display_name: Seguridad
+    description: Usuarios, auditoría, sedes y políticas de acceso institucional.
+    platform_role_code: security_admin
+    ibt_web_role: null
+    ux_profile_ids: [SECURITY, ADMIN]
+    legacy_aliases: [Seguridad, security-admin, security_admin]
+    status: active
+    scope: organization
+    source: permissions.ts
+
+  - role_id: AUDITOR
+    canonical_name: auditor
+    display_name: Auditor
+    description: Lectura clínica/administrativa para auditoría; sin escritura clínica.
+    platform_role_code: auditor
+    ibt_web_role: null
+    ux_profile_ids: [SECURITY]
+    legacy_aliases: [Auditor, auditor]
+    status: active
+    scope: organization
+    source: permissions.ts
+
+  - role_id: BILLING
+    canonical_name: billing
+    display_name: Facturación
+    description: RIPS, facturación y soportes de cobro.
+    platform_role_code: billing
+    ibt_web_role: billing
+    ux_profile_ids: [BILLING]
+    legacy_aliases: [Facturación, billing]
+    status: active
+    scope: organization
+    source: permissions.ts · roleCatalog.ts
+
+  - role_id: SUPPORT
+    canonical_name: support
+    display_name: Soporte
+    description: Soporte operativo con lectura administrativa limitada e impersonación controlada.
+    platform_role_code: support
+    ibt_web_role: null
+    ux_profile_ids: [SUPPORT]
+    legacy_aliases: [Soporte, support]
+    status: active
+    scope: organization
+    source: permissions.ts
+
+  - role_id: PATIENT_PORTAL
+    canonical_name: patient_portal
+    display_name: Portal Paciente
+    description: Acceso del paciente/cuidador a su información autorizada.
+    platform_role_code: patient_portal
+    ibt_web_role: pac_002
+    ux_profile_ids: [PATIENT]
+    legacy_aliases: [Portal Paciente, patient-portal, pac_002]
+    status: active
+    scope: patient_self
+    source: permissions.ts · roleCatalog.ts
+    notes: pac_002 not fully implemented in ibt-his-web.
+
+  - role_id: DEVELOPER
+    canonical_name: developer
+    display_name: Developer
+    description: Bypass local de ingeniería; no rol productivo.
+    platform_role_code: null
+    ibt_web_role: developer
+    ux_profile_ids: [ADMIN]
+    legacy_aliases: [developer]
+    status: deprecated_non_prod
+    scope: engineering
+    source: ibt-his-web/roleCatalog.ts

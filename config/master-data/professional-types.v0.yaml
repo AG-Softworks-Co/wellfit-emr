@@ -1,0 +1,68 @@
+# IBT HIS Platform — professional types catalog (v0)
+# Clinical/organizational identity — separate from AuthZ role and UX profile.
+
+version: v0
+
+professional_types:
+  - professional_type_id: physician
+    canonical_name: physician
+    display_name: Médico
+    clinical_scope: ambulatory_and_hospital
+    requires_professional_registry: true
+    legacy_aliases: [Médico, med, physician]
+    status: active
+    ibt_web_profession: medicine
+
+  - professional_type_id: nurse
+    canonical_name: nurse
+    display_name: Enfermera
+    clinical_scope: nursing_care
+    requires_professional_registry: true
+    legacy_aliases: [Enfermera, enf, nurse]
+    status: active
+    ibt_web_profession: nursing
+
+  - professional_type_id: psychologist
+    canonical_name: psychologist
+    display_name: Psicóloga
+    clinical_scope: mental_health
+    requires_professional_registry: true
+    legacy_aliases: [Psicóloga, psy, psychology]
+    status: active
+    ibt_web_profession: psychology
+
+  - professional_type_id: nutritionist
+    canonical_name: nutritionist
+    display_name: Nutricionista
+    clinical_scope: nutrition
+    requires_professional_registry: true
+    legacy_aliases: [Nutrición, nutritionist]
+    status: active
+    ibt_web_profession: nutrition
+    notes: Demo username nutritionist uses psy auth envelope in ibt-his-web.
+
+  - professional_type_id: social_worker
+    canonical_name: social_worker
+    display_name: Trabajador social
+    clinical_scope: psychosocial
+    requires_professional_registry: false
+    legacy_aliases: [Trabajo Social, socialworker]
+    status: active
+    ibt_web_profession: social-work
+
+  - professional_type_id: pharmacist
+    canonical_name: pharmacist
+    display_name: Farmacéutico
+    clinical_scope: pharmacy
+    requires_professional_registry: true
+    legacy_aliases: [Farmacia, pharmacist]
+    status: review
+    notes: No platform demo role yet — GAP-PHARM-001 regulatory gap.
+
+  - professional_type_id: other_health_professional
+    canonical_name: other_health_professional
+    display_name: Otro profesional de salud
+    clinical_scope: other
+    requires_professional_registry: false
+    legacy_aliases: []
+    status: active

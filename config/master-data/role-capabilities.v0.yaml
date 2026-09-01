@@ -1,0 +1,169 @@
+# Role → product capability matrix (v0)
+# Product capabilities align with docs/regulatory/peru/capability-mapping.yaml
+# ALLOW/DENY/CONDITIONAL at planning level — runtime AuthZ uses platform permissions.
+
+version: v0
+
+capability_rules:
+  - role_id: EXECUTIVO_CITAS
+    capabilities:
+      - capability: patient.search
+        decision: ALLOW
+        scope: site
+        source: P0 admission · PER-ID-001 · PER-PRIV-001
+      - capability: patient.identity
+        decision: ALLOW
+        scope: site
+        source: P0 DNI exact search
+      - capability: patient.read_admin
+        decision: ALLOW
+        scope: site
+        source: Admin projection only — no clinical_record.read
+      - capability: appointment.create
+        decision: ALLOW
+        scope: site
+        source: P0/P1 · PER-APT-001
+      - capability: appointment.cancel
+        decision: ALLOW
+        scope: site
+        source: P1 · PER-AUD-001
+      - capability: appointment.reschedule
+        decision: ALLOW
+        scope: site
+        source: P1 · PER-AUD-001
+      - capability: appointment.confirm
+        decision: ALLOW
+        scope: site
+        source: P0 · PER-AUD-001
+      - capability: availability.read
+        decision: ALLOW
+        scope: site
+        source: P1 scheduling read
+      - capability: appointment.receipt
+        decision: ALLOW
+        scope: site
+        source: P0 comprobante · PER-PRIV-001
+      - capability: clinical_record
+        decision: DENY
+        scope: site
+        source: PER-PRIV-001 admin/clinical boundary
+      - capability: encounter
+        decision: DENY
+        scope: site
+        source: Admisión must not open clinical encounters
+
+  - role_id: SCHEDULING_ADMIN
+    capabilities:
+      - capability: availability.read
+        decision: ALLOW
+        scope: organization
+      - capability: scheduling.manage
+        decision: ALLOW
+        scope: organization
+      - capability: patient.search
+        decision: DENY
+        scope: organization
+        source: Maestro agenda — occupancy without PHI
+
+  - role_id: AGENDA_LEAD
+    capabilities:
+      - capability: availability.read
+        decision: ALLOW
+        scope: site
+      - capability: scheduling.manage
+        decision: CONDITIONAL
+        scope: site
+        source: Supervisión adm_005 — partial overlap scheduling_admin · REVIEW
+      - capability: patient.search
+        decision: CONDITIONAL
+        scope: site
+        source: Supervisor admisión flows in ibt-his-web — not platform RBAC yet
+
+  - role_id: PHYSICIAN
+    capabilities:
+      - capability: patient.search
+        decision: ALLOW
+        scope: site
+      - capability: encounter
+        decision: ALLOW
+        scope: site
+      - capability: clinical_record
+        decision: ALLOW
+        scope: site
+      - capability: prescription
+        decision: ALLOW
+        scope: site
+      - capability: appointment.create
+        decision: CONDITIONAL
+        scope: site
+        source: Clinical adicional booking only — not frontdesk assign
+
+  - role_id: NURSE
+    capabilities:
+      - capability: patient.search
+        decision: ALLOW
+        scope: site
+      - capability: encounter
+        decision: ALLOW
+        scope: site
+      - capability: clinical_record
+        decision: ALLOW
+        scope: site
+      - capability: prescription
+        decision: DENY
+        scope: site
+
+  - role_id: PSYCHOLOGIST
+    capabilities:
+      - capability: patient.search
+        decision: ALLOW
+        scope: site
+      - capability: encounter
+        decision: ALLOW
+        scope: site
+      - capability: clinical_record
+        decision: ALLOW
+        scope: site
+
+  - role_id: SECURITY_ADMIN
+    capabilities:
+      - capability: auth
+        decision: ALLOW
+        scope: organization
+      - capability: roles
+        decision: ALLOW
+        scope: organization
+      - capability: audit
+        decision: ALLOW
+        scope: organization
+
+  - role_id: AUDITOR
+    capabilities:
+      - capability: audit
+        decision: ALLOW
+        scope: organization
+      - capability: clinical_record
+        decision: CONDITIONAL
+        scope: organization
+        source: Read-only audit path · PER-PRIV-001
+
+  - role_id: BILLING
+    capabilities:
+      - capability: patient.search
+        decision: ALLOW
+        scope: organization
+      - capability: data.export
+        decision: ALLOW
+        scope: organization
+      - capability: clinical_record
+        decision: DENY
+        scope: organization
+
+  - role_id: PATIENT_PORTAL
+    capabilities:
+      - capability: patient.self.read
+        decision: ALLOW
+        scope: patient_self
+      - capability: clinical_record
+        decision: CONDITIONAL
+        scope: patient_self

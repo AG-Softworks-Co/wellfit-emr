@@ -1,0 +1,47 @@
+# Role / profile canon — explicit ambiguities (v0)
+# Do not invent answers; escalate to product/security SME.
+
+version: v0
+
+role_gaps:
+  - role_gap_id: ROLE-GAP-001
+    question: Should `adm_005` (Ejecutivo de agendas) map to platform `scheduling_admin` or a distinct auth role?
+    why_it_matters: Lead supervises LEC/bloqueos with partial patient admin; maestro is PHI-free scheduling config.
+    affected_flow: agenda lead dashboard · LEC · supervisor inbox
+    blocking: false
+    who_should_validate: Product + Andrés (FHIR core)
+
+  - role_gap_id: ROLE-GAP-002
+    question: Does nursing lead (`enf_003`) require a distinct RBAC role from `nurse`?
+    why_it_matters: Jefatura configures nursing domain while sharing clinical workspace UX.
+    affected_flow: nursing supervision · clinical workspace
+    blocking: false
+    who_should_validate: Clinical SME · Nursing lead
+
+  - role_gap_id: ROLE-GAP-003
+    question: Which platform permissions should psychologist (`psy`) receive vs physician?
+    why_it_matters: Unified clinical UX must not collapse prescription/sign privileges.
+    affected_flow: clinical workspace · prescriptions · signatures
+    blocking: false
+    who_should_validate: Clinical admin · Security
+
+  - role_gap_id: ROLE-GAP-004
+    question: What is the exact AuthZ boundary between `clinical_admin`, `system_admin`, and `security_admin`?
+    why_it_matters: Three admin surfaces exist in ibt-his-web; platform only has `security_admin`.
+    affected_flow: templates · users · facilities · audit
+    blocking: false
+    who_should_validate: IBT steering · Security
+
+  - role_gap_id: ROLE-GAP-005
+    question: When should `EXECUTIVO_CITAS` split from platform code `reception`?
+    why_it_matters: P0/P1 port needs admission-specific grants without clinical write paths.
+    affected_flow: P0/P1 admission · patient chart admin projection
+    blocking: true
+    who_should_validate: Admission product owner · Platform architect
+
+  - role_gap_id: ROLE-GAP-006
+    question: Should billing role read clinical documents or only billing/RIPS artifacts?
+    why_it_matters: PER-PRIV-001 requires admin/clinical separation in billing views.
+    affected_flow: RIPS export · billing workspace
+    blocking: false
+    who_should_validate: Billing SME · Compliance
