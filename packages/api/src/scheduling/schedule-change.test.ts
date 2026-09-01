@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   type BookedSlotRef,
+  buildDeactivationPlan,
   describeScheduleChange,
   isWithinChangeWindow,
   planScheduleChange,
@@ -215,5 +216,99 @@ describe("ventana de aplicacion del cambio", () => {
     expect(bookedSlots).toHaveLength(1);
     expect(plan.orphanedAppointments).toHaveLength(1);
     expect(plan.orphanedAppointments[0]?.slotId).toBe("slot-09:00");
+  });
+});
+
+describe("buildDeactivationPlan", () => {
+  const boundary = new Date("2026-09-10T00:00:00");
+  const slot = (
+    id: string,
+    iso: string,
+    status: string,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    appointmentId: null,
+    slotId: id,
+    startAt: new Date(iso),
+    status,
+    ...extra,
+  });
+
+  test("un cupo agendado nunca se cierra: se reporta para reprogramar", () => {
+    const plan = buildDeactivationPlan(
+      [
+        slot("libre", "2026-09-11T09:00:00", "available"),
+        slot("tomado", "2026-09-11T10:00:00", "booked", {
+          appointmentId: "cita-1",
+          firstName: "Marta",
+          lastName1: "Ruiz",
+        }),
+      ],
+      boundary
+    );
+
+    expect(plan.freeSlotIds).toEqual(["libre"]);
+    expect(plan.freeSlotIds).not.toContain("tomado");
+    expect(plan.affectedAppointments).toHaveLength(1);
+    expect(plan.affectedAppointments[0]?.patientName).toBe("Marta Ruiz");
+  });
+
+  test("los cupos anteriores al corte se conservan, libres u ocupados", () => {
+    const plan = buildDeactivationPlan(
+      [
+        slot("pasado-libre", "2026-09-09T09:00:00", "available"),
+        slot("pasado-tomado", "2026-09-09T10:00:00", "booked"),
+        slot("futuro", "2026-09-11T09:00:00", "available"),
+      ],
+      boundary
+    );
+
+    expect(plan.freeSlotIds).toEqual(["futuro"]);
+    expect(plan.pastSlotsPreserved).toBe(2);
+    expect(plan.affectedAppointments).toHaveLength(0);
+  });
+
+  test("el corte es inclusivo: el propio dia entra en el alcance", () => {
+    const plan = buildDeactivationPlan(
+      [slot("justo", "2026-09-10T00:00:00", "available")],
+      boundary
+    );
+
+    expect(plan.freeSlotIds).toEqual(["justo"]);
+    expect(plan.pastSlotsPreserved).toBe(0);
+  });
+
+  test("un cupo ya cerrado no se vuelve a cerrar ni cuenta como cita", () => {
+    const plan = buildDeactivationPlan(
+      [slot("cerrado", "2026-09-11T09:00:00", "closed")],
+      boundary
+    );
+
+    expect(plan.freeSlotIds).toHaveLength(0);
+    expect(plan.affectedAppointments).toHaveLength(0);
+  });
+
+  test("las citas afectadas salen ordenadas por hora", () => {
+    const plan = buildDeactivationPlan(
+      [
+        slot("tarde", "2026-09-11T16:00:00", "booked", { firstName: "Ana" }),
+        slot("manana", "2026-09-11T08:00:00", "booked", { firstName: "Beto" }),
+      ],
+      boundary
+    );
+
+    expect(plan.affectedAppointments.map((a) => a.patientName)).toEqual([
+      "Beto",
+      "Ana",
+    ]);
+  });
+
+  test("un paciente sin nombre no rompe el aviso", () => {
+    const plan = buildDeactivationPlan(
+      [slot("x", "2026-09-11T09:00:00", "booked")],
+      boundary
+    );
+
+    expect(plan.affectedAppointments[0]?.patientName).toBe("Paciente");
   });
 });

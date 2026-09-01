@@ -136,3 +136,74 @@ export function scopeToChangeWindow<T extends { startAt: Date }>(
 ): T[] {
   return rows.filter((row) => isWithinChangeWindow(row.startAt, window));
 }
+
+/** Fila de cupo que la desactivacion necesita clasificar. */
+export interface DeactivationSlotRow {
+  appointmentId: string | null;
+  firstName?: string | null;
+  lastName1?: string | null;
+  slotId: string;
+  startAt: Date;
+  status: string;
+}
+
+export interface DeactivationPlan {
+  affectedAppointments: Array<{
+    appointmentId: string | null;
+    patientName: string;
+    startAt: Date;
+  }>;
+  freeSlotIds: string[];
+  pastSlotsPreserved: number;
+  summary: string;
+}
+
+/**
+ * Reparte los cupos de una parrilla al desactivarla desde `boundary`.
+ *
+ * La invariante que sostiene todo: **un cupo `booked` nunca entra en
+ * `freeSlotIds`**. Desactivar retira oferta, no cancela citas ya hechas; la
+ * cita agendada se reporta para que alguien la reprograme a mano. Los cupos
+ * anteriores al corte quedan intactos para no reescribir el pasado.
+ */
+export function buildDeactivationPlan(
+  slotRows: DeactivationSlotRow[],
+  boundary: Date
+): DeactivationPlan {
+  const inScope = slotRows.filter(
+    (row) => row.startAt.getTime() >= boundary.getTime()
+  );
+
+  const affectedAppointments = inScope
+    .filter((row) => row.status === "booked")
+    .map((row) => ({
+      appointmentId: row.appointmentId,
+      patientName:
+        [row.firstName, row.lastName1].filter(Boolean).join(" ") || "Paciente",
+      startAt: row.startAt,
+    }))
+    .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+
+  const freeSlotIds = inScope
+    .filter((row) => row.status === "available")
+    .map((row) => row.slotId);
+
+  const pastSlotsPreserved = slotRows.length - inScope.length;
+
+  const partes = [`${freeSlotIds.length} cupos libres se retiran`];
+  if (affectedAppointments.length > 0) {
+    partes.push(
+      `${affectedAppointments.length} citas agendadas siguen en pie y deben reprogramarse`
+    );
+  }
+  if (pastSlotsPreserved > 0) {
+    partes.push(`${pastSlotsPreserved} cupos anteriores se conservan`);
+  }
+
+  return {
+    affectedAppointments,
+    freeSlotIds,
+    pastSlotsPreserved,
+    summary: partes.join(" · "),
+  };
+}

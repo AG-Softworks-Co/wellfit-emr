@@ -60,6 +60,7 @@ import {
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import {
   type BookedSlotRef,
+  buildDeactivationPlan,
   type ChangeWindow,
   describeScheduleChange,
   planScheduleChange,
@@ -1183,43 +1184,9 @@ async function buildScheduleDeactivationPlan(
     .leftJoin(patient, eq(availabilitySlot.patientId, patient.id))
     .where(eq(availabilitySlot.scheduleId, input.id));
 
-  const inScope = slotRows.filter(
-    (row) => row.startAt.getTime() >= boundary.getTime()
-  );
+  const plan = buildDeactivationPlan(slotRows, boundary);
 
-  const affectedAppointments = inScope
-    .filter((row) => row.status === "booked")
-    .map((row) => ({
-      appointmentId: row.appointmentId,
-      patientName:
-        [row.firstName, row.lastName1].filter(Boolean).join(" ") || "Paciente",
-      startAt: row.startAt,
-    }))
-    .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
-
-  const freeSlotIds = inScope
-    .filter((row) => row.status === "available")
-    .map((row) => row.slotId);
-
-  const partes = [`${freeSlotIds.length} cupos libres se retiran`];
-  if (affectedAppointments.length > 0) {
-    partes.push(
-      `${affectedAppointments.length} citas agendadas siguen en pie y deben reprogramarse`
-    );
-  }
-  const pastSlotsPreserved = slotRows.length - inScope.length;
-  if (pastSlotsPreserved > 0) {
-    partes.push(`${pastSlotsPreserved} cupos anteriores se conservan`);
-  }
-
-  return {
-    affectedAppointments,
-    effectiveFrom,
-    existing,
-    freeSlotIds,
-    pastSlotsPreserved,
-    summary: partes.join(" · "),
-  };
+  return { ...plan, effectiveFrom, existing };
 }
 
 const previewScheduleDeactivationProcedure = permissionProcedure(

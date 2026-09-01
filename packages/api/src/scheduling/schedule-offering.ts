@@ -29,7 +29,8 @@ export function resolveBookingPractitionerId(input: {
   requestedPractitionerId?: string | null;
   specialtyCode: string | null | undefined;
 }): string {
-  const resolved = input.slotPractitionerId ?? input.requestedPractitionerId ?? null;
+  const resolved =
+    input.slotPractitionerId ?? input.requestedPractitionerId ?? null;
 
   if (requiresPractitionerAtBooking(input.specialtyCode) && !resolved) {
     throw new Error("PRIMARY_CARE_PRACTITIONER_REQUIRED");
