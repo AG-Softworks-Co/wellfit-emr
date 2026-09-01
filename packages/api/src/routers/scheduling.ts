@@ -59,15 +59,15 @@ import {
 } from "../scheduling/recurrence";
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import {
-  bookingPractitionerErrorMessage,
-  resolveBookingPractitionerId,
-  resolveReschedulePractitionerId,
-} from "../scheduling/schedule-offering";
-import {
   type BookedSlotRef,
   describeScheduleChange,
   planScheduleChange,
 } from "../scheduling/schedule-change";
+import {
+  bookingPractitionerErrorMessage,
+  resolveBookingPractitionerId,
+  resolveReschedulePractitionerId,
+} from "../scheduling/schedule-offering";
 import {
   buildSlotPlan,
   EXCEPTION_TYPES,
@@ -1378,7 +1378,8 @@ const bookSlotProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
         specialtyCode: slot.specialtyCode,
       });
     } catch (error) {
-      const code = error instanceof Error ? error.message : "PRACTITIONER_REQUIRED";
+      const code =
+        error instanceof Error ? error.message : "PRACTITIONER_REQUIRED";
       throw new ORPCError("BAD_REQUEST", {
         message: bookingPractitionerErrorMessage(code),
       });
@@ -2750,7 +2751,8 @@ async function buildSeriesPlan(
       specialtyCode: first.specialtyCode,
     });
   } catch (error) {
-    const code = error instanceof Error ? error.message : "PRACTITIONER_REQUIRED";
+    const code =
+      error instanceof Error ? error.message : "PRACTITIONER_REQUIRED";
     throw new ORPCError("BAD_REQUEST", {
       message: bookingPractitionerErrorMessage(code),
     });
@@ -2774,7 +2776,7 @@ async function buildSeriesPlan(
   const rangeEnd = new Date(lastTarget);
   rangeEnd.setHours(23, 59, 59, 999);
 
-  if (!first.serviceUnitId || !first.specialtyCode) {
+  if (!(first.serviceUnitId && first.specialtyCode)) {
     throw new ORPCError("BAD_REQUEST", {
       message: "El cupo no tiene servicio o especialidad definidos.",
     });
@@ -2799,7 +2801,11 @@ async function buildSeriesPlan(
       )
     );
 
-  return { first, plan: planSeries(targets, candidates), resolvedPractitionerId };
+  return {
+    first,
+    plan: planSeries(targets, candidates),
+    resolvedPractitionerId,
+  };
 }
 
 /**
