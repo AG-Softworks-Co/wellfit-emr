@@ -1,0 +1,77 @@
+# IBT HIS Platform — facility / site catalog (v0)
+# SSOT for seed + product naming. Does not certify RENAES/IPRESS legal status.
+#
+# Provenance:
+# - HGK / PKL: ibt-his-web `src/shared/domain/ibtEstablishments.ts`
+# - HBT (Barton): Conectatón IPRESS evidence (code 00018319)
+# - Official names must not be invented; unresolved fields stay REVIEW.
+
+version: v0
+legal_validity_note: REVIEW_REQUIRED_FOR_IPRESS_AND_RENAES_BINDING
+
+organization_demo:
+  name: Complejo Guillermo Kaelin
+  notes: Demo seed organization for Kaelin network sites (HGK, PKL).
+
+facilities:
+  - facility_id: HGK
+    official_name: Hospital Guillermo Kaelin de la Fuente
+    display_name: Hospital Guillermo Kaelin de la Fuente
+    short_name: Kaelin
+    site_code: HGK
+    aliases:
+      - Hospital Guillermo Kaelin
+      - Complejo Guillermo Kaelin
+      - Complejo Hospitalario Guillermo Kaelin de la Fuente
+    facility_type: hospital
+    complex_id: KAELIN
+    complex_name: Complejo Guillermo Kaelin
+    active: true
+    seed_default: true
+    ipress_code: "00018580"
+    address: Av. Bolívar 752, Villa María del Triunfo
+    city: Lima
+    country: PE
+    organization_ref: ORG-012-KAELIN
+    provenance: ibt-his-web/ibtEstablishments.ts + Conectatón IPRESS crosswalk
+
+  - facility_id: PKL
+    official_name: Policlínico Guillermo Kaelin de la Fuente
+    display_name: Policlínico Guillermo Kaelin de la Fuente
+    short_name: Policlínico Kaelin
+    site_code: PKL
+    aliases:
+      - Policlínico Guillermo Kaelin
+    facility_type: policlinico
+    complex_id: KAELIN
+    complex_name: Complejo Guillermo Kaelin
+    active: true
+    seed_default: true
+    ipress_code: null
+    address: Jr. Los Sauces 220, Villa María del Triunfo
+    city: Lima
+    country: PE
+    organization_ref: ORG-PKL-KAELIN
+    provenance: ibt-his-web/ibtEstablishments.ts
+
+  - facility_id: HBT
+    official_name: Hospital Alberto Leonardo Barton Thompson
+    display_name: Hospital Alberto Leonardo Barton Thompson
+    short_name: Barton
+    site_code: HBT
+    aliases:
+      - Hospital Barton
+      - Barton
+    facility_type: hospital
+    complex_id: BARTON
+    complex_name: Hospital Alberto Leonardo Barton Thompson
+    active: true
+    seed_default: false
+    ipress_code: "00018319"
+    address: null
+    city: null
+    country: PE
+    organization_ref: null
+    site_code_status: PROVISIONAL_REVIEW
+    provenance: Conectatón IPRESS 00018319 (official full name); site_code HBT is provisional until product confirms
+    notes: Not in ibt-his-web IBT_ESTABLISHMENTS (Kaelin-only mock). Included for catalog completeness; not seeded by default.

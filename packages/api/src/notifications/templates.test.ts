@@ -18,7 +18,7 @@ function context(
     patientFirstName: "Marta",
     practitionerName: "Dr. Andrés Peña",
     reason: "Control de hipertensión",
-    siteName: "Sede Bogotá Norte",
+    siteName: "Hospital Guillermo Kaelin de la Fuente",
     specialtyName: "Medicina General",
     ...overrides,
   };
@@ -55,7 +55,7 @@ describe("renderNotification", () => {
     expect(body).toContain("Marta");
     expect(body).toContain("Medicina General");
     expect(body).toContain("Dr. Andrés Peña");
-    expect(body).toContain("Sede Bogotá Norte");
+    expect(body).toContain("Hospital Guillermo Kaelin de la Fuente");
     expect(body).toContain("09:00");
   });
 

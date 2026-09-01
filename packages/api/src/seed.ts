@@ -47,6 +47,10 @@ import {
 } from "@ibt-his-platform/db/schema/scheduling";
 import { createRouterClient } from "@orpc/server";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
+import {
+  demoOrganizationName,
+  requireSeedFacility,
+} from "./master-data/facilities";
 import { appRouter } from "./routers/index";
 import { CLINICAL_ROLES } from "./security/permissions";
 import { syncRbacMatrix } from "./security/rbac-sync";
@@ -381,6 +385,9 @@ async function getAnyEnabledCode(tableName: string): Promise<string> {
         eq(ripsReferenceEntry.enabled, true)
       )
     )
+    // Ordered so repeated seeds pick the same code: LIMIT without ORDER BY is
+    // engine-dependent, and both sites now resolve their municipality here.
+    .orderBy(ripsReferenceEntry.code)
     .limit(1);
 
   if (!entry) {
@@ -446,6 +453,11 @@ async function syncCatalogs() {
 
 // ─── Facility Setup ─────────────────────────────────────────────────────────
 
+/** Kaelin hospital — primary seed site (test users, service units). */
+const PRIMARY_SEED_FACILITY_ID = "HGK";
+/** Kaelin policlinic — secondary seed site. */
+const SECONDARY_SEED_FACILITY_ID = "PKL";
+
 interface FacilityContext {
   organizationId: string;
   payers: Array<{ id: string; name: string; code: string }>;
@@ -457,23 +469,31 @@ interface FacilityContext {
 }
 
 async function createFacilities(): Promise<FacilityContext> {
-  log("FACILITIES", "Creating base facilities...");
+  log("FACILITIES", "Creating base facilities from master-data catalog...");
   const client = getClient();
+  // Resolved by explicit facility_id: the seed must not depend on YAML order.
+  const primaryFacility = requireSeedFacility(PRIMARY_SEED_FACILITY_ID);
+  const secondaryFacility = requireSeedFacility(SECONDARY_SEED_FACILITY_ID);
 
   const org = await client.facilities.createOrganization({
-    name: "Clínica Demo IBT HIS",
+    name: demoOrganizationName(),
     repsCode: "1234567890",
     status: "active",
     taxId: "900123456",
   });
   log("FACILITIES", `Organization: ${org.name} (${org.id})`);
 
+  // Municipality codes still come from the local SISPRO catalog available in
+  // this genesis DB (Colombia tables). Facility names/codes are IBT canon;
+  // Peru municipality binding is a later catalog mission.
+  const municipalityCode = await getAnyEnabledCode("Municipio");
+
   const site = await client.facilities.createSite({
     organizationId: org.id,
-    siteCode: "WF-BOG-01",
-    name: "Sede Bogotá Norte",
-    municipalityCode: await getAnyEnabledCode("Municipio"),
-    address: "Calle 100 # 15-30, Bogotá D.C.",
+    siteCode: primaryFacility.site_code,
+    name: primaryFacility.display_name,
+    municipalityCode,
+    address: primaryFacility.address ?? undefined,
   });
   log("FACILITIES", `Site: ${site.name} (${site.id})`);
 
@@ -485,13 +505,14 @@ async function createFacilities(): Promise<FacilityContext> {
   });
   log("FACILITIES", `Service Unit: ${unit.name} (${unit.id})`);
 
-  const siteSur = await client.facilities.createSite({
+  const secondarySite = await client.facilities.createSite({
     organizationId: org.id,
-    siteCode: "WF-BOG-02",
-    name: "Sede Bogotá Sur",
-    municipalityCode: await resolveCode("Municipio", "Bogotá"),
-    address: "Carrera 30 # 12-45, Bogotá D.C.",
+    siteCode: secondaryFacility.site_code,
+    name: secondaryFacility.display_name,
+    municipalityCode,
+    address: secondaryFacility.address ?? undefined,
   });
+  log("FACILITIES", `Site: ${secondarySite.name} (${secondarySite.id})`);
 
   const urgentUnit = await client.facilities.createServiceUnit({
     siteId: site.id,
@@ -501,14 +522,14 @@ async function createFacilities(): Promise<FacilityContext> {
   });
 
   const imagingUnit = await client.facilities.createServiceUnit({
-    siteId: siteSur.id,
+    siteId: secondarySite.id,
     serviceCode: "IMG-DX",
     name: "Imagenología diagnóstica",
     careSetting: "diagnostic",
   });
 
   const labUnit = await client.facilities.createServiceUnit({
-    siteId: siteSur.id,
+    siteId: secondarySite.id,
     serviceCode: "LAB-CLI",
     name: "Laboratorio clínico",
     careSetting: "diagnostic",
@@ -562,7 +583,7 @@ async function createFacilities(): Promise<FacilityContext> {
       id: crypto.randomUUID(),
       practitionerId: created.id,
       organizationId: org.id,
-      siteId: index % 2 === 0 ? site.id : siteSur.id,
+      siteId: index % 2 === 0 ? site.id : secondarySite.id,
       roleCode: p.specialty,
       startAt: new Date("2024-01-01T08:00:00-05:00"),
     });
@@ -622,7 +643,7 @@ async function createFacilities(): Promise<FacilityContext> {
     ],
     sites: [
       { id: site.id, name: site.name },
-      { id: siteSur.id, name: siteSur.name },
+      { id: secondarySite.id, name: secondarySite.name },
     ],
     practitioners,
   };

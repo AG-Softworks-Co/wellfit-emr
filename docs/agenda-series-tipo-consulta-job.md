@@ -120,7 +120,7 @@ bun run job:close-no-shows -- --apply --days 3
 **Verificado con una cita real de ayer:**
 
 ```
-Simulación   → 1 revisada, 1 para marcar · «2026-08-29 20:04 · Pedro Antonio Díaz · Sede Bogotá Norte»
+Simulación   → 1 revisada, 1 para marcar · «2026-08-29 20:04 · Pedro Antonio Díaz · Hospital Guillermo Kaelin de la Fuente»
                 Simulación: no se modificó nada.
 Ejecución    → 1 cita marcada como inasistencia.
 Segunda vez  → 0 para marcar. Nada que marcar.

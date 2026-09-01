@@ -110,7 +110,7 @@ Ambos aparecieron al leer el mensaje real en pantalla, no en los tests:
 | Paso | Resultado |
 |---|---|
 | Agendar | Recordatorio programado el 6-dic para la cita del 7-dic |
-| Texto generado | *«Hola Marta, le recordamos su cita de Medicina General con Dr. Andrés Peña en Sede Bogotá Norte el lunes, 7 de diciembre de 2026 a las 08:00. Si no puede asistir, avísenos…»* |
+| Texto generado | *«Hola Marta, le recordamos su cita de Medicina General con Dr. Andrés Peña en Hospital Guillermo Kaelin de la Fuente el lunes, 7 de diciembre de 2026 a las 08:00. Si no puede asistir, avísenos…»* |
 | Cancelar | Recordatorio **anulado** + aviso de cancelación creado |
 | Texto tras el arreglo | *«su cita con Dr. Andrés Peña … a las 08:00 fue cancelada»* — sin «de con», sin punto doble |
 | Pantalla | Contadores correctos, «Ver contacto» y «Marcar avisado» funcionando |
