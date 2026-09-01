@@ -58,6 +58,13 @@ function getDocumentTypeLabel(type: string): string {
   return documentTypeLabels[type] ?? type;
 }
 
+const sectionLabels: Record<string, string> = {
+  assessment: "Análisis / Evaluación",
+  objective: "Objetivo",
+  plan: "Plan",
+  subjective: "Subjetivo",
+};
+
 const documentStatusMap: Record<string, { label: string; colorClass: string }> =
   {
     draft: {
@@ -327,7 +334,9 @@ function CreateDocumentForm({
               value={form.documentType}
             >
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue>
+                  {getDocumentTypeLabel(form.documentType)}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="evolucion_medica">
@@ -399,7 +408,9 @@ function CreateDocumentForm({
               value={form.sectionCode}
             >
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue>
+                  {sectionLabels[form.sectionCode] ?? form.sectionCode}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="subjective">Subjetivo</SelectItem>
@@ -648,7 +659,11 @@ function ClinicalDocumentsListPage() {
             value={statusFilter}
           >
             <SelectTrigger className="h-8 w-auto bg-background">
-              <SelectValue placeholder="Todos los estados" />
+              <SelectValue placeholder="Todos los estados">
+                {statusFilter
+                  ? (documentStatusMap[statusFilter]?.label ?? statusFilter)
+                  : undefined}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="">Todos los estados</SelectItem>
@@ -667,7 +682,9 @@ function ClinicalDocumentsListPage() {
             value={typeFilter}
           >
             <SelectTrigger className="h-8 w-auto bg-background">
-              <SelectValue placeholder="Todos los tipos" />
+              <SelectValue placeholder="Todos los tipos">
+                {typeFilter ? getDocumentTypeLabel(typeFilter) : undefined}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="">Todos los tipos</SelectItem>

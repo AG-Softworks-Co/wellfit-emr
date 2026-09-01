@@ -4,11 +4,75 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cn } from "@wellfit-emr/ui/lib/utils";
 import { Check, ChevronDown } from "lucide-react";
 import type * as React from "react";
+import { Children, isValidElement, useMemo } from "react";
+
+type SelectItemElement = React.ReactElement<{
+  children?: React.ReactNode;
+  label?: string;
+  value?: unknown;
+}>;
+
+/**
+ * Recorre el árbol de elementos JSX (sin montar el popup) y extrae el mapa
+ * `{ value: label }` de los `SelectItem`. Base UI monta los items de forma
+ * perezosa (solo al abrir), así que sin este mapa `Select.Value` mostraría el
+ * valor crudo (uuid/código) en vez del texto legible.
+ */
+function collectItemLabels(
+  node: React.ReactNode,
+  record: Record<string, string>
+): void {
+  Children.forEach(node, (child) => {
+    if (!isValidElement(child)) {
+      return;
+    }
+    const element = child as SelectItemElement;
+    if (element.type === SelectGroup) {
+      collectItemLabels(element.props.children, record);
+      return;
+    }
+    if (typeof element.type === "symbol") {
+      collectItemLabels(element.props.children, record);
+      return;
+    }
+    if (element.type === SelectItem) {
+      const props = element.props;
+      if (props.value === undefined || props.value === null) {
+        return;
+      }
+      let rawLabel: string;
+      if (typeof props.label === "string") {
+        rawLabel = props.label;
+      } else if (typeof props.children === "string") {
+        rawLabel = props.children;
+      } else {
+        rawLabel = String(props.value);
+      }
+      record[String(props.value)] = rawLabel;
+    }
+  });
+}
 
 function Select({
+  children,
+  items: callerItems,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+  const derivedItems = useMemo(() => {
+    const record: Record<string, string> = {};
+    collectItemLabels(children, record);
+    return record;
+  }, [children]);
+
+  return (
+    <SelectPrimitive.Root
+      data-slot="select"
+      items={callerItems ?? derivedItems}
+      {...props}
+    >
+      {children}
+    </SelectPrimitive.Root>
+  );
 }
 
 function SelectTrigger({

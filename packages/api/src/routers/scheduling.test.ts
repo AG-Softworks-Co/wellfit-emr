@@ -39,6 +39,43 @@ interface MockDb {
   update?: ReturnType<typeof mock>;
 }
 
+/** Recorre los `queryChunks` de un SQL de Drizzle sin caer en ciclos y
+ *  devuelve los valores paramétricos y strings del query. */
+function collectSqlValueStrings(
+  node: unknown,
+  out: string[],
+  seen: Set<object>
+): void {
+  if (node === null || typeof node !== "object") {
+    if (typeof node === "string") {
+      out.push(node);
+    }
+    return;
+  }
+  if (seen.has(node)) {
+    return;
+  }
+  seen.add(node);
+  const record = node as Record<string, unknown>;
+  const chunks = record.queryChunks ?? record.chunks;
+  if (Array.isArray(chunks)) {
+    for (const chunk of chunks) {
+      collectSqlValueStrings(chunk, out, seen);
+    }
+    return;
+  }
+  const value = record.value;
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === "string") {
+        out.push(item);
+      }
+    }
+  }
+}
+
 const session = {
   user: {
     email: "supervisor@example.com",
@@ -520,6 +557,97 @@ describe("schedulingRouter", () => {
         practitionerId: "p1",
         practitionerName: "Dra. Test",
       });
+    });
+
+    test("passes the rescheduled appointment id as an exclusion to the query", async () => {
+      const day = new Date(2026, 8, 1);
+      const weekday = day.getDay();
+      const scheduleRow = {
+        schedule: {
+          bufferMinutes: 0,
+          effectiveFrom: new Date(2026, 0, 1),
+          effectiveTo: null,
+          endMinute: 570,
+          id: "s1",
+          modality: "presencial",
+          practitionerId: "p1",
+          serviceUnitId: null,
+          siteId: "site-id",
+          slotMinutes: 30,
+          specialtyCode: null,
+          specialtyName: null,
+          startMinute: 480,
+          weekday,
+        },
+        practitionerName: "Dra. Test",
+      };
+      const appointmentRow = {
+        id: "a1",
+        practitionerId: "p1",
+        scheduledAt: new Date(
+          day.getFullYear(),
+          day.getMonth(),
+          day.getDate(),
+          8,
+          30
+        ),
+        durationMinutes: 30,
+      };
+
+      const whereSpy = mock(async (_conditions: unknown) => [appointmentRow]);
+      const from = mock((table: unknown) => {
+        const name = getTableName(table as Parameters<typeof getTableName>[0]);
+        if (name === "practitioner_schedule") {
+          return {
+            leftJoin: mock(() => ({
+              where: mock(async () => [scheduleRow]),
+            })),
+          };
+        }
+        if (name === "schedule_block") {
+          return { where: mock(async () => []) };
+        }
+        if (name === "appointment") {
+          return { where: whereSpy };
+        }
+        return { where: mock(async () => []) };
+      });
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return createSiteLookupSelect();
+        }
+        return { from };
+      });
+      const db = { insert: mock(), select };
+      const client = createSchedulingClient(db);
+
+      const result = (await client.scheduling.availability.search({
+        durationMinutes: 30,
+        excludeAppointmentId: "a1",
+        fromDate: new Date(day.getFullYear(), day.getMonth(), day.getDate()),
+        siteId: "site-id",
+        toDate: new Date(day.getFullYear(), day.getMonth(), day.getDate()),
+      })) as {
+        days: {
+          date: string;
+          slots: Record<string, unknown>[];
+        }[];
+      };
+
+      // El filtro excluye la propia cita del cálculo de ocupación.
+      const whereArgs = whereSpy.mock.calls[0]?.[0];
+      expect(whereArgs).toBeDefined();
+      const sqlValues: string[] = [];
+      collectSqlValueStrings(whereArgs, sqlValues, new Set());
+      // El `ne(appointment.id, excludeAppointmentId)` llega como parámetro.
+      expect(sqlValues.some((value) => value.includes("a1"))).toBe(true);
+      // El mock devuelve la fila igualmente, así que la ocupación no cambia:
+      // la exclusión se verifica a nivel del SQL generado.
+      expect(result.days[0]?.slots.map((slot) => slot.available)).toEqual([
+        true,
+        false,
+        true,
+      ]);
     });
   });
 

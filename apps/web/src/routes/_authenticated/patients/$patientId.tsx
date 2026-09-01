@@ -119,6 +119,33 @@ const ZONE_LABELS: Record<string, string> = {
   "02": "Urbano",
 };
 
+const CONTACT_TYPE_LABELS: Record<string, string> = {
+  emergency: "Emergencia",
+  family: "Familiar",
+  other: "Otro",
+  personal: "Personal",
+  work: "Laboral",
+};
+
+const AFFILIATE_TYPE_LABELS: Record<string, string> = {
+  contributivo: "Contributivo",
+  otro: "Otro",
+  particular: "Particular",
+  subsidiado: "Subsidiado",
+  vinculado: "Vinculado",
+};
+
+const IDENTIFIER_SYSTEM_LABELS: Record<string, string> = {
+  CC: "Cédula de ciudadanía",
+  CE: "Cédula de extranjería",
+  NIT: "NIT",
+  OTHER: "Otro",
+  PAS: "Pasaporte",
+  RENI: "RENI",
+  SAF: "SAF",
+  TI: "Tarjeta de identidad",
+};
+
 function isPatientTabId(value: unknown): value is PatientTabId {
   return (
     typeof value === "string" && PATIENT_TABS.some((tab) => tab.id === value)
@@ -293,7 +320,9 @@ function EditPatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {DOC_TYPE_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CC">Cédula de ciudadanía</SelectItem>
@@ -461,7 +490,9 @@ function EditPatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {SEX_AT_BIRTH_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="H">Hombre</SelectItem>
@@ -490,7 +521,9 @@ function EditPatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {GENDER_IDENTITY_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="masculino">Masculino</SelectItem>
@@ -572,7 +605,9 @@ function EditPatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {ZONE_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="01">Rural</SelectItem>
@@ -997,7 +1032,9 @@ function ContactsSection({ patientId }: { patientId: string }) {
                 value={contactType}
               >
                 <SelectTrigger>
-                  <SelectValue />
+                  <SelectValue>
+                    {CONTACT_TYPE_LABELS[contactType] ?? contactType}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="emergency">Emergencia</SelectItem>
@@ -1339,7 +1376,12 @@ function CoverageSection({ patientId }: { patientId: string }) {
                 value={payerId}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar..." />
+                  <SelectValue placeholder="Seleccionar...">
+                    {
+                      payersData?.items.find((payer) => payer.id === payerId)
+                        ?.name
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {payersData?.items.map((p) => (
@@ -1357,7 +1399,9 @@ function CoverageSection({ patientId }: { patientId: string }) {
                 value={affiliateType}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar..." />
+                  <SelectValue placeholder="Seleccionar...">
+                    {AFFILIATE_TYPE_LABELS[affiliateType] ?? affiliateType}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="contributivo">Contributivo</SelectItem>
@@ -1647,7 +1691,10 @@ function IdentifiersSection({ patientId }: { patientId: string }) {
                 value={identifierSystem}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar..." />
+                  <SelectValue placeholder="Seleccionar...">
+                    {IDENTIFIER_SYSTEM_LABELS[identifierSystem] ??
+                      identifierSystem}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="RENI">RENI</SelectItem>

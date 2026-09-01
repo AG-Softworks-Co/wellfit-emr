@@ -335,7 +335,13 @@ function SchedulingSettingsPage() {
                 value={selectedSiteId}
               >
                 <SelectTrigger className="w-48">
-                  <SelectValue placeholder="Selecciona..." />
+                  <SelectValue placeholder="Selecciona...">
+                    {
+                      sitesData?.sites.find(
+                        (site) => site.id === selectedSiteId
+                      )?.name
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {sitesData?.sites.map((s) => (
@@ -364,7 +370,10 @@ function SchedulingSettingsPage() {
                     value={String(newSchedule.weekday)}
                   >
                     <SelectTrigger>
-                      <SelectValue />
+                      <SelectValue>
+                        {DAY_LABELS[newSchedule.weekday] ??
+                          String(newSchedule.weekday)}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {DAY_LABELS.map((label, index) => (
@@ -434,7 +443,14 @@ function SchedulingSettingsPage() {
                     value={newSchedule.specialtyCode || "none"}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Sin especialidad" />
+                      <SelectValue placeholder="Sin especialidad">
+                        {newSchedule.specialtyCode
+                          ? (SPECIALTY_OPTIONS.find(
+                              (specialty) =>
+                                specialty.code === newSchedule.specialtyCode
+                            )?.name ?? newSchedule.specialtyCode)
+                          : "Sin especialidad"}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">Sin especialidad</SelectItem>
@@ -458,7 +474,9 @@ function SchedulingSettingsPage() {
                     value={newSchedule.modality}
                   >
                     <SelectTrigger>
-                      <SelectValue />
+                      <SelectValue>
+                        {modalityLabel(newSchedule.modality)}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {MODALITY_OPTIONS.map((modality) => (

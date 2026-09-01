@@ -13,7 +13,7 @@ import {
   practitionerSchedule,
   scheduleBlock,
 } from "@wellfit-emr/db/schema/clinical";
-import { and, eq, gt, gte, inArray, lt } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, lt, ne, type SQL } from "drizzle-orm";
 
 import type { RbacDatabase } from "../security/rbac-sync";
 import {
@@ -38,6 +38,8 @@ export const ACTIVE_APPOINTMENT_STATUSES = [
 
 export interface AvailabilityQueryParams {
   durationMinutes: number;
+  /** Cita a excluir del cálculo (reprogramación: su cupo vuelve a ser libre). */
+  excludeAppointmentId?: string;
   fromDate: Date;
   modality?: string | null;
   practitionerId?: string;
@@ -80,6 +82,60 @@ function dayBounds(day: Date): { dayStart: Date; dayEnd: Date } {
 
 function localDateLabel(day: Date): string {
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+}
+
+function buildScheduleConditions(
+  input: AvailabilityQueryParams,
+  rangeWeekdays: number[]
+): SQL[] {
+  const conditions = [
+    eq(practitionerSchedule.siteId, input.siteId),
+    inArray(practitionerSchedule.weekday, rangeWeekdays),
+  ];
+  if (input.practitionerId) {
+    conditions.push(
+      eq(practitionerSchedule.practitionerId, input.practitionerId)
+    );
+  }
+  if (input.serviceUnitId) {
+    conditions.push(
+      eq(practitionerSchedule.serviceUnitId, input.serviceUnitId)
+    );
+  }
+  if (input.specialtyCode) {
+    conditions.push(
+      eq(practitionerSchedule.specialtyCode, input.specialtyCode)
+    );
+  }
+  if (input.modality) {
+    conditions.push(eq(practitionerSchedule.modality, input.modality));
+  }
+  return conditions;
+}
+
+function buildAppointmentConditions(
+  input: AvailabilityQueryParams,
+  rangeStart: Date,
+  lastDayEnd: Date
+): SQL[] {
+  const conditions = [
+    eq(appointment.siteId, input.siteId),
+    inArray(appointment.status, [...ACTIVE_APPOINTMENT_STATUSES]),
+    gte(
+      appointment.scheduledAt,
+      new Date(
+        rangeStart.getTime() - MAX_AVAILABILITY_DURATION_MINUTES * 60_000
+      )
+    ),
+    lt(appointment.scheduledAt, lastDayEnd),
+  ];
+  if (input.practitionerId) {
+    conditions.push(eq(appointment.practitionerId, input.practitionerId));
+  }
+  if (input.excludeAppointmentId) {
+    conditions.push(ne(appointment.id, input.excludeAppointmentId));
+  }
+  return conditions;
 }
 
 /**
@@ -130,28 +186,7 @@ export async function computeAvailabilityForRange(
     }
   }
 
-  const scheduleConditions = [
-    eq(practitionerSchedule.siteId, input.siteId),
-    inArray(practitionerSchedule.weekday, rangeWeekdays),
-  ];
-  if (input.practitionerId) {
-    scheduleConditions.push(
-      eq(practitionerSchedule.practitionerId, input.practitionerId)
-    );
-  }
-  if (input.serviceUnitId) {
-    scheduleConditions.push(
-      eq(practitionerSchedule.serviceUnitId, input.serviceUnitId)
-    );
-  }
-  if (input.specialtyCode) {
-    scheduleConditions.push(
-      eq(practitionerSchedule.specialtyCode, input.specialtyCode)
-    );
-  }
-  if (input.modality) {
-    scheduleConditions.push(eq(practitionerSchedule.modality, input.modality));
-  }
+  const scheduleConditions = buildScheduleConditions(input, rangeWeekdays);
 
   const scheduleRows = await db
     .select({
@@ -178,22 +213,11 @@ export async function computeAvailabilityForRange(
       )
     );
 
-  const appointmentConditions = [
-    eq(appointment.siteId, input.siteId),
-    inArray(appointment.status, [...ACTIVE_APPOINTMENT_STATUSES]),
-    gte(
-      appointment.scheduledAt,
-      new Date(
-        rangeStart.getTime() - MAX_AVAILABILITY_DURATION_MINUTES * 60_000
-      )
-    ),
-    lt(appointment.scheduledAt, lastDayEnd),
-  ];
-  if (input.practitionerId) {
-    appointmentConditions.push(
-      eq(appointment.practitionerId, input.practitionerId)
-    );
-  }
+  const appointmentConditions = buildAppointmentConditions(
+    input,
+    rangeStart,
+    lastDayEnd
+  );
 
   const appointmentRows = await db
     .select({

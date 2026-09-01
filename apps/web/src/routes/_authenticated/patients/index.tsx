@@ -72,6 +72,37 @@ type CreatePatientFormValues = z.infer<typeof createPatientSchema>;
 
 type PatientFormFieldName = keyof CreatePatientFormValues;
 
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  CC: "Cédula de ciudadanía",
+  CE: "Cédula de extranjería",
+  PA: "Pasaporte",
+  RC: "Registro civil",
+  TI: "Tarjeta de identidad",
+  PEP: "Permiso especial de permanencia",
+  PPT: "Permiso por protección temporal",
+  NIT: "NIT",
+};
+
+const SEX_AT_BIRTH_LABELS: Record<string, string> = {
+  H: "Hombre",
+  I: "Indeterminado",
+  M: "Mujer",
+};
+
+const GENDER_IDENTITY_LABELS: Record<string, string> = {
+  femenino: "Femenino",
+  masculino: "Masculino",
+  no_binario: "No binario",
+  otro: "Otro",
+  prefiero_no_decir: "Prefiero no decir",
+  transgenero: "Transgénero",
+};
+
+const ZONE_LABELS: Record<string, string> = {
+  "01": "Rural",
+  "02": "Urbano",
+};
+
 const PATIENT_PDF_AUTOFILL_MAX_SIZE_BYTES = 20 * 1024 * 1024;
 const PATIENT_PDF_AUTOFILL_FIELD_NAMES = [
   "primaryDocumentType",
@@ -462,7 +493,9 @@ function PatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {DOCUMENT_TYPE_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CC">Cédula de ciudadanía</SelectItem>
@@ -630,7 +663,9 @@ function PatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {SEX_AT_BIRTH_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="H">Hombre</SelectItem>
@@ -659,7 +694,9 @@ function PatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {GENDER_IDENTITY_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="masculino">Masculino</SelectItem>
@@ -741,7 +778,9 @@ function PatientForm({
                     value={field.state.value}
                   >
                     <SelectTrigger id={field.name}>
-                      <SelectValue placeholder="Seleccione..." />
+                      <SelectValue placeholder="Seleccione...">
+                        {ZONE_LABELS[field.state.value]}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="01">Rural</SelectItem>

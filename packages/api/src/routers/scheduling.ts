@@ -514,6 +514,8 @@ const searchAvailabilitySchema = z.object({
   modality: modalitySchema.optional(),
   typeId: nonEmptyStringSchema.optional(),
   durationMinutes: z.number().int().min(5).max(480).optional(),
+  /** Cita a excluir del cálculo (reprogramación: su cupo vuelve a ser libre). */
+  excludeAppointmentId: nonEmptyStringSchema.optional(),
   fromDate: z.coerce.date(),
   toDate: z.coerce.date(),
 });
@@ -580,6 +582,7 @@ const searchAvailabilityProcedure = permissionProcedure(
       specialtyCode: input.specialtyCode ?? null,
       modality: input.modality ?? null,
       durationMinutes,
+      excludeAppointmentId: input.excludeAppointmentId,
       fromDate: input.fromDate,
       toDate: input.toDate,
       skipPast: true,

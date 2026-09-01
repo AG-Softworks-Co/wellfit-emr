@@ -251,6 +251,9 @@ export function AppointmentWizard({
     ...orpc.scheduling.availability.search.queryOptions({
       input: {
         durationMinutes,
+        excludeAppointmentId: isReschedule
+          ? (appointment?.id ?? undefined)
+          : undefined,
         fromDate: selectedDate,
         modality: modality ?? undefined,
         practitionerId: practitionerId || undefined,
@@ -468,7 +471,7 @@ export function AppointmentWizard({
             onChange={(value) => setPatientId(value ?? "")}
             onSearchChange={setSearchPatient}
             options={[
-              ...(selectedPatient && !isReschedule
+              ...(selectedPatient
                 ? [
                     {
                       description: selectedPatient.primaryDocumentType
@@ -489,8 +492,8 @@ export function AppointmentWizard({
             ]}
             placeholder="Buscar paciente..."
             required={!isReschedule}
-            search={searchPatient}
-            value={isReschedule ? patientId : patientId}
+            search={isReschedule ? "" : searchPatient}
+            value={patientId}
           />
         </div>
 
@@ -598,7 +601,9 @@ export function AppointmentWizard({
               value={siteId}
             >
               <SelectTrigger>
-                <SelectValue placeholder="Selecciona la sede" />
+                <SelectValue placeholder="Selecciona la sede">
+                  {sitesData?.sites.find((site) => site.id === siteId)?.name}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {sitesData?.sites.map((site) => (
@@ -660,7 +665,13 @@ export function AppointmentWizard({
                   value={specialtyCode ?? "all"}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Todas" />
+                    <SelectValue placeholder="Todas">
+                      {specialtyCode
+                        ? (filtersData?.specialties.find(
+                            (specialty) => specialty.code === specialtyCode
+                          )?.name ?? specialtyCode)
+                        : "Todas"}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todas</SelectItem>
@@ -691,7 +702,15 @@ export function AppointmentWizard({
                   value={modality ?? "all"}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Todas" />
+                    <SelectValue placeholder="Todas">
+                      {modality
+                        ? modality === "presencial"
+                          ? "Presencial"
+                          : modality === "telemedicina"
+                            ? "Telemedicina"
+                            : "Domiciliaria"
+                        : "Todas"}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todas</SelectItem>
