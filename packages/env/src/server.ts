@@ -30,6 +30,12 @@ export const env = createEnv({
       .transform((value) => value === "true"),
     AUTH_RATE_LIMIT_WINDOW: z.coerce.number().int().min(1).default(60),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(100),
+    /**
+     * Proveedor de transporte para la bandeja de avisos. Sin valor (o vacío),
+     * los avisos quedan `pending` para llamada del mostrador — el despachador
+     * nunca marca "enviado" sin transporte real.
+     */
+    NOTIFICATIONS_TRANSPORT: z.string().min(1).optional(),
   },
   runtimeEnv: process.env,
   emptyStringAsUndefined: true,

@@ -25,6 +25,7 @@ import {
   interconsultation,
   medicationAdministration,
   medicationOrder,
+  notification,
   observation,
   organization,
   patient,
@@ -44,7 +45,8 @@ import {
   userPractitionerLink,
 } from "@wellfit-emr/db/schema/clinical";
 import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, like, sql } from "drizzle-orm";
+import { enqueueNotificationSafe } from "./notifications/enqueue";
 import { appRouter } from "./routers/index";
 import { CLINICAL_ROLES } from "./security/permissions";
 import { syncRbacMatrix } from "./security/rbac-sync";
@@ -110,6 +112,7 @@ async function cleanSeedData(): Promise<void> {
   await db.delete(diagnosis);
   await db.delete(encounterParticipant);
   await db.delete(encounter);
+  await db.delete(notification);
   await db.delete(appointment);
   await db.delete(practitionerSchedule);
   await db.delete(scheduleBlock);
@@ -1843,6 +1846,21 @@ async function createAdministrativePatientData(
     isCurrent: true,
   });
 
+  /*
+   * El contacto propio del paciente es el que la bandeja de avisos usa
+   * (enqueue prefiere "personal"); el de emergencia queda como respaldo
+   * clínico con su responsable.
+   */
+  await db.insert(patientContact).values({
+    id: crypto.randomUUID(),
+    patientId,
+    contactType: "personal",
+    phone: `300555${String(2000 + docIndex).padStart(4, "0")}`,
+    email: `paciente.${docIndex + 1}@wellfit.example`,
+    address: `Calle ${5 + docIndex} # ${15 + docIndex}-25`,
+    isPrimary: true,
+  });
+
   await db.insert(patientContact).values({
     id: crypto.randomUUID(),
     patientId,
@@ -1852,7 +1870,7 @@ async function createAdministrativePatientData(
     phone: `300555${String(1000 + docIndex).padStart(4, "0")}`,
     email: `contacto.${docIndex + 1}@wellfit.example`,
     address: `Carrera ${10 + docIndex} # ${20 + docIndex}-35`,
-    isPrimary: true,
+    isPrimary: false,
   });
 
   await db.insert(coverage).values({
@@ -1865,7 +1883,7 @@ async function createAdministrativePatientData(
     effectiveFrom: new Date("2024-01-01T00:00:00-05:00"),
   });
 
-  return { contacts: 1, coverage: 1 };
+  return { contacts: 2, coverage: 1 };
 }
 
 async function createAllergyIfAsthma(
@@ -3019,6 +3037,44 @@ async function createSchedulingData(facility: FacilityContext): Promise<void> {
  * Se crean vía `appointments.create` con `override: true` (auditado) porque
  * reproducen una agenda ya consolidada.
  */
+/**
+ * Demo de la bandeja de avisos: encola el recordatorio de la próxima cita
+ * futura de la sede (queda `pending` — sin proveedor de transporte, el
+ * mostrador la llama desde /appointments/avisos). Nunca tumba el seed.
+ */
+async function enqueueDemoNotification(
+  facility: FacilityContext,
+  fallbackId: string | null
+): Promise<void> {
+  /*
+   * La PRIMERA cita futura de la sede (ordenada asc): una cita de hoy ya
+   * pasada produciría planReminder → null y dejaría la bandeja vacía.
+   */
+  const futureIds = await db
+    .select({ id: appointment.id })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.siteId, facility.siteId),
+        gte(appointment.scheduledAt, new Date()),
+        inArray(appointment.status, ["scheduled", "confirmed"])
+      )
+    )
+    .orderBy(asc(appointment.scheduledAt))
+    .limit(1);
+  const demoAppointmentId = futureIds.at(0)?.id ?? fallbackId;
+  if (!demoAppointmentId) {
+    return;
+  }
+  const enqueued = await enqueueNotificationSafe(createSeedContext(db), {
+    appointmentId: demoAppointmentId,
+    kind: "appointment_reminder",
+  });
+  if (enqueued) {
+    log("NOTIFICATIONS", "Demo reminder enqueued for /appointments/avisos.");
+  }
+}
+
 async function createFutureDemoAppointments(
   facility: FacilityContext,
   patientIds: string[]
@@ -3117,6 +3173,9 @@ async function createFutureDemoAppointments(
   if (firstTodayAppointmentId) {
     await client.appointments.confirm({ id: firstTodayAppointmentId });
   }
+
+  // Demo de la bandeja de avisos (nunca tumba el seed).
+  await enqueueDemoNotification(facility, firstTodayAppointmentId);
 
   log("SCHEDULING", `Future demo appointments: ${created}`);
   return created;

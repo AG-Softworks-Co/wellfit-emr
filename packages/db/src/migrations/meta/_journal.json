@@ -22,6 +22,13 @@
       "when": 1788141075415,
       "tag": "0002_brown_falcon",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1788300010945,
+      "tag": "0003_black_madame_hydra",
+      "breakpoints": true
     }
   ]
 }

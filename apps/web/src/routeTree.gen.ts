@@ -56,6 +56,7 @@ import { Route as AuthenticatedClinicalDocumentsDocumentIdRouteImport } from './
 import { Route as AuthenticatedCatalogsTableNameRouteImport } from './routes/_authenticated/catalogs/$tableName'
 import { Route as AuthenticatedAttachmentsAttachmentIdRouteImport } from './routes/_authenticated/attachments/$attachmentId'
 import { Route as AuthenticatedAppointmentsSettingsRouteImport } from './routes/_authenticated/appointments/settings'
+import { Route as AuthenticatedAppointmentsAvisosRouteImport } from './routes/_authenticated/appointments/avisos'
 import { Route as AuthenticatedAppointmentsAppointmentIdRouteImport } from './routes/_authenticated/appointments/$appointmentId'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedFacilitiesSitesSiteIdRouteImport } from './routes/_authenticated/facilities/sites/$siteId'
@@ -339,6 +340,12 @@ const AuthenticatedAppointmentsSettingsRoute =
     path: '/appointments/settings',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAppointmentsAvisosRoute =
+  AuthenticatedAppointmentsAvisosRouteImport.update({
+    id: '/appointments/avisos',
+    path: '/appointments/avisos',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAppointmentsAppointmentIdRoute =
   AuthenticatedAppointmentsAppointmentIdRouteImport.update({
     id: '/appointments/$appointmentId',
@@ -388,6 +395,7 @@ export interface FileRoutesByFullPath {
   '/forbidden': typeof AuthenticatedForbiddenRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
+  '/appointments/avisos': typeof AuthenticatedAppointmentsAvisosRoute
   '/appointments/settings': typeof AuthenticatedAppointmentsSettingsRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
@@ -443,6 +451,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
+  '/appointments/avisos': typeof AuthenticatedAppointmentsAvisosRoute
   '/appointments/settings': typeof AuthenticatedAppointmentsSettingsRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
@@ -500,6 +509,7 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
+  '/_authenticated/appointments/avisos': typeof AuthenticatedAppointmentsAvisosRoute
   '/_authenticated/appointments/settings': typeof AuthenticatedAppointmentsSettingsRoute
   '/_authenticated/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/_authenticated/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
@@ -557,6 +567,7 @@ export interface FileRouteTypes {
     | '/forbidden'
     | '/admin/users'
     | '/appointments/$appointmentId'
+    | '/appointments/avisos'
     | '/appointments/settings'
     | '/attachments/$attachmentId'
     | '/catalogs/$tableName'
@@ -612,6 +623,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin/users'
     | '/appointments/$appointmentId'
+    | '/appointments/avisos'
     | '/appointments/settings'
     | '/attachments/$attachmentId'
     | '/catalogs/$tableName'
@@ -668,6 +680,7 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/_authenticated/admin/users'
     | '/_authenticated/appointments/$appointmentId'
+    | '/_authenticated/appointments/avisos'
     | '/_authenticated/appointments/settings'
     | '/_authenticated/attachments/$attachmentId'
     | '/_authenticated/catalogs/$tableName'
@@ -1054,6 +1067,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppointmentsSettingsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/appointments/avisos': {
+      id: '/_authenticated/appointments/avisos'
+      path: '/appointments/avisos'
+      fullPath: '/appointments/avisos'
+      preLoaderRoute: typeof AuthenticatedAppointmentsAvisosRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/appointments/$appointmentId': {
       id: '/_authenticated/appointments/$appointmentId'
       path: '/appointments/$appointmentId'
@@ -1186,6 +1206,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedAppointmentsAppointmentIdRoute: typeof AuthenticatedAppointmentsAppointmentIdRoute
+  AuthenticatedAppointmentsAvisosRoute: typeof AuthenticatedAppointmentsAvisosRoute
   AuthenticatedAppointmentsSettingsRoute: typeof AuthenticatedAppointmentsSettingsRoute
   AuthenticatedAttachmentsAttachmentIdRoute: typeof AuthenticatedAttachmentsAttachmentIdRoute
   AuthenticatedCatalogsTableNameRoute: typeof AuthenticatedCatalogsTableNameRoute
@@ -1236,6 +1257,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedAppointmentsAppointmentIdRoute:
     AuthenticatedAppointmentsAppointmentIdRoute,
+  AuthenticatedAppointmentsAvisosRoute: AuthenticatedAppointmentsAvisosRoute,
   AuthenticatedAppointmentsSettingsRoute:
     AuthenticatedAppointmentsSettingsRoute,
   AuthenticatedAttachmentsAttachmentIdRoute:

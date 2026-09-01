@@ -27,6 +27,10 @@ import {
 import { z } from "zod";
 
 import type { AuthenticatedContext } from "../context";
+import {
+  cancelPendingNotificationsSafe,
+  enqueueNotificationSafe,
+} from "../notifications/enqueue";
 import { recordAuditEventSafe } from "../security/audit";
 import {
   requirePatientAccess,
@@ -564,6 +568,13 @@ const createAppointmentProcedure = permissionProcedure(
       });
     }
 
+    // Recordatorio T-24h: si encolar falla, la cita igual quedó agendada
+    // (el wrapper nunca lanza).
+    await enqueueNotificationSafe(context, {
+      appointmentId: created.id,
+      kind: "appointment_reminder",
+    });
+
     return created;
   });
 
@@ -642,6 +653,22 @@ async function requireAppointmentUpdatable(
   }
 }
 
+/**
+ * ¿Cambió algo que el paciente conoce de su cita (hora, paciente o sede)? Un
+ * update que reenvía los mismos valores no debe generar aviso de reprogramación.
+ */
+function scheduleActuallyChangedForNotifications(
+  existing: typeof appointment.$inferSelect,
+  data: { patientId?: string; scheduledAt?: Date; siteId?: string }
+): boolean {
+  return (
+    (data.scheduledAt !== undefined &&
+      data.scheduledAt.getTime() !== existing.scheduledAt.getTime()) ||
+    (data.patientId !== undefined && data.patientId !== existing.patientId) ||
+    (data.siteId !== undefined && data.siteId !== existing.siteId)
+  );
+}
+
 function rescheduleInTransaction(
   context: AuthenticatedContext,
   params: BookingValidationParams,
@@ -667,6 +694,27 @@ function rescheduleInTransaction(
         )
       )
       .returning();
+  });
+}
+
+/**
+ * Sincroniza la bandeja de avisos tras un cambio de agenda de la cita: anula
+ * todo lo pendiente y, si el cambio es real (otra hora, otro paciente o otra
+ * sede), genera el aviso de reprogramación. Nunca tumba la operación que la
+ * origina — los wrappers no lanzan.
+ */
+async function syncNotificationsAfterScheduleChange(
+  context: AuthenticatedContext,
+  appointmentId: string,
+  changed: boolean
+): Promise<void> {
+  if (!changed) {
+    return;
+  }
+  await cancelPendingNotificationsSafe(context, appointmentId);
+  await enqueueNotificationSafe(context, {
+    appointmentId,
+    kind: "appointment_rescheduled",
   });
 }
 
@@ -709,6 +757,17 @@ const updateAppointmentProcedure = permissionProcedure(
       data.siteId,
     ].some((v) => v !== undefined);
 
+    /*
+     * La bandeja de avisos solo se toca cuando algo que el paciente conoce
+     * cambia DE VERDAD: reenviar el mismo horario generaría un aviso falso de
+     * «cambio de horario». Cambiar paciente o sede invalida igualmente todo lo
+     * pendiente (el aviso ya renderizado nombra al paciente anterior).
+     */
+    const scheduleActuallyChanged = scheduleActuallyChangedForNotifications(
+      existing,
+      data
+    );
+
     if (schedulingChanged && !override) {
       if (
         data.scheduledAt &&
@@ -743,6 +802,16 @@ const updateAppointmentProcedure = permissionProcedure(
         });
       }
 
+      /*
+       * Reprogramación: el recordatorio viejo ya no aplica (otra hora) y el
+       * paciente debe enterarse del cambio.
+       */
+      await syncNotificationsAfterScheduleChange(
+        context,
+        id,
+        scheduleActuallyChanged
+      );
+
       return updated;
     }
 
@@ -757,6 +826,16 @@ const updateAppointmentProcedure = permissionProcedure(
         message: "Appointment not found.",
       });
     }
+
+    /*
+     * Override: mismo tratamiento que la reprogramación común, cubriendo
+     * también los cambios de paciente/sede que la rama común no ve.
+     */
+    await syncNotificationsAfterScheduleChange(
+      context,
+      id,
+      scheduleActuallyChanged
+    );
 
     if (override) {
       recordAuditEventSafe(context, {
@@ -824,6 +903,17 @@ const cancelAppointmentProcedure = permissionProcedure(
         message: "Appointment not found.",
       });
     }
+
+    /*
+     * El recordatorio de una cita cancelada no debe salir (decirle al paciente
+     * que asista a algo que ya no existe) y el paciente debe enterarse de la
+     * cancelación. Ninguna de las dos operaciones tumba la cancelación.
+     */
+    await cancelPendingNotificationsSafe(context, cancelled.id);
+    await enqueueNotificationSafe(context, {
+      appointmentId: cancelled.id,
+      kind: "appointment_cancelled",
+    });
 
     return cancelled;
   });
@@ -917,6 +1007,12 @@ const markNoShowProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
       throw new ORPCError("NOT_FOUND", { message: "Appointment not found." });
     }
 
+    /*
+     * La cita ya ocurrió (o no ocurrió): ningún aviso pendiente suyo sigue
+     * teniendo sentido en la bandeja.
+     */
+    await cancelPendingNotificationsSafe(context, updated.id);
+
     recordAuditEventSafe(context, {
       actionCode: "appointment.no_show",
       entityId: updated.id,
@@ -967,6 +1063,9 @@ const completeAppointmentProcedure = permissionProcedure(
     if (!updated) {
       throw new ORPCError("NOT_FOUND", { message: "Appointment not found." });
     }
+
+    // La atención terminó: ningún aviso pendiente de esta cita aplica ya.
+    await cancelPendingNotificationsSafe(context, updated.id);
 
     recordAuditEventSafe(context, {
       actionCode: "appointment.complete",

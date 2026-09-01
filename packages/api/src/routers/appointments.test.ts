@@ -1,7 +1,8 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import * as notificationsEnqueue from "../notifications/enqueue";
 import { actorFromRoleMatrix } from "../security/authorize";
 import { CLINICAL_ROLES } from "../security/permissions";
 import {
@@ -163,6 +164,30 @@ function chainResult(rows: unknown[]): Promise<unknown[]> & {
 }
 
 describe("appointmentsRouter", () => {
+  /*
+   * Los hooks de la bandeja de avisos son efectos del router; con la DB
+   * mockeada el wrapper seguro los tragaría con ruido en stderr, así que se
+   * espían y se restauran por test.
+   */
+  const notificationSpies: ReturnType<typeof spyOn>[] = [];
+  afterEach(() => {
+    for (const restore of notificationSpies.splice(0)) {
+      restore.mockRestore();
+    }
+  });
+
+  function mockNotifications() {
+    const enqueue = spyOn(
+      notificationsEnqueue,
+      "enqueueNotificationSafe"
+    ).mockResolvedValue(null);
+    const cancel = spyOn(
+      notificationsEnqueue,
+      "cancelPendingNotificationsSafe"
+    ).mockResolvedValue(undefined);
+    notificationSpies.push(enqueue, cancel);
+    return { cancel, enqueue };
+  }
   test("creates an appointment with generated id and scheduled status", async () => {
     const returning = mock(async () => [appointmentRecord]);
     const values = mock(() => ({ returning }));
@@ -491,6 +516,75 @@ describe("appointmentsRouter", () => {
     expect((result as { cancelledReason: string }).cancelledReason).toBe(
       "Paciente solicita reprogramar"
     );
+  });
+
+  test("schedules a reminder notification after creating an appointment", async () => {
+    const returning = mock(async () => [appointmentRecord]);
+    const values = mock(() => ({ returning }));
+    const insert = mock(() => ({ values }));
+    const select = mock();
+    const db = withTransaction(
+      withAuthorizationLookups({
+        insert: createAuditAwareInsert(insert),
+        select,
+        update: mock(),
+      })
+    );
+    const client = createAppointmentsClient(db);
+    const { enqueue } = mockNotifications();
+
+    await client.appointments.create({
+      durationMinutes: 30,
+      override: true,
+      overrideReason: "Backfill histórico del seed",
+      patientId: "patient-id",
+      practitionerId: "practitioner-id",
+      reason: "Consulta general",
+      scheduledAt: "2026-04-25T10:00:00.000Z",
+      siteId: "site-id",
+    });
+
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue.mock.calls[0]?.[1]).toMatchObject({
+      appointmentId: "appointment-id",
+      kind: "appointment_reminder",
+    });
+  });
+
+  test("cancels pending notifications and enqueues the cancellation notice", async () => {
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+
+    const returning = mock(async () => [
+      {
+        ...appointmentRecord,
+        cancelledAt: new Date("2026-04-24T12:00:00.000Z"),
+        cancelledReason: "Paciente solicita reprogramar",
+        status: "cancelled",
+      },
+    ]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+    const { cancel, enqueue } = mockNotifications();
+
+    await client.appointments.cancel({
+      cancelledReason: "Paciente solicita reprogramar",
+      id: "appointment-id",
+    });
+
+    expect(cancel).toHaveBeenCalledWith(expect.anything(), "appointment-id");
+    expect(enqueue.mock.calls[0]?.[1]).toMatchObject({
+      appointmentId: "appointment-id",
+      kind: "appointment_cancelled",
+    });
   });
 
   test("rejects cancelling already cancelled appointment", async () => {

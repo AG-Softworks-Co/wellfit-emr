@@ -3,6 +3,7 @@ import { Skeleton } from "@wellfit-emr/ui/components/skeleton";
 import { cn } from "@wellfit-emr/ui/lib/utils";
 import {
   Archive,
+  BellRing,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -59,6 +60,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     items: [
       { icon: Users, label: "Pacientes", to: "/patients" },
       { icon: Calendar, label: "Agenda", to: "/appointments" },
+      { icon: BellRing, label: "Avisos", to: "/appointments/avisos" },
       { icon: Stethoscope, label: "Atenciones", to: "/encounters" },
       {
         icon: ScrollText,
