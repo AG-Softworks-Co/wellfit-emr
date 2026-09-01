@@ -12,9 +12,7 @@
       "dismiss_stale_reviews": true,
       "require_last_push_approval": false,
       "bypass_pull_request_allowances": {
-        "users": [
-          "eXterno01"
-        ],
+        "users": ["eXterno01"],
         "teams": [],
         "apps": []
       }
@@ -27,11 +25,7 @@
     "required_signatures": false,
     "required_status_checks": {
       "strict": false,
-      "contexts": [
-        "typecheck",
-        "test",
-        "build"
-      ]
+      "contexts": ["typecheck", "test", "build"]
     },
     "restrictions": null
   }
