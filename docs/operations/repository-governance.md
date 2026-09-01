@@ -148,8 +148,8 @@ Removing admin access or bypass requires **HITL** (Hernán + Andrés + Álvaro a
 
 ## Emergency procedure
 
-1. **Production incident / hotfix:** open PR from branch; request expedited review from `@JhojanOlivarez`. If truly blocked and time-critical, `@eXterno01` may use review bypass **only** with post-incident PR or revert plan documented (Leanworks inbox or issue in this repo).
-2. **Branch protection misconfiguration:** restore from **in-repo** [branch-protection.snapshot.json](./branch-protection.snapshot.json) via org admin API (`PUT .../branches/main/protection`). Secondary copy: Leanworks `MONOREPO_GENESIS_BOOTSTRAP_20260831/rollback/branch_protection.json` (may be unreachable during an incident).
+1. **Production incident / hotfix:** open PR from branch; request expedited review from `@JhojanOlivarez`. If truly blocked and time-critical, `@eXterno01` may use review bypass **only** with post-incident PR or revert plan documented in an issue in this repo.
+2. **Branch protection misconfiguration:** restore from **in-repo** [branch-protection.snapshot.json](./branch-protection.snapshot.json) via org admin API (`PUT .../branches/main/protection`). A secondary offline backup copy may exist in bootstrap rollback bundles (may be unreachable during an incident).
 3. **CI outage after checks enabled:** temporarily disable failing required check name in GitHub settings (admin); file issue to fix workflow; re-enable within 24h.
 
 ## Change log

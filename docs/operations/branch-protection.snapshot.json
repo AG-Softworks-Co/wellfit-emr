@@ -4,7 +4,7 @@
   "default_branch": "main",
   "captured_at": "2026-09-01T04:32:00Z",
   "capture_method": "GitHub REST API GET /repos/{owner}/{repo}/branches/main/protection",
-  "notes": "Primary in-repo recovery snapshot. Leanworks copy: MONOREPO_GENESIS_BOOTSTRAP_20260831/rollback/branch_protection.json (secondary). For PUT recovery: use protection object + restrictions=null.",
+  "notes": "In-repo snapshot of branch protection settings for disaster recovery. Apply protection object with restrictions=null when restoring via API.",
   "protection": {
     "required_pull_request_reviews": {
       "required_approving_review_count": 1,

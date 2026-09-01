@@ -17,7 +17,7 @@ In this repo, `unpdf` is available from `packages/api`, so run extraction comman
 Use this command to print selected pages:
 
 ```bash
-cd /Users/verzach3/Projects/ibt-his-platform/packages/api
+cd packages/api
 bun - <<'TS'
 import { readFileSync } from "node:fs";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -43,7 +43,7 @@ TS
 Use this command to find pages containing terms:
 
 ```bash
-cd /Users/verzach3/Projects/ibt-his-platform/packages/api
+cd packages/api
 bun - <<'TS'
 import { readFileSync } from "node:fs";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -77,7 +77,7 @@ TS
 Create a temporary extracted text file when repeated searches are needed:
 
 ```bash
-cd /Users/verzach3/Projects/ibt-his-platform/packages/api
+cd packages/api
 bun - <<'TS' > /tmp/rips-fev-lineamientos.txt
 import { readFileSync } from "node:fs";
 import { extractText, getDocumentProxy } from "unpdf";
