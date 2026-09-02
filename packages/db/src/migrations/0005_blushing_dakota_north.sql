@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `appointment_waitlist_open_patient_site_idx` ON `appointment_waitlist` (`patient_id`,`site_id`) WHERE "appointment_waitlist"."status" IN ('waiting', 'offered');

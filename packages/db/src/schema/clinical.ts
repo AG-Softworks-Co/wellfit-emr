@@ -1123,6 +1123,82 @@ export const scheduleBlock = sqliteTable(
   ]
 );
 
+/**
+ * Lista de espera de citas (Agenda v2).
+ *
+ * Cuando no hay cupo —o el que hay no le sirve al paciente— Admisión lo anota
+ * aquí en vez de perder la petición en un papel. Al cancelarse una cita con
+ * antelación suficiente, el cupo liberado se ofrece a estos pacientes en orden
+ * de prioridad clínica y antigüedad (`scheduling/waitlist.ts`).
+ *
+ * Sin `offeredSlotId`: la Agenda v2 no materializa cupos (motor on-the-fly),
+ * así que el ofrecimiento queda como marca (`offeredAt`) y el agendamiento
+ * pasa por el hard-block de `appointments.create`, nunca por insert directo.
+ * `requestedAt` es además el origen del indicador de oportunidad: el tiempo
+ * entre que el paciente pide y es atendido es lo que audita el ministerio.
+ */
+export const appointmentWaitlist = sqliteTable(
+  "appointment_waitlist",
+  {
+    id: text("id").primaryKey(),
+    patientId: text("patient_id")
+      .notNull()
+      .references(() => patient.id),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    /** `null` = le sirve cualquier profesional de la especialidad. */
+    practitionerId: text("practitioner_id").references(() => practitioner.id),
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    specialtyCode: text("specialty_code"),
+    specialtyName: text("specialty_name"),
+    /** `presencial` | `telemedicina` | `domiciliaria`. */
+    modality: text("modality").notNull().default("presencial"),
+    /** `priority` se atiende antes que `normal` a igualdad de espera. */
+    priority: text("priority").notNull().default("normal"),
+    reason: text("reason").notNull(),
+    notes: text("notes"),
+    /** Ventana en la que el paciente puede asistir («AAAA-MM-DD»). */
+    earliestDate: text("earliest_date"),
+    latestDate: text("latest_date"),
+    /** `waiting` | `offered` | `booked` | `cancelled` | `expired`. */
+    status: text("status").notNull().default("waiting"),
+    /** Momento en que el paciente pidió la cita: base de la oportunidad. */
+    requestedAt: requiredTimestamp("requested_at"),
+    /** Última vez que se le ofreció un cupo liberado (sin slot materializado). */
+    offeredAt: timestamp("offered_at"),
+    resolvedAt: timestamp("resolved_at"),
+    resolutionReason: text("resolution_reason"),
+    resultingAppointmentId: text("resulting_appointment_id").references(
+      () => appointment.id,
+      { onDelete: "set null" }
+    ),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("appointment_waitlist_site_status_idx").on(
+      table.siteId,
+      table.status,
+      table.requestedAt
+    ),
+    index("appointment_waitlist_patient_idx").on(table.patientId, table.status),
+    index("appointment_waitlist_specialty_idx").on(
+      table.specialtyCode,
+      table.status
+    ),
+    // Un paciente, una espera abierta por sede: el pre-chequeo del handler da
+    // el mensaje amable y este índice cierra la carrera de doble-add
+    // concurrente (el handler traduce la violación a CONFLICT).
+    uniqueIndex("appointment_waitlist_open_patient_site_idx")
+      .on(table.patientId, table.siteId)
+      .where(sql`${table.status} IN ('waiting', 'offered')`),
+  ]
+);
+
 export const retentionRecord = sqliteTable(
   "retention_record",
   {
@@ -1361,6 +1437,28 @@ export const scheduleBlockRelations = relations(scheduleBlock, ({ one }) => ({
     references: [practitioner.id],
   }),
 }));
+
+export const appointmentWaitlistRelations = relations(
+  appointmentWaitlist,
+  ({ one }) => ({
+    patient: one(patient, {
+      fields: [appointmentWaitlist.patientId],
+      references: [patient.id],
+    }),
+    practitioner: one(practitioner, {
+      fields: [appointmentWaitlist.practitionerId],
+      references: [practitioner.id],
+    }),
+    site: one(site, {
+      fields: [appointmentWaitlist.siteId],
+      references: [site.id],
+    }),
+    resultingAppointment: one(appointment, {
+      fields: [appointmentWaitlist.resultingAppointmentId],
+      references: [appointment.id],
+    }),
+  })
+);
 
 export const patientDocumentRelations = relations(
   patientDocument,

@@ -15,6 +15,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
     any: [PERMISSIONS.SCHEDULING_READ, PERMISSIONS.PATIENTS_READ],
   },
   "/appointments/avisos": PERMISSIONS.PATIENTS_READ,
+  "/appointments/waitlist": PERMISSIONS.PATIENTS_READ,
   "/appointments/settings": PERMISSIONS.SCHEDULING_MANAGE,
   "/encounters": PERMISSIONS.ENCOUNTERS_READ,
   "/clinical-documents": PERMISSIONS.CLINICAL_DOCUMENTS_READ,

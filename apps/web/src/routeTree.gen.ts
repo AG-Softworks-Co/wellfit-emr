@@ -55,6 +55,7 @@ import { Route as AuthenticatedConsentsConsentIdRouteImport } from './routes/_au
 import { Route as AuthenticatedClinicalDocumentsDocumentIdRouteImport } from './routes/_authenticated/clinical-documents/$documentId'
 import { Route as AuthenticatedCatalogsTableNameRouteImport } from './routes/_authenticated/catalogs/$tableName'
 import { Route as AuthenticatedAttachmentsAttachmentIdRouteImport } from './routes/_authenticated/attachments/$attachmentId'
+import { Route as AuthenticatedAppointmentsWaitlistRouteImport } from './routes/_authenticated/appointments/waitlist'
 import { Route as AuthenticatedAppointmentsSettingsRouteImport } from './routes/_authenticated/appointments/settings'
 import { Route as AuthenticatedAppointmentsAvisosRouteImport } from './routes/_authenticated/appointments/avisos'
 import { Route as AuthenticatedAppointmentsAppointmentIdRouteImport } from './routes/_authenticated/appointments/$appointmentId'
@@ -334,6 +335,12 @@ const AuthenticatedAttachmentsAttachmentIdRoute =
     path: '/attachments/$attachmentId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAppointmentsWaitlistRoute =
+  AuthenticatedAppointmentsWaitlistRouteImport.update({
+    id: '/appointments/waitlist',
+    path: '/appointments/waitlist',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAppointmentsSettingsRoute =
   AuthenticatedAppointmentsSettingsRouteImport.update({
     id: '/appointments/settings',
@@ -397,6 +404,7 @@ export interface FileRoutesByFullPath {
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/appointments/avisos': typeof AuthenticatedAppointmentsAvisosRoute
   '/appointments/settings': typeof AuthenticatedAppointmentsSettingsRoute
+  '/appointments/waitlist': typeof AuthenticatedAppointmentsWaitlistRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
   '/clinical-documents/$documentId': typeof AuthenticatedClinicalDocumentsDocumentIdRoute
@@ -453,6 +461,7 @@ export interface FileRoutesByTo {
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/appointments/avisos': typeof AuthenticatedAppointmentsAvisosRoute
   '/appointments/settings': typeof AuthenticatedAppointmentsSettingsRoute
+  '/appointments/waitlist': typeof AuthenticatedAppointmentsWaitlistRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
   '/clinical-documents/$documentId': typeof AuthenticatedClinicalDocumentsDocumentIdRoute
@@ -511,6 +520,7 @@ export interface FileRoutesById {
   '/_authenticated/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/_authenticated/appointments/avisos': typeof AuthenticatedAppointmentsAvisosRoute
   '/_authenticated/appointments/settings': typeof AuthenticatedAppointmentsSettingsRoute
+  '/_authenticated/appointments/waitlist': typeof AuthenticatedAppointmentsWaitlistRoute
   '/_authenticated/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
   '/_authenticated/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
   '/_authenticated/clinical-documents/$documentId': typeof AuthenticatedClinicalDocumentsDocumentIdRoute
@@ -569,6 +579,7 @@ export interface FileRouteTypes {
     | '/appointments/$appointmentId'
     | '/appointments/avisos'
     | '/appointments/settings'
+    | '/appointments/waitlist'
     | '/attachments/$attachmentId'
     | '/catalogs/$tableName'
     | '/clinical-documents/$documentId'
@@ -625,6 +636,7 @@ export interface FileRouteTypes {
     | '/appointments/$appointmentId'
     | '/appointments/avisos'
     | '/appointments/settings'
+    | '/appointments/waitlist'
     | '/attachments/$attachmentId'
     | '/catalogs/$tableName'
     | '/clinical-documents/$documentId'
@@ -682,6 +694,7 @@ export interface FileRouteTypes {
     | '/_authenticated/appointments/$appointmentId'
     | '/_authenticated/appointments/avisos'
     | '/_authenticated/appointments/settings'
+    | '/_authenticated/appointments/waitlist'
     | '/_authenticated/attachments/$attachmentId'
     | '/_authenticated/catalogs/$tableName'
     | '/_authenticated/clinical-documents/$documentId'
@@ -1060,6 +1073,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAttachmentsAttachmentIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/appointments/waitlist': {
+      id: '/_authenticated/appointments/waitlist'
+      path: '/appointments/waitlist'
+      fullPath: '/appointments/waitlist'
+      preLoaderRoute: typeof AuthenticatedAppointmentsWaitlistRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/appointments/settings': {
       id: '/_authenticated/appointments/settings'
       path: '/appointments/settings'
@@ -1208,6 +1228,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAppointmentsAppointmentIdRoute: typeof AuthenticatedAppointmentsAppointmentIdRoute
   AuthenticatedAppointmentsAvisosRoute: typeof AuthenticatedAppointmentsAvisosRoute
   AuthenticatedAppointmentsSettingsRoute: typeof AuthenticatedAppointmentsSettingsRoute
+  AuthenticatedAppointmentsWaitlistRoute: typeof AuthenticatedAppointmentsWaitlistRoute
   AuthenticatedAttachmentsAttachmentIdRoute: typeof AuthenticatedAttachmentsAttachmentIdRoute
   AuthenticatedCatalogsTableNameRoute: typeof AuthenticatedCatalogsTableNameRoute
   AuthenticatedClinicalDocumentsDocumentIdRoute: typeof AuthenticatedClinicalDocumentsDocumentIdRoute
@@ -1260,6 +1281,8 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAppointmentsAvisosRoute: AuthenticatedAppointmentsAvisosRoute,
   AuthenticatedAppointmentsSettingsRoute:
     AuthenticatedAppointmentsSettingsRoute,
+  AuthenticatedAppointmentsWaitlistRoute:
+    AuthenticatedAppointmentsWaitlistRoute,
   AuthenticatedAttachmentsAttachmentIdRoute:
     AuthenticatedAttachmentsAttachmentIdRoute,
   AuthenticatedCatalogsTableNameRoute: AuthenticatedCatalogsTableNameRoute,

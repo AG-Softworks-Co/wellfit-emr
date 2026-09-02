@@ -6,6 +6,7 @@ import {
   allergyIntolerance,
   appointment,
   appointmentType,
+  appointmentWaitlist,
   attachmentLink,
   billingItem,
   binaryObject,
@@ -48,6 +49,7 @@ import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
 import { and, asc, eq, gte, inArray, like, sql } from "drizzle-orm";
 import { enqueueNotificationSafe } from "./notifications/enqueue";
 import { appRouter } from "./routers/index";
+import { localDateKey } from "./scheduling/waitlist";
 import { CLINICAL_ROLES } from "./security/permissions";
 import { syncRbacMatrix } from "./security/rbac-sync";
 import {
@@ -113,6 +115,7 @@ async function cleanSeedData(): Promise<void> {
   await db.delete(encounterParticipant);
   await db.delete(encounter);
   await db.delete(notification);
+  await db.delete(appointmentWaitlist);
   await db.delete(appointment);
   await db.delete(practitionerSchedule);
   await db.delete(scheduleBlock);
@@ -3177,8 +3180,85 @@ async function createFutureDemoAppointments(
   // Demo de la bandeja de avisos (nunca tumba el seed).
   await enqueueDemoNotification(facility, firstTodayAppointmentId);
 
+  // Demo de la lista de espera (nunca tumba el seed).
+  await createDemoWaitlist(facility, patientIds);
+
   log("SCHEDULING", `Future demo appointments: ${created}`);
   return created;
+}
+/**
+ * Demo de la lista de espera: 3 solicitudes coherentes con las narrativas
+ * ([0] diabetes, [3] artrosis de rodilla, [6] salud mental) y con la agenda
+ * demo (misma sede, modalidades válidas). Se crean vía `waitlist.add`, que
+ * ejercita el router en datos demo. Cada entrada va en su propio try/catch:
+ * la demo nunca tumba el seed.
+ */
+async function createDemoWaitlist(
+  facility: FacilityContext,
+  patientIds: string[]
+): Promise<void> {
+  if (patientIds.length < 9) {
+    log("SCHEDULING", "Skipping demo waitlist: not enough patients.");
+    return;
+  }
+  const client = getClient();
+  const today = new Date();
+  const inDays = (days: number) => {
+    const day = new Date(today);
+    day.setDate(day.getDate() + days);
+    return localDateKey(day);
+  };
+
+  const entries = [
+    {
+      earliestDate: inDays(1),
+      latestDate: inDays(30),
+      modality: "presencial",
+      patientId: patientIds[0] as string,
+      priority: "priority",
+      reason: "Control de diabetes sin cupo disponible",
+      siteId: facility.siteId,
+      specialtyCode: "MEDINT",
+      specialtyName: "Medicina Interna",
+    },
+    {
+      earliestDate: inDays(3),
+      latestDate: inDays(21),
+      modality: "presencial",
+      patientId: patientIds[3] as string,
+      priority: "normal",
+      reason: "Valoración de ortopedia (rodilla) sin cupo disponible",
+      siteId: facility.siteId,
+    },
+    {
+      earliestDate: null,
+      latestDate: null,
+      modality: "telemedicina",
+      patientId: patientIds[6] as string,
+      priority: "normal",
+      reason: "Control de salud mental por teleconsulta",
+      siteId: facility.siteId,
+      specialtyCode: "PSIQUI",
+      specialtyName: "Psiquiatría",
+    },
+  ];
+
+  let created = 0;
+  for (const entry of entries) {
+    if (!entry.patientId) {
+      continue;
+    }
+    try {
+      await client.waitlist.add(entry);
+      created += 1;
+    } catch (error) {
+      logError(
+        "SCHEDULING",
+        `Demo waitlist entry skipped: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+  log("SCHEDULING", `Demo waitlist: ${created} entries.`);
 }
 
 // ─── Main Seed Runner ───────────────────────────────────────────────────────

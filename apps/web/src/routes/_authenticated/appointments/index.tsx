@@ -27,6 +27,7 @@ import { statusMeta } from "./-components/status-meta";
 const searchSchema = z.object({
   date: z.string().optional(),
   patientId: z.string().optional(),
+  practitionerId: z.string().optional(),
   site: z.string().optional(),
   view: z.enum(["day", "week", "month"]).default("day"),
 });
@@ -644,19 +645,29 @@ function AppointmentsPage() {
   }
 
   const openedFromPatientRef = useRef(false);
-  const { patientId: deepLinkPatientId } = search;
+  const {
+    patientId: deepLinkPatientId,
+    practitionerId: deepLinkPractitionerId,
+  } = search;
 
   useEffect(() => {
-    // Enlace profundo desde el detalle de paciente: abre el wizard prefilled.
+    // Enlace profundo desde el detalle de paciente o la lista de espera: abre
+    // el wizard prefilled (con profesional cuando la espera lo pedía).
     if (deepLinkPatientId && !openedFromPatientRef.current) {
       openedFromPatientRef.current = true;
       createAppointment({
         patientId: deepLinkPatientId,
+        practitionerId: deepLinkPractitionerId,
         siteId: filterSiteId,
       });
     }
+  }, [
+    deepLinkPatientId,
+    deepLinkPractitionerId,
+    filterSiteId,
     // biome-ignore lint/correctness/useExhaustiveDependencies: createAppointment es estable por render y se re-evalúa vía deps de datos.
-  }, [deepLinkPatientId, filterSiteId, createAppointment]);
+    createAppointment,
+  ]);
 
   function createAppointment(defaults?: WizardDefaults) {
     if (!hasPermission(PERMISSIONS.PATIENTS_WRITE)) {

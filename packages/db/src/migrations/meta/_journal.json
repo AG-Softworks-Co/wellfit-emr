@@ -29,6 +29,20 @@
       "when": 1788300010945,
       "tag": "0003_black_madame_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1788389921369,
+      "tag": "0004_outstanding_doctor_octopus",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1788390943664,
+      "tag": "0005_blushing_dakota_north",
+      "breakpoints": true
     }
   ]
 }

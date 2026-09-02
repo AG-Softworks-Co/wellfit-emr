@@ -31,6 +31,20 @@ import {
   cancelPendingNotificationsSafe,
   enqueueNotificationSafe,
 } from "../notifications/enqueue";
+import {
+  DEFAULT_CANCELLATION_LEAD_MINUTES,
+  decideSlotRelease,
+  type SlotReleaseDecision,
+} from "../scheduling/slot-release";
+import { candidatesForSlot, type WaitlistEntry } from "../scheduling/waitlist";
+import {
+  loadWaitlistEntries,
+  MAX_RELEASE_CANDIDATES,
+  rowToWaitlistEntry,
+  toWaitlistEntryDisplay,
+  type WaitlistEntryDisplay,
+  waitlistEntrySchema,
+} from "../scheduling/waitlist-entries";
 import { recordAuditEventSafe } from "../security/audit";
 import {
   requirePatientAccess,
@@ -199,7 +213,7 @@ const listAppointmentsResponseSchema = z.object({
 });
 
 /** Milliseconds of slack: appointments may be booked up to 5 min in the past. */
-const PAST_TOLERANCE_MS = 5 * 60_000;
+export const PAST_TOLERANCE_MS = 5 * 60_000;
 
 /** Max appointment duration (480 min) — used to widen day-range queries. */
 const MAX_DURATION_MINUTES = 480;
@@ -213,7 +227,7 @@ function dayBounds(day: Date): { dayStart: Date; dayEnd: Date } {
   return { dayStart, dayEnd };
 }
 
-function requireOverridePermission(
+export function requireOverridePermission(
   context: AuthenticatedContext,
   input: { override?: boolean; overrideReason?: string }
 ) {
@@ -243,8 +257,12 @@ interface BookingValidationParams {
  * appointments. Pure reads — call inside a transaction so the re-check and the
  * insert are atomic. The patient-level overlap check always applies; the
  * schedule/block/practitioner checks only apply when a practitioner is set.
+ *
+ * Exportada para reutilizarla en `waitlist.bookFromWaitlist`: agendar desde la
+ * lista de espera pasa por el mismo hard-block transaccional que
+ * `appointments.create` (nunca insert directo).
  */
-async function collectBookingIssues(
+export async function collectBookingIssues(
   db: Pick<RbacDatabase, "select">,
   input: BookingValidationParams
 ): Promise<BookingIssue[]> {
@@ -851,11 +869,202 @@ const updateAppointmentProcedure = permissionProcedure(
     return updated;
   });
 
+const slotReleaseDecisionSchema = z.object({
+  action: z.enum(["republish", "retire"]),
+  message: z.string(),
+  minutesUntilSlot: z.number(),
+  reason: z.enum([
+    "republished",
+    "already_started",
+    "too_close",
+    "practitioner_unavailable",
+    "schedule_inactive",
+  ]),
+});
+
+const waitlistCandidateSchema = waitlistEntrySchema
+  .pick({
+    earliestDate: true,
+    id: true,
+    latestDate: true,
+    patientName: true,
+    priority: true,
+  })
+  .extend({ waitedDays: z.number() });
+
+const cancelAppointmentResponseSchema = appointmentSchema.extend({
+  candidates: z.array(waitlistCandidateSchema),
+  releaseDecision: slotReleaseDecisionSchema,
+});
+
+interface SlotReleaseCandidates {
+  candidates: Array<
+    Pick<
+      WaitlistEntryDisplay,
+      "earliestDate" | "id" | "latestDate" | "patientName" | "priority"
+    > & { waitedDays: number }
+  >;
+  releaseDecision: SlotReleaseDecision;
+}
+
+/**
+ * Compuerta de antelación al cancelar: decide si el cupo liberado vuelve a la
+ * agenda y, de ser así, a quiénes de la lista de espera se les puede ofrecer.
+ * Resuelve `practitionerAvailable` contra los bloqueos v2 y `scheduleActive`
+ * (más modalidad/especialidad del cupo) contra la parrilla que cubre la franja.
+ * Nunca auto-reserva: la UI ofrece y el mostrador decide con el paciente.
+ */
+async function resolveSlotReleaseForCancel(
+  context: AuthenticatedContext,
+  cancelled: typeof appointment.$inferSelect
+): Promise<SlotReleaseCandidates> {
+  const now = new Date();
+  const slotStartAt = new Date(cancelled.scheduledAt);
+  const slotEndAt = new Date(
+    slotStartAt.getTime() + cancelled.durationMinutes * 60_000
+  );
+
+  const blockRows = (await context.db
+    .select()
+    .from(scheduleBlock)
+    .where(
+      and(
+        eq(scheduleBlock.siteId, cancelled.siteId),
+        cancelled.practitionerId
+          ? or(
+              isNull(scheduleBlock.practitionerId),
+              eq(scheduleBlock.practitionerId, cancelled.practitionerId)
+            )
+          : undefined,
+        lt(scheduleBlock.startsAt, slotEndAt),
+        gt(scheduleBlock.endsAt, slotStartAt)
+      )
+    )
+    .limit(1)) as unknown[];
+
+  const scheduleLookup = await resolveCoveringSchedule(context, cancelled);
+  const releaseDecision = decideSlotRelease({
+    leadMinutes: DEFAULT_CANCELLATION_LEAD_MINUTES,
+    now,
+    practitionerAvailable: blockRows.length === 0,
+    scheduleActive: scheduleLookup.active,
+    slotStartAt,
+  });
+
+  if (releaseDecision.action !== "republish") {
+    return { candidates: [], releaseDecision };
+  }
+
+  const rows = await loadWaitlistEntries(context.db, {
+    onlyOpen: true,
+    siteId: cancelled.siteId,
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const matches = candidatesForSlot(
+    rows.map(rowToWaitlistEntry) as WaitlistEntry[],
+    {
+      modality: scheduleLookup.modality,
+      // Decisión conservadora documentada: una cita cancelada sin profesional
+      // no propone entradas que piden un profesional específico (el cupo
+      // liberado no tiene dueño y no se asume que «cualquiera» les sirva).
+      // Solo las entradas sin profesional elegido (aceptan cualquiera) o las
+      // que coinciden exactamente matchean vía `entryMatchesSlot`.
+      practitionerId: cancelled.practitionerId ?? "",
+      siteId: cancelled.siteId,
+      specialtyCode: scheduleLookup.specialtyCode,
+      startAt: slotStartAt,
+    },
+    now
+  );
+
+  const candidates = matches
+    .slice(0, MAX_RELEASE_CANDIDATES)
+    .map((match) => {
+      const row = byId.get(match.entry.id);
+      if (!row) {
+        return null;
+      }
+      const display = toWaitlistEntryDisplay(row, now);
+      // Respuesta recortada a propósito: lo que el mostrador necesita para
+      // llamar (nombre, ventana, espera). Sin documento ni IDs de paciente.
+      return {
+        earliestDate: display.earliestDate,
+        id: display.id,
+        latestDate: display.latestDate,
+        patientName: display.patientName,
+        priority: display.priority,
+        waitedDays: match.waitedDays,
+      };
+    })
+    .filter((candidate) => candidate !== null);
+
+  return { candidates, releaseDecision };
+}
+
+/**
+ * Parrilla v2 que cubre la franja cancelada: dice si sigue activa y de qué
+ * modalidad/especialidad era el cupo (para matchear la lista de espera). Sin
+ * profesional no hay parrilla que archivar, pero tampoco modalidad conocida.
+ */
+async function resolveCoveringSchedule(
+  context: AuthenticatedContext,
+  cancelled: typeof appointment.$inferSelect
+): Promise<{
+  active: boolean;
+  modality: string | null;
+  specialtyCode: string | null;
+}> {
+  if (!cancelled.practitionerId) {
+    return { active: true, modality: null, specialtyCode: null };
+  }
+
+  const slotStartAt = new Date(cancelled.scheduledAt);
+  const { weekday, minute } = dateToWallClock(slotStartAt);
+  const scheduleRows = (await context.db
+    .select()
+    .from(practitionerSchedule)
+    .where(
+      and(
+        eq(practitionerSchedule.practitionerId, cancelled.practitionerId),
+        eq(practitionerSchedule.siteId, cancelled.siteId),
+        eq(practitionerSchedule.weekday, weekday),
+        lte(practitionerSchedule.effectiveFrom, slotStartAt),
+        or(
+          isNull(practitionerSchedule.effectiveTo),
+          gt(practitionerSchedule.effectiveTo, slotStartAt)
+        )
+      )
+    )
+    .limit(50)) as Array<{
+    endMinute: number;
+    modality: string | null;
+    specialtyCode: string | null;
+    startMinute: number;
+  }>;
+
+  const covering = scheduleRows.filter(
+    (row) =>
+      typeof row.startMinute === "number" &&
+      typeof row.endMinute === "number" &&
+      row.startMinute <= minute &&
+      minute + cancelled.durationMinutes <= row.endMinute
+  );
+
+  if (covering.length === 0) {
+    return { active: false, modality: null, specialtyCode: null };
+  }
+  return {
+    active: true,
+    modality: covering[0]?.modality ?? null,
+    specialtyCode: covering[0]?.specialtyCode ?? null,
+  };
+}
+
 const cancelAppointmentProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_WRITE
 )
   .input(cancelAppointmentSchema)
-  .output(appointmentSchema)
+  .output(cancelAppointmentResponseSchema)
   .handler(async ({ context, input }) => {
     const [existing] = await context.db
       .select()
@@ -888,6 +1097,9 @@ const cancelAppointmentProcedure = permissionProcedure(
       });
     }
 
+    // UPDATE condicional: si otra hebra canceló/completó entre el SELECT y
+    // este UPDATE, 0 filas → CONFLICT y no se re-disparan notificaciones ni
+    // el gate de slot-release (doble-cancel).
     const [cancelled] = await context.db
       .update(appointment)
       .set({
@@ -895,12 +1107,17 @@ const cancelAppointmentProcedure = permissionProcedure(
         cancelledAt: new Date(),
         cancelledReason: input.cancelledReason,
       })
-      .where(eq(appointment.id, input.id))
+      .where(
+        and(
+          eq(appointment.id, input.id),
+          notInArray(appointment.status, ["cancelled", "completed", "no-show"])
+        )
+      )
       .returning();
 
     if (!cancelled) {
-      throw new ORPCError("NOT_FOUND", {
-        message: "Appointment not found.",
+      throw new ORPCError("CONFLICT", {
+        message: "La cita ya fue cancelada o completada por otro usuario.",
       });
     }
 
@@ -915,7 +1132,31 @@ const cancelAppointmentProcedure = permissionProcedure(
       kind: "appointment_cancelled",
     });
 
-    return cancelled;
+    // Compuerta de antelación: si el cupo vuelve a la agenda y hay lista de
+    // espera, la respuesta trae a quiénes ofrecerlo (sin auto-reserva). El
+    // gate nunca tumba la cancelación: ante cualquier fallo se retira el cupo
+    // con un mensaje que pide revisar la lista manualmente.
+    let release: SlotReleaseCandidates;
+    try {
+      release = await resolveSlotReleaseForCancel(context, cancelled);
+    } catch {
+      release = {
+        candidates: [],
+        releaseDecision: {
+          action: "retire",
+          message:
+            "La cita se canceló. No se pudo consultar la lista de espera: revise manualmente si hay pacientes a quienes ofrecer el cupo.",
+          minutesUntilSlot: 0,
+          reason: "schedule_inactive",
+        },
+      };
+    }
+
+    return {
+      ...cancelled,
+      candidates: release.candidates,
+      releaseDecision: release.releaseDecision,
+    };
   });
 
 const checkInAppointmentProcedure = permissionProcedure(

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
+import {
+  appointment,
+  appointmentWaitlist,
+  practitionerSchedule,
+  scheduleBlock,
+} from "@wellfit-emr/db/schema/clinical";
 
 import type { Context } from "../context";
 import * as notificationsEnqueue from "../notifications/enqueue";
@@ -516,6 +522,13 @@ describe("appointmentsRouter", () => {
     expect((result as { cancelledReason: string }).cancelledReason).toBe(
       "Paciente solicita reprogramar"
     );
+    // Nuevo contrato del gate de slot-release: decisión + candidatos presentes.
+    const gated = result as {
+      candidates: unknown[];
+      releaseDecision: { action: string };
+    };
+    expect(gated.releaseDecision.action).toBe("retire");
+    expect(gated.candidates).toEqual([]);
   });
 
   test("schedules a reminder notification after creating an appointment", async () => {
@@ -575,7 +588,7 @@ describe("appointmentsRouter", () => {
     const client = createAppointmentsClient(db);
     const { cancel, enqueue } = mockNotifications();
 
-    await client.appointments.cancel({
+    const result = await client.appointments.cancel({
       cancelledReason: "Paciente solicita reprogramar",
       id: "appointment-id",
     });
@@ -585,6 +598,12 @@ describe("appointmentsRouter", () => {
       appointmentId: "appointment-id",
       kind: "appointment_cancelled",
     });
+    const gated = result as {
+      candidates: unknown[];
+      releaseDecision: { action: string };
+    };
+    expect(gated.releaseDecision.action).toBe("retire");
+    expect(gated.candidates).toEqual([]);
   });
 
   test("rejects cancelling already cancelled appointment", async () => {
@@ -611,6 +630,107 @@ describe("appointmentsRouter", () => {
         "BAD_REQUEST"
       );
     }
+  });
+
+  test("doble-cancel en carrera → CONFLICT sin re-disparar avisos", async () => {
+    // El SELECT ve la cita activa pero el UPDATE condicional no afecta filas:
+    // otra hebra la cerró entremedias. No hay notificaciones ni gate.
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+
+    const returning = mock(async () => []);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+    const { cancel, enqueue } = mockNotifications();
+
+    try {
+      await client.appointments.cancel({
+        cancelledReason: "Doble cancelación en carrera",
+        id: "appointment-id",
+      });
+      throw new Error("Expected cancel to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
+    }
+    expect(cancel).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  test("el gate nunca tumba la cancelación (falla la lectura de waitlist)", async () => {
+    mockNotifications();
+    const futureRecord = {
+      ...appointmentRecord,
+      scheduledAt: new Date("2096-09-21T14:00:00.000Z"),
+    };
+    const futureCancelled = {
+      ...futureRecord,
+      cancelledAt: new Date(),
+      cancelledReason: "Paciente reprograma",
+      status: "cancelled",
+    };
+    const rowsChain = (rows: unknown[]) => {
+      const limit = mock(async () => rows);
+      const orderBy = mock(async () => rows);
+      const where = mock(() => ({ limit, orderBy }));
+      const leftJoin = mock(() => ({ leftJoin, where }));
+      return { leftJoin, where };
+    };
+    const businessSelect = mock(() => ({
+      from: mock((table: unknown) => {
+        if (table === appointment) {
+          return rowsChain([futureRecord]);
+        }
+        if (table === scheduleBlock) {
+          return rowsChain([]);
+        }
+        if (table === practitionerSchedule) {
+          return rowsChain([
+            {
+              endMinute: 1440,
+              modality: "presencial",
+              specialtyCode: "MEDGEN",
+              startMinute: 0,
+            },
+          ]);
+        }
+        if (table === appointmentWaitlist) {
+          throw new Error("Lectura de waitlist caída");
+        }
+        return rowsChain([]);
+      }),
+    }));
+    const returning = mock(async () => [futureCancelled]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: businessSelect,
+      update: mock(() => ({ set })),
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = (await client.appointments.cancel({
+      cancelledReason: "Paciente reprograma",
+      id: "appointment-id",
+    })) as {
+      candidates: unknown[];
+      releaseDecision: { action: string; message: string };
+      status: string;
+    };
+
+    expect(result.status).toBe("cancelled");
+    expect(result.releaseDecision.action).toBe("retire");
+    expect(result.releaseDecision.message).toContain("No se pudo consultar");
+    expect(result.candidates).toEqual([]);
   });
 
   test("checks in a scheduled appointment", async () => {

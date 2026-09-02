@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Clock,
   Copy,
   CreditCard,
   Eye,
@@ -61,6 +62,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       { icon: Users, label: "Pacientes", to: "/patients" },
       { icon: Calendar, label: "Agenda", to: "/appointments" },
       { icon: BellRing, label: "Avisos", to: "/appointments/avisos" },
+      { icon: Clock, label: "Lista de espera", to: "/appointments/waitlist" },
       { icon: Stethoscope, label: "Atenciones", to: "/encounters" },
       {
         icon: ScrollText,

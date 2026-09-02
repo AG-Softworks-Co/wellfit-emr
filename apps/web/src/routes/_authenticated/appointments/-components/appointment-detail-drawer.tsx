@@ -5,7 +5,7 @@
  */
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Button } from "@wellfit-emr/ui/components/button";
 import {
   Drawer,
@@ -60,10 +60,20 @@ export function AppointmentDetailDrawer({
   onReschedule,
 }: AppointmentDetailDrawerProps) {
   const { hasPermission } = useMyAccess();
+  const navigate = useNavigate();
   const [cancelStep, setCancelStep] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [noShowStep, setNoShowStep] = useState(false);
   const [noShowReason, setNoShowReason] = useState("");
+  const [releaseInfo, setReleaseInfo] = useState<{
+    candidates: Array<{
+      id: string;
+      patientName: string;
+      priority: string;
+      waitedDays: number;
+    }>;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     const resetForAppointment = appointment?.id ?? null;
@@ -74,6 +84,7 @@ export function AppointmentDetailDrawer({
     setCancelReason("");
     setNoShowStep(false);
     setNoShowReason("");
+    setReleaseInfo(null);
   }, [appointment?.id]);
 
   const status = appointment?.status ?? "";
@@ -156,8 +167,19 @@ export function AppointmentDetailDrawer({
 
   const cancelMutation = useMutation({
     ...orpc.appointments.cancel.mutationOptions(),
-    onSuccess: () => {
+    onSuccess: (data) => {
       toast.success("Cita cancelada");
+      if (
+        data.releaseDecision?.action === "republish" &&
+        (data.candidates?.length ?? 0) > 0
+      ) {
+        setReleaseInfo({
+          candidates: data.candidates ?? [],
+          message: data.releaseDecision.message,
+        });
+      } else if (data.releaseDecision) {
+        toast.info(data.releaseDecision.message);
+      }
       invalidate();
     },
     onError: (error: Error) => toast.error(error.message),
@@ -461,6 +483,45 @@ export function AppointmentDetailDrawer({
                 )}
               </div>
             )}
+
+          {releaseInfo && (
+            <div className="space-y-2 rounded-sm border border-sky-300 bg-sky-50 p-3 dark:border-sky-800 dark:bg-sky-950/40">
+              <p className="font-medium text-sky-900 text-xs leading-snug dark:text-sky-200">
+                {releaseInfo.message}
+              </p>
+              <ul className="space-y-1">
+                {releaseInfo.candidates.map((candidate) => (
+                  <li
+                    className="flex items-center justify-between gap-2 text-xs"
+                    key={candidate.id}
+                  >
+                    <span className="font-medium">{candidate.patientName}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {candidate.priority === "priority"
+                        ? "Prioritaria · "
+                        : ""}
+                      {candidate.waitedDays}{" "}
+                      {candidate.waitedDays === 1 ? "día" : "días"} en espera
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                className="w-full"
+                onClick={() => {
+                  onClose();
+                  navigate({
+                    search: { site: appointment.siteId },
+                    to: "/appointments/waitlist",
+                  });
+                }}
+                size="sm"
+              >
+                <CalendarClock size={14} />
+                Ofrecer desde la lista de espera
+              </Button>
+            </div>
+          )}
 
           <div className="border-t pt-4">
             <Button
