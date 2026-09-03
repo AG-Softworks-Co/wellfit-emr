@@ -1,0 +1,73 @@
+# IBT HIS Platform — catalogo geografico canonico (UBIGEO, v0)
+#
+# Reemplaza la geografia colombiana: DIVIPOLA del DANE
+# (`packages/api/src/patients/colombia-departments.ts`) y la tabla `Municipio`
+# de SISPRO, con 1.124 municipios que no existen en Peru.
+#
+# ESTRUCTURA. El UBIGEO peruano tiene tres niveles y seis digitos:
+#   DD      departamento   (2 digitos)
+#   DDPP    provincia      (4 digitos)
+#   DDPPDD  distrito       (6 digitos)
+# Colombia tiene dos niveles, asi que no es un renombrado: es otra jerarquia.
+#
+# REGLA DE PROCEDENCIA. Los 25 departamentos y la Provincia Constitucional del
+# Callao son division politica estable y sus codigos UBIGEO son de uso corriente.
+# Las ~196 provincias y ~1.874 distritos NO se transcriben aqui de memoria: se
+# ingieren del padron oficial del INEI. Ver GAP-GEO-001 en
+# docs/regulatory/peru/legal-gaps.md.
+
+version: v0
+country: PE
+authority: INEI
+code_format: "DD | DDPP | DDPPDD"
+legal_validity_note: REVIEW_REQUIRED_FOR_FULL_UBIGEO_INGESTION
+supersedes:
+  catalog: Municipio + COLOMBIA_DEPARTMENTS
+  authority: SISPRO / DANE DIVIPOLA (Colombia)
+
+# Estado de la ingesta por nivel. El producto no debe afirmar cobertura que no
+# tiene: un selector de distrito vacio es honesto; uno con distritos inventados
+# manda un paciente a un lugar que no existe.
+levels:
+  department:
+    status: COMPLETE
+    source: Division politica del Peru; codigos UBIGEO de departamento en orden alfabetico INEI.
+  province:
+    status: PENDING_INEI_INGESTION
+    gap: GAP-GEO-001
+  district:
+    status: PENDING_INEI_INGESTION
+    gap: GAP-GEO-001
+
+departments:
+  - { code: "01", name: Amazonas }
+  - { code: "02", name: Áncash }
+  - { code: "03", name: Apurímac }
+  - { code: "04", name: Arequipa }
+  - { code: "05", name: Ayacucho }
+  - { code: "06", name: Cajamarca }
+  - { code: "07", name: Callao, note: Provincia Constitucional del Callao }
+  - { code: "08", name: Cusco }
+  - { code: "09", name: Huancavelica }
+  - { code: "10", name: Huánuco }
+  - { code: "11", name: Ica }
+  - { code: "12", name: Junín }
+  - { code: "13", name: La Libertad }
+  - { code: "14", name: Lambayeque }
+  - { code: "15", name: Lima }
+  - { code: "16", name: Loreto }
+  - { code: "17", name: Madre de Dios }
+  - { code: "18", name: Moquegua }
+  - { code: "19", name: Pasco }
+  - { code: "20", name: Piura }
+  - { code: "21", name: Puno }
+  - { code: "22", name: San Martín }
+  - { code: "23", name: Tacna }
+  - { code: "24", name: Tumbes }
+  - { code: "25", name: Ucayali }
+
+# Se ingieren del padron INEI. Vacio a proposito: ver `levels.province`.
+provinces: []
+
+# Se ingieren del padron INEI. Vacio a proposito: ver `levels.district`.
+districts: []

@@ -47,6 +47,7 @@ import {
 } from "@ibt-his-platform/db/schema/scheduling";
 import { createRouterClient } from "@orpc/server";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { listResidenceZones } from "./master-data/demographics";
 import { defaultPatientDocumentType } from "./master-data/document-types";
 import {
   demoOrganizationName,
@@ -697,8 +698,10 @@ interface PatientNarrative {
   lastName1: string;
   lastName2: string;
   middleName?: string;
-  municipalitySearch: string;
+  /** Codigo canonico peruano: M masculino, F femenino, I intersexual. */
   sexAtBirth: string;
+  /** Codigo UBIGEO de departamento (dos digitos). */
+  ubigeoCode: string;
   zoneSearch: string;
 }
 
@@ -710,10 +713,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Rojas",
       lastName2: "Pérez",
       birthDate: "1967-03-15",
-      sexAtBirth: "M",
+      sexAtBirth: "F",
       genderIdentity: "F",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -874,10 +877,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Martínez",
       lastName2: "Giraldo",
       birthDate: "1991-08-22",
-      sexAtBirth: "H",
+      sexAtBirth: "M",
       genderIdentity: "M",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -969,10 +972,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Fernández",
       lastName2: "Suárez",
       birthDate: "1997-05-10",
-      sexAtBirth: "M",
+      sexAtBirth: "F",
       genderIdentity: "F",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1108,10 +1111,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Gómez",
       lastName2: "Vásquez",
       birthDate: "1953-11-30",
-      sexAtBirth: "H",
+      sexAtBirth: "M",
       genderIdentity: "M",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1222,10 +1225,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Medina",
       lastName2: "López",
       birthDate: "2019-02-14",
-      sexAtBirth: "M",
+      sexAtBirth: "F",
       genderIdentity: "F",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1328,10 +1331,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Vega",
       lastName2: "Cárdenas",
       birthDate: "1980-06-05",
-      sexAtBirth: "H",
+      sexAtBirth: "M",
       genderIdentity: "M",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1419,10 +1422,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Castro",
       lastName2: "Morales",
       birthDate: "1986-09-18",
-      sexAtBirth: "M",
+      sexAtBirth: "F",
       genderIdentity: "F",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1511,10 +1514,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Torres",
       lastName2: "Ríos",
       birthDate: "1961-04-02",
-      sexAtBirth: "H",
+      sexAtBirth: "M",
       genderIdentity: "M",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1621,10 +1624,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Herrera",
       lastName2: "Bustamante",
       birthDate: "1994-12-08",
-      sexAtBirth: "M",
+      sexAtBirth: "F",
       genderIdentity: "F",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1701,10 +1704,10 @@ function createNarratives(): PatientNarrative[] {
       lastName1: "Díaz",
       lastName2: "Navarro",
       birthDate: "1973-07-25",
-      sexAtBirth: "H",
+      sexAtBirth: "M",
       genderIdentity: "M",
       countrySearch: "Colombia",
-      municipalitySearch: "Bogotá",
+      ubigeoCode: "15",
       zoneSearch: "Urbano",
       encounters: [
         {
@@ -1836,11 +1839,10 @@ async function createPatientRecord(
 ) {
   const client = getClient();
   const countryCode = await resolveCode("Pais", narrative.countrySearch);
-  const municipalityCode = await resolveCode(
-    "Municipio",
-    narrative.municipalitySearch
-  );
-  const zoneCode = await resolveCode("ZonaVersion2", narrative.zoneSearch);
+  // UBIGEO peruano y zona canonica: la tabla `Municipio` de SISPRO es
+  // colombiana y `ZonaVersion2` usa sus codigos.
+  const municipalityCode = narrative.ubigeoCode;
+  const zoneCode = listResidenceZones()[0]?.code ?? "URBANO";
 
   // DNI: ocho digitos. El rango anterior (1_050_000_000) era de diez y la
   // validacion canonica lo rechaza.

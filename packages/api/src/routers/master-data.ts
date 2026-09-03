@@ -3,6 +3,12 @@ import { z } from "zod";
 
 import { protectedProcedure } from "../index";
 import {
+  listFinancingSchemes,
+  listResidenceZones,
+  listSexes,
+  ubigeoIngestionStatus,
+} from "../master-data/demographics";
+import {
   listDocumentTypesFor,
   validateDocumentNumber,
 } from "../master-data/document-types";
@@ -71,12 +77,72 @@ const checkDocumentNumberProcedure = protectedProcedure
     return { issue, valid: issue === null };
   });
 
+const codedEntrySchema = z.object({
+  code: z.string(),
+  displayName: z.string(),
+});
+
+/**
+ * Demografia canonica peruana. Reemplaza las consultas del formulario de
+ * admision a `Sexo` y `ZonaVersion2` de SISPRO Colombia.
+ */
+const listDemographicsProcedure = protectedProcedure
+  .output(
+    z.object({
+      financingSchemes: z.array(
+        codedEntrySchema.extend({
+          defaultForNewPatient: z.boolean(),
+          kind: z.string(),
+          shortName: z.string(),
+        })
+      ),
+      residenceZones: z.array(codedEntrySchema),
+      sexes: z.array(codedEntrySchema),
+    })
+  )
+  .handler(() => ({
+    financingSchemes: listFinancingSchemes().map((scheme) => ({
+      code: scheme.code,
+      defaultForNewPatient: scheme.default_for_new_patient,
+      displayName: scheme.display_name,
+      kind: scheme.kind,
+      shortName: scheme.short_name,
+    })),
+    residenceZones: listResidenceZones().map((zone) => ({
+      code: zone.code,
+      displayName: zone.display_name,
+    })),
+    sexes: listSexes().map((sex) => ({
+      code: sex.code,
+      displayName: sex.display_name,
+    })),
+  }));
+
+/**
+ * Cobertura real del catalogo UBIGEO. La UI lo usa para decir por que el
+ * selector de distrito esta vacio en vez de parecer roto.
+ */
+const geographyCoverageProcedure = protectedProcedure
+  .output(
+    z.object({
+      departments: z.number(),
+      districts: z.number(),
+      provinces: z.number(),
+      resolvableLevel: z.enum(["department", "province", "district"]),
+    })
+  )
+  .handler(() => ubigeoIngestionStatus());
+
 export interface MasterDataRouter extends Record<string, AnyRouter> {
   checkDocumentNumber: typeof checkDocumentNumberProcedure;
+  geographyCoverage: typeof geographyCoverageProcedure;
+  listDemographics: typeof listDemographicsProcedure;
   listDocumentTypes: typeof listDocumentTypesProcedure;
 }
 
 export const masterDataRouter: MasterDataRouter = {
   checkDocumentNumber: checkDocumentNumberProcedure,
+  geographyCoverage: geographyCoverageProcedure,
+  listDemographics: listDemographicsProcedure,
   listDocumentTypes: listDocumentTypesProcedure,
 };

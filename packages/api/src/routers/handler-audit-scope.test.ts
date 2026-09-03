@@ -177,7 +177,7 @@ function createClient(
 }
 
 async function flushAuditQueue(): Promise<void> {
-    await flushAsyncAuditWork();
+  await flushAsyncAuditWork();
 }
 
 describe("handler-scoped authorization success audits", () => {

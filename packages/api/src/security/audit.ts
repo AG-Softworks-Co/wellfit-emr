@@ -222,6 +222,32 @@ function isAuditSequenceConflict(error: unknown, depth = 0): boolean {
   return isAuditSequenceConflict(error.cause, depth + 1);
 }
 
+/**
+ * Cola de escritura de la cadena de auditoria.
+ *
+ * `sequenceNumber` se calcula leyendo el maximo y sumando uno, asi que dos
+ * escrituras concurrentes computan el mismo valor y una viola el indice unico.
+ * Los reintentos lo mitigaban pero no lo evitaban: bajo rafaga —el seed, o un
+ * pico de peticiones— se agotaban los tres intentos y la operacion caia entera.
+ *
+ * Serializar es la garantia, no el reintento. El coste es que las escrituras de
+ * auditoria de este proceso van una detras de otra, que es exactamente lo que
+ * una cadena encadenada por hash necesita: su orden es su semantica. Los
+ * reintentos se conservan para una segunda instancia escribiendo en la misma
+ * base.
+ */
+let auditWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueAuditWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = auditWriteQueue.then(task, task);
+  // La cola nunca debe romperse por un fallo previo.
+  auditWriteQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 async function insertAuditEventWithChain(
   context: Context,
   input: RecordAuditEventInput,
@@ -264,26 +290,28 @@ export async function recordAuditEvent(
     return null;
   }
 
-  let lastError: unknown;
-  for (
-    let attempt = 0;
-    attempt <= AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES;
-    attempt++
-  ) {
-    try {
-      return await insertAuditEventWithChain(context, input, userId);
-    } catch (error) {
-      lastError = error;
-      if (
-        attempt === AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES ||
-        !isAuditSequenceConflict(error)
-      ) {
-        throw error;
+  return await enqueueAuditWrite(async () => {
+    let lastError: unknown;
+    for (
+      let attempt = 0;
+      attempt <= AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES;
+      attempt++
+    ) {
+      try {
+        return await insertAuditEventWithChain(context, input, userId);
+      } catch (error) {
+        lastError = error;
+        if (
+          attempt === AUDIT_SEQUENCE_CONFLICT_MAX_RETRIES ||
+          !isAuditSequenceConflict(error)
+        ) {
+          throw error;
+        }
       }
     }
-  }
 
-  throw lastError;
+    throw lastError;
+  });
 }
 
 /** Fire-and-forget audit write; never throws to callers. */

@@ -1,17 +1,21 @@
 import { patient, patientContact } from "@ibt-his-platform/db/schema/clinical";
-import { ripsReferenceEntry } from "@ibt-his-platform/db/schema/rips-reference";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
 import {
+  isKnownResidenceZone,
+  isKnownSex,
+  isKnownUbigeo,
+  listUbigeoDepartments,
+  listUbigeoDistricts,
+  listUbigeoProvinces,
+  ubigeoIngestionStatus,
+} from "../master-data/demographics";
+import {
   isKnownDocumentType,
   validateDocumentNumber,
 } from "../master-data/document-types";
-import {
-  departmentCodeFromMunicipality,
-  departmentName,
-} from "../patients/colombia-departments";
 import {
   ageAt,
   findDuplicates,
@@ -36,18 +40,6 @@ const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 
 /** Los municipios del feed SISPRO vienen en mayúsculas: «MEDELLÍN» → «Medellín». */
-function titleCase(value: string): string {
-  return value
-    .toLocaleLowerCase("es-PE")
-    .split(" ")
-    .map((word) =>
-      word.length > 2
-        ? word.charAt(0).toLocaleUpperCase("es-PE") + word.slice(1)
-        : word
-    )
-    .join(" ");
-}
-
 const patientSchema = z.object({
   birthDate: z.date(),
   countryCode: z.string().nullable(),
@@ -117,6 +109,35 @@ const listPatientsResponseSchema = z.object({
  * ademas el numero segun las reglas que el catalogo declara — solo esas, sin
  * inventar formatos para documentos extranjeros.
  */
+/**
+ * Demografia del paciente contra los catalogos canonicos peruanos.
+ *
+ * Sustituye la validacion contra `Sexo`, `ZonaVersion2` y `Municipio` de SISPRO
+ * Colombia. `Pais` se mantiene en SISPRO porque su tabla es la lista de paises
+ * y no es especifica de Colombia.
+ */
+function assertValidPatientDemographics(data: {
+  municipalityCode?: string | null;
+  sexAtBirth?: string | null;
+  zoneCode?: string | null;
+}): void {
+  if (data.sexAtBirth && !isKnownSex(data.sexAtBirth)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Sexo no reconocido: ${data.sexAtBirth}.`,
+    });
+  }
+  if (data.zoneCode && !isKnownResidenceZone(data.zoneCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Zona de residencia no reconocida: ${data.zoneCode}.`,
+    });
+  }
+  if (data.municipalityCode && !isKnownUbigeo(data.municipalityCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Ubicacion UBIGEO no reconocida: ${data.municipalityCode}.`,
+    });
+  }
+}
+
 function assertValidPatientDocument(
   documentType: string,
   documentNumber?: string
@@ -145,14 +166,7 @@ const createPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
       input.primaryDocumentType,
       input.primaryDocumentNumber
     );
-    await validateRipsCode(
-      context.db,
-      RIPS_TABLE_NAMES.sexo,
-      input.sexAtBirth,
-      {
-        requireEnabled: true,
-      }
-    );
+    assertValidPatientDemographics(input);
 
     if (input.countryCode) {
       await validateRipsCode(
@@ -160,24 +174,6 @@ const createPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
         RIPS_TABLE_NAMES.pais,
         input.countryCode,
         { requireEnabled: true }
-      );
-    }
-    if (input.municipalityCode) {
-      await validateRipsCode(
-        context.db,
-        RIPS_TABLE_NAMES.municipio,
-        input.municipalityCode,
-        { requireEnabled: true }
-      );
-    }
-    if (input.zoneCode) {
-      await validateRipsCode(
-        context.db,
-        RIPS_TABLE_NAMES.zona,
-        input.zoneCode,
-        {
-          requireEnabled: true,
-        }
       );
     }
 
@@ -332,14 +328,7 @@ const updatePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
         data.primaryDocumentNumber
       );
     }
-    if (data.sexAtBirth) {
-      await validateRipsCode(
-        context.db,
-        RIPS_TABLE_NAMES.sexo,
-        data.sexAtBirth,
-        { requireEnabled: true }
-      );
-    }
+    assertValidPatientDemographics(data);
     if (data.countryCode) {
       await validateRipsCode(
         context.db,
@@ -347,19 +336,6 @@ const updatePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
         data.countryCode,
         { requireEnabled: true }
       );
-    }
-    if (data.municipalityCode) {
-      await validateRipsCode(
-        context.db,
-        RIPS_TABLE_NAMES.municipio,
-        data.municipalityCode,
-        { requireEnabled: true }
-      );
-    }
-    if (data.zoneCode) {
-      await validateRipsCode(context.db, RIPS_TABLE_NAMES.zona, data.zoneCode, {
-        requireEnabled: true,
-      });
     }
 
     const [updatedPatient] = await context.db
@@ -559,46 +535,44 @@ const geographyProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
           name: z.string(),
         })
       ),
+      /** Nivel geografico mas fino que el catalogo resuelve hoy. */
+      resolvableLevel: z.enum(["department", "province", "district"]),
     })
   )
-  .handler(async ({ context, input }) => {
-    const rows = await context.db
-      .select({
-        code: ripsReferenceEntry.code,
-        name: ripsReferenceEntry.name,
-        extraData: ripsReferenceEntry.extraData,
-      })
-      .from(ripsReferenceEntry)
-      .where(
-        and(
-          eq(ripsReferenceEntry.tableName, RIPS_TABLE_NAMES.municipio),
-          eq(ripsReferenceEntry.enabled, true)
-        )
-      );
+  .handler(({ input }) => {
+    // Geografia peruana desde el catalogo UBIGEO, no desde la tabla `Municipio`
+    // de SISPRO: sus 1.124 municipios son colombianos y no existen en Peru.
+    //
+    // `municipalities` conserva el nombre del contrato para no romper a los
+    // consumidores; lo que devuelve son distritos UBIGEO. Mientras el padron
+    // INEI no este ingerido (GAP-GEO-001) la lista viene vacia a proposito: un
+    // selector vacio es honesto, uno con distritos inventados manda al paciente
+    // a un lugar que no existe.
+    const status = ubigeoIngestionStatus();
+    const departments = listUbigeoDepartments().map((department) => ({
+      code: department.code,
+      name: department.name,
+    }));
 
-    const municipalities = rows
-      .map((row) => ({
-        code: row.code,
-        name: titleCase(row.name),
-        departmentCode:
-          (row.extraData as { Extra_I?: string } | null)?.Extra_I ??
-          departmentCodeFromMunicipality(row.code),
+    const provinceCodes = new Set(
+      listUbigeoProvinces(input.departmentCode).map((province) => province.code)
+    );
+    const municipalities = listUbigeoDistricts()
+      .filter(
+        (district) =>
+          !input.departmentCode || provinceCodes.has(district.province_code)
+      )
+      .map((district) => ({
+        code: district.code,
+        departmentCode: district.code.slice(0, 2),
+        name: district.name,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    const departmentCodes = [
-      ...new Set(municipalities.map((item) => item.departmentCode)),
-    ];
-
     return {
-      departments: departmentCodes
-        .map((code) => ({ code, name: departmentName(code) }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-      municipalities: input.departmentCode
-        ? municipalities.filter(
-            (item) => item.departmentCode === input.departmentCode
-          )
-        : municipalities,
+      departments,
+      municipalities,
+      resolvableLevel: status.resolvableLevel,
     };
   });
 

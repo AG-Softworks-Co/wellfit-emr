@@ -1,0 +1,114 @@
+# IBT HIS Platform — catalogos demograficos y de financiamiento (v0) — Peru
+#
+# Reemplaza las tablas SISPRO que el formulario de admision consultaba:
+#   Sexo                        -> sexes
+#   ZonaVersion2                -> residence_zones
+#   RIPSTipoUsuarioVersion2     -> financing_schemes
+#
+# `RIPSTipoUsuarioVersion2` es el caso mas claro: modela el regimen colombiano
+# (contributivo, subsidiado, vinculado). En Peru el financiamiento se articula
+# en SIS, EsSalud, EPS, sanidades y pago particular. No es una traduccion de
+# etiquetas: son sistemas distintos.
+#
+# REGLA DE PROCEDENCIA. Los nombres de los aseguradores y regimenes son de uso
+# corriente y verificable. Los CODIGOS oficiales de SUSALUD/MINSA no se
+# inventan: `official_code` queda nulo con `code_status: PROVISIONAL_REVIEW`.
+# Ver GAP-FIN-001 en docs/regulatory/peru/legal-gaps.md.
+
+version: v0
+country: PE
+legal_validity_note: REVIEW_REQUIRED_FOR_SUSALUD_CODE_BINDING
+
+# Sexo asignado al nacer. Dato biologico de la ficha, distinto de la identidad
+# de genero, que el producto ya registra por separado.
+sexes:
+  - code: M
+    display_name: Masculino
+    active: true
+  - code: F
+    display_name: Femenino
+    active: true
+  - code: I
+    display_name: Intersexual
+    active: true
+    notes: Permite no forzar una asignacion binaria al registrar.
+
+residence_zones:
+  - code: URBANO
+    display_name: Urbano
+    active: true
+  - code: RURAL
+    display_name: Rural
+    active: true
+  - code: URBANO_MARGINAL
+    display_name: Urbano marginal
+    active: true
+    notes: Categoria de uso corriente en la atencion primaria peruana.
+
+# Como se financia la atencion del paciente. Determina cobertura y facturacion.
+financing_schemes:
+  - code: SIS
+    display_name: Seguro Integral de Salud
+    short_name: SIS
+    financier: SIS
+    kind: public
+    active: true
+    default_for_new_patient: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Aseguramiento publico subsidiado y semicontributivo.
+
+  - code: ESSALUD
+    display_name: Seguro Social de Salud
+    short_name: EsSalud
+    financier: ESSALUD
+    kind: social_security
+    active: true
+    default_for_new_patient: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Seguridad social contributiva de trabajadores dependientes y derechohabientes.
+
+  - code: EPS
+    display_name: Entidad Prestadora de Salud
+    short_name: EPS
+    financier: EPS
+    kind: private_insurance
+    active: true
+    default_for_new_patient: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Aseguramiento complementario privado regulado por SUSALUD. La EPS concreta se registra como pagador.
+
+  - code: SANIDAD
+    display_name: Sanidad de las Fuerzas Armadas y Policiales
+    short_name: Sanidad
+    financier: SANIDAD
+    kind: public
+    active: true
+    default_for_new_patient: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Sistemas de sanidad de FFAA y PNP.
+
+  - code: PRIVADO
+    display_name: Seguro privado
+    short_name: Privado
+    financier: PRIVADO
+    kind: private_insurance
+    active: true
+    default_for_new_patient: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Poliza de salud privada distinta de EPS. La aseguradora se registra como pagador.
+
+  - code: PARTICULAR
+    display_name: Pago particular
+    short_name: Particular
+    financier: PACIENTE
+    kind: out_of_pocket
+    active: true
+    default_for_new_patient: true
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Atencion pagada directamente por el paciente. Por defecto porque no presume cobertura que nadie ha verificado.

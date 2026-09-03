@@ -1,0 +1,150 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  defaultFinancingScheme,
+  isKnownResidenceZone,
+  isKnownSex,
+  isKnownUbigeo,
+  listFinancingSchemes,
+  listResidenceZones,
+  listSexes,
+  listUbigeoDepartments,
+  parseDemographicsCatalog,
+  parseUbigeoCatalog,
+  resetDemographicsCatalogCache,
+  ubigeoIngestionStatus,
+} from "./demographics";
+
+const INVALID_DEMOGRAPHICS = /Catalogo demografico invalido/;
+const INVALID_UBIGEO = /Catalogo UBIGEO invalido/;
+const TWO_DIGITS = /^\d{2}$/;
+
+describe("financiamiento peruano", () => {
+  test("modela el sistema peruano, no el regimen colombiano", () => {
+    resetDemographicsCatalogCache();
+    const codes = listFinancingSchemes().map((s) => s.code);
+
+    expect(codes).toContain("SIS");
+    expect(codes).toContain("ESSALUD");
+    expect(codes).toContain("EPS");
+    expect(codes).toContain("PARTICULAR");
+    // «Contributivo» y «subsidiado» son categorias colombianas.
+    expect(codes).not.toContain("CONTRIBUTIVO");
+    expect(codes).not.toContain("SUBSIDIADO");
+  });
+
+  test("por defecto no presume una cobertura que nadie verifico", () => {
+    expect(defaultFinancingScheme().code).toBe("PARTICULAR");
+  });
+
+  test("ningun codigo oficial de SUSALUD se da por confirmado", () => {
+    for (const scheme of listFinancingSchemes()) {
+      expect(scheme.official_code ?? null).toBeNull();
+      expect(scheme.code_status).toBe("PROVISIONAL_REVIEW");
+    }
+  });
+});
+
+describe("sexo y zona de residencia", () => {
+  test("acepta los codigos canonicos y rechaza los ajenos", () => {
+    expect(
+      listSexes()
+        .map((s) => s.code)
+        .sort()
+    ).toEqual(["F", "I", "M"]);
+    expect(isKnownSex("m")).toBe(true);
+    expect(isKnownSex("9")).toBe(false);
+  });
+
+  test("la zona incluye urbano marginal, de uso corriente en Peru", () => {
+    const codes = listResidenceZones().map((z) => z.code);
+    expect(codes).toContain("URBANO_MARGINAL");
+    expect(isKnownResidenceZone("rural")).toBe(true);
+    expect(isKnownResidenceZone("02")).toBe(false);
+  });
+});
+
+describe("geografia UBIGEO", () => {
+  test("son los 25 departamentos del Peru, no los 33 de Colombia", () => {
+    const departments = listUbigeoDepartments();
+    expect(departments).toHaveLength(25);
+
+    const names = departments.map((d) => d.name);
+    expect(names).toContain("Lima");
+    expect(names).toContain("Callao");
+    expect(names).toContain("Cusco");
+    expect(names).not.toContain("Antioquia");
+    expect(names).not.toContain("Bogotá, D.C.");
+  });
+
+  test("los codigos de departamento son de dos digitos", () => {
+    for (const department of listUbigeoDepartments()) {
+      expect(department.code).toMatch(TWO_DIGITS);
+    }
+  });
+
+  test("declara honestamente hasta donde llega la ingesta", () => {
+    const status = ubigeoIngestionStatus();
+    expect(status.departments).toBe(25);
+    // Provincias y distritos se ingieren del padron INEI (GAP-GEO-001). No se
+    // transcriben de memoria, asi que hoy la cobertura llega a departamento.
+    expect(status.resolvableLevel).toBe("department");
+  });
+
+  test("no acepta un UBIGEO cuyo nivel no esta resuelto", () => {
+    expect(isKnownUbigeo("15")).toBe(true);
+    expect(isKnownUbigeo("99")).toBe(false);
+    // Seis digitos sin padron ingerido: no se puede afirmar que exista.
+    expect(isKnownUbigeo("150101")).toBe(false);
+    expect(isKnownUbigeo("15010")).toBe(false);
+  });
+});
+
+describe("invariantes de los catalogos", () => {
+  test("exige exactamente un financiamiento por defecto", () => {
+    const yaml = `
+version: v0
+country: PE
+legal_validity_note: REVIEW
+sexes: [{ code: M, display_name: Masculino, active: true }]
+residence_zones: [{ code: URBANO, display_name: Urbano, active: true }]
+financing_schemes:
+  - { code: SIS, display_name: A, short_name: A, financier: SIS, kind: public,
+      active: true, default_for_new_patient: true, code_status: PROVISIONAL_REVIEW, provenance: x }
+  - { code: EPS, display_name: B, short_name: B, financier: EPS, kind: private_insurance,
+      active: true, default_for_new_patient: true, code_status: PROVISIONAL_REVIEW, provenance: x }
+`;
+    expect(() => parseDemographicsCatalog(yaml)).toThrow(INVALID_DEMOGRAPHICS);
+  });
+
+  test("rechaza un catalogo demografico que no sea de Peru", () => {
+    const yaml = `
+version: v0
+country: CO
+legal_validity_note: REVIEW
+sexes: [{ code: M, display_name: Masculino, active: true }]
+residence_zones: [{ code: URBANO, display_name: Urbano, active: true }]
+financing_schemes:
+  - { code: SIS, display_name: A, short_name: A, financier: SIS, kind: public,
+      active: true, default_for_new_patient: true, code_status: PROVISIONAL_REVIEW, provenance: x }
+`;
+    expect(() => parseDemographicsCatalog(yaml)).toThrow(INVALID_DEMOGRAPHICS);
+  });
+
+  test("rechaza un codigo de departamento que no sea de dos digitos", () => {
+    const yaml = `
+version: v0
+country: PE
+authority: INEI
+code_format: DD
+legal_validity_note: REVIEW
+levels:
+  department: { status: COMPLETE }
+  province: { status: PENDING_INEI_INGESTION }
+  district: { status: PENDING_INEI_INGESTION }
+departments:
+  - { code: "150", name: Lima }
+`;
+    expect(() => parseUbigeoCatalog(yaml)).toThrow(INVALID_UBIGEO);
+  });
+});

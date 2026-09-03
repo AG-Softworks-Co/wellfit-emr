@@ -114,15 +114,27 @@ function PatientCreatePage() {
       input: { subject: "patient" },
     })
   );
-  const { data: sexes } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: { tableName: "Sexo", limit: 10, offset: 0 },
-    })
+  // Sexo y zona desde el catálogo canónico peruano, no desde SISPRO Colombia.
+  const { data: demographics } = useQuery(
+    orpc.masterData.listDemographics.queryOptions({ input: {} })
   );
-  const { data: zones } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: { tableName: "ZonaVersion2", limit: 10, offset: 0 },
-    })
+  const sexes = useMemo(
+    () => ({
+      entries: (demographics?.sexes ?? []).map((entry) => ({
+        code: entry.code,
+        name: entry.displayName,
+      })),
+    }),
+    [demographics]
+  );
+  const zones = useMemo(
+    () => ({
+      entries: (demographics?.residenceZones ?? []).map((entry) => ({
+        code: entry.code,
+        name: entry.displayName,
+      })),
+    }),
+    [demographics]
   );
   const { data: countries } = useQuery(
     orpc.ripsReference.listEntries.queryOptions({
