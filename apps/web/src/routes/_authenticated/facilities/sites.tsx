@@ -23,7 +23,6 @@ import {
   FilterX,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
   X,
@@ -116,63 +115,13 @@ function SitesPage() {
     enabled: showForm && Boolean(organizationId),
   });
 
-  const { data: municipioCatalogData, isLoading: municipioCatalogLoading } =
+  const { data: municipalitiesData, isLoading: municipalitiesLoading } =
     useQuery({
-      ...orpc.ripsReference.listTables.queryOptions({
-        input: {
-          limit: 1,
-          offset: 0,
-          search: "Municipio",
-          onlyActive: false,
-        },
+      ...orpc.masterData.searchUbigeo.queryOptions({
+        input: { limit: 20, search: municipalitySearch },
       }),
       enabled: showForm,
     });
-
-  const municipioCatalogReady =
-    municipioCatalogData?.tables.some((table) => table.name === "Municipio") ??
-    false;
-
-  const { data: municipalitiesData, isLoading: municipalitiesLoading } =
-    useQuery({
-      ...orpc.ripsReference.listEntries.queryOptions({
-        input: {
-          tableName: "Municipio",
-          limit: 20,
-          search: municipalitySearch || undefined,
-        },
-      }),
-      enabled: showForm && municipioCatalogReady,
-    });
-
-  const { data: selectedMunicipality } = useQuery({
-    ...orpc.ripsReference.getEntry.queryOptions({
-      input: {
-        tableName: "Municipio",
-        code: municipalityCode,
-      },
-    }),
-    enabled: showForm && municipioCatalogReady && Boolean(municipalityCode),
-    retry: false,
-  });
-
-  const syncMunicipioMutation = useMutation({
-    ...orpc.ripsReference.syncTable.mutationOptions(),
-    onSuccess: (result) => {
-      toast.success(
-        `Catálogo Municipio sincronizado: ${result.inserted} nuevas, ${result.updated} actualizadas`
-      );
-      queryClient.invalidateQueries({
-        queryKey: orpc.ripsReference.listTables.key(),
-      });
-      queryClient.invalidateQueries({
-        queryKey: orpc.ripsReference.listEntries.key(),
-      });
-    },
-    onError: (error: Error) => {
-      toast.error(`No se pudo sincronizar Municipio: ${error.message}`);
-    },
-  });
 
   const organizationOptions = useMemo(() => {
     const options =
@@ -199,27 +148,15 @@ function SitesPage() {
     return options;
   }, [formOrgsData?.organizations, selectedOrganization]);
 
-  const municipalityOptions = useMemo(() => {
-    const options =
+  const municipalityOptions = useMemo(
+    () =>
       municipalitiesData?.entries.map((entry) => ({
         value: entry.code,
-        label: entry.name,
+        label: entry.path,
         description: entry.code,
-      })) ?? [];
-
-    if (
-      selectedMunicipality &&
-      !options.some((option) => option.value === selectedMunicipality.code)
-    ) {
-      options.unshift({
-        value: selectedMunicipality.code,
-        label: selectedMunicipality.name,
-        description: selectedMunicipality.code,
-      });
-    }
-
-    return options;
-  }, [municipalitiesData?.entries, selectedMunicipality]);
+      })) ?? [],
+    [municipalitiesData?.entries]
+  );
 
   const createMutation = useMutation({
     ...orpc.facilities.createSite.mutationOptions(),
@@ -413,63 +350,19 @@ function SitesPage() {
                   />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor="site-muni">Municipio</Label>
-                  {showForm &&
-                  !municipioCatalogLoading &&
-                  !municipioCatalogReady ? (
-                    <div className="space-y-2 rounded-sm border border-amber-200 bg-amber-50/80 px-3 py-2 text-amber-950 text-xs dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-                      <p>
-                        El catálogo de municipios no está sincronizado. Los
-                        formularios de sedes requieren códigos SISPRO
-                        actualizados.
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {canSyncRips ? (
-                          <Button
-                            disabled={syncMunicipioMutation.isPending}
-                            onClick={() =>
-                              syncMunicipioMutation.mutate({
-                                tableName: "Municipio",
-                              })
-                            }
-                            size="xs"
-                            type="button"
-                            variant="outline"
-                          >
-                            <RefreshCw
-                              className={
-                                syncMunicipioMutation.isPending
-                                  ? "animate-spin"
-                                  : ""
-                              }
-                              size={12}
-                            />
-                            <span className="ml-1">Sincronizar Municipio</span>
-                          </Button>
-                        ) : null}
-                        <Link
-                          className="font-medium text-amber-900 underline underline-offset-2 hover:text-amber-950 dark:text-amber-200"
-                          to="/catalogs"
-                        >
-                          Ir a catálogos RIPS
-                        </Link>
-                      </div>
-                    </div>
-                  ) : (
-                    <SearchSelect
-                      clearable
-                      disabled={!municipioCatalogReady}
-                      emptyMessage="Escribe para buscar municipios"
-                      id="site-muni"
-                      loading={municipioCatalogLoading || municipalitiesLoading}
-                      onChange={setMunicipalityCode}
-                      onSearchChange={setMunicipalitySearch}
-                      options={municipalityOptions}
-                      placeholder="Buscar municipio..."
-                      search={municipalitySearch}
-                      value={municipalityCode}
-                    />
-                  )}
+                  <Label htmlFor="site-muni">Ubicación (UBIGEO)</Label>
+                  <SearchSelect
+                    clearable
+                    emptyMessage="Escribe para buscar la ubicación"
+                    id="site-muni"
+                    loading={municipalitiesLoading}
+                    onChange={setMunicipalityCode}
+                    onSearchChange={setMunicipalitySearch}
+                    options={municipalityOptions}
+                    placeholder="Buscar ubicación..."
+                    search={municipalitySearch}
+                    value={municipalityCode}
+                  />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor="site-addr">Dirección</Label>

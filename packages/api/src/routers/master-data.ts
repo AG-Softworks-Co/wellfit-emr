@@ -7,6 +7,7 @@ import {
   listProfessionalRegistries,
   listResidenceZones,
   listSexes,
+  searchUbigeo,
   ubigeoIngestionStatus,
 } from "../master-data/demographics";
 import {
@@ -163,12 +164,40 @@ const listProfessionalRegistriesProcedure = protectedProcedure
     })),
   }));
 
+/**
+ * Buscador de ubicaciones UBIGEO. Reemplaza las consultas a la tabla
+ * `Municipio` de SISPRO en el selector geografico.
+ */
+const searchUbigeoProcedure = protectedProcedure
+  .input(
+    z.object({
+      limit: z.number().int().min(1).max(50).default(20),
+      search: z.string().default(""),
+    })
+  )
+  .output(
+    z.object({
+      entries: z.array(
+        z.object({
+          code: z.string(),
+          level: z.enum(["department", "province", "district"]),
+          name: z.string(),
+          path: z.string(),
+        })
+      ),
+    })
+  )
+  .handler(({ input }) => ({
+    entries: searchUbigeo(input.search, input.limit),
+  }));
+
 export interface MasterDataRouter extends Record<string, AnyRouter> {
   checkDocumentNumber: typeof checkDocumentNumberProcedure;
   geographyCoverage: typeof geographyCoverageProcedure;
   listDemographics: typeof listDemographicsProcedure;
   listDocumentTypes: typeof listDocumentTypesProcedure;
   listProfessionalRegistries: typeof listProfessionalRegistriesProcedure;
+  searchUbigeo: typeof searchUbigeoProcedure;
 }
 
 export const masterDataRouter: MasterDataRouter = {
@@ -176,5 +205,6 @@ export const masterDataRouter: MasterDataRouter = {
   geographyCoverage: geographyCoverageProcedure,
   listDemographics: listDemographicsProcedure,
   listProfessionalRegistries: listProfessionalRegistriesProcedure,
+  searchUbigeo: searchUbigeoProcedure,
   listDocumentTypes: listDocumentTypesProcedure,
 };

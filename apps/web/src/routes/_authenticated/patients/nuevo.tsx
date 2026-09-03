@@ -151,10 +151,16 @@ function PatientCreatePage() {
       input: { limit: 50, offset: 0, search: payerSearch || undefined },
     })
   );
-  const { data: affiliateTypes } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: { tableName: "RIPSTipoUsuarioVersion2", limit: 20, offset: 0 },
-    })
+  // Financiamiento peruano (SIS, EsSalud, EPS…), no el régimen colombiano de
+  // `RIPSTipoUsuarioVersion2` (contributivo / subsidiado).
+  const affiliateTypes = useMemo(
+    () => ({
+      entries: (demographics?.financingSchemes ?? []).map((scheme) => ({
+        code: scheme.code,
+        name: scheme.displayName,
+      })),
+    }),
+    [demographics]
   );
 
   const documentTypeOptions = useMemo(
@@ -780,7 +786,7 @@ function PatientCreatePage() {
                 </Field>
                 <SelectField
                   id="patient-affiliateType"
-                  label="Tipo de afiliado"
+                  label="Financiamiento"
                   onChange={(value) => set("affiliateType", value)}
                   options={(affiliateTypes?.entries ?? []).map((entry) => ({
                     value: entry.code,

@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # Sin filtro de rama en `pull_request`: con `branches: [main]` un PR apilado
+  # —el que apunta a otra rama de trabajo— entraba sin ninguna verificacion, y
+  # los checks obligatorios de `main` solo protegen el ultimo salto de la pila.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 

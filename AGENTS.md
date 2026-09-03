@@ -200,6 +200,14 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-01 — La UI deja de consultar catálogos colombianos
+
+- **Selector geográfico → UBIGEO.** `facilities/sites`, `patients/index` y el detalle de paciente seguían consultando la tabla `Municipio` de SISPRO. Ahora usan `masterData.searchUbigeo`, que **sirve el nivel más fino ingerido**: departamentos hoy, distritos en cuanto entre GAP-GEO-001, sin volver a tocar la UI.
+- **Compuerta de sincronización eliminada en `sites.tsx`.** Había un aviso de «catálogo de municipios no sincronizado» con botón para sincronizar `Municipio` desde SISPRO. UBIGEO **viaja con el código**: no hay nada que sincronizar ni de qué avisar. Se retiraron la consulta del catálogo, el flag de disponibilidad, la consulta puntual del municipio seleccionado y la mutación de sincronización.
+- **«Tipo de afiliado» → «Financiamiento».** El formulario de creación consultaba `RIPSTipoUsuarioVersion2` (contributivo/subsidiado). Ahora lee `financing_schemes`: SIS, EsSalud, EPS, Sanidad, privado, particular.
+- **CI en PRs apilados.** El workflow disparaba con `pull_request: branches: [main]`, así que un PR que apuntara a otra rama de trabajo **entraba sin ninguna verificación** — y los checks obligatorios de `main` solo protegen el último salto de la pila. Quitado el filtro de rama.
+- Siguen consultando catálogos colombianos, a la espera de decisión de producto (issue #23): `CUPSRips` (procedimientos), `CatalogoCUMs` (medicamentos) y las tablas propias de RIPS. `CIE10` y `Pais` son internacionales y se quedan.
+
 ### 2026-09-01 — Profesionales, colegiatura y pagadores peruanos
 
 - **RETHUS eliminado.** `rethus_number` era el Registro Único Nacional del Talento Humano en Salud, **colombiano**. En Perú el ejercicio se habilita por colegiatura en el colegio de cada profesión, así que el modelo pasa de un campo a dos: **`professional_college`** (qué colegio) y **`professional_registry_number`** (qué número). Un campo único no puede representarlo sin perder el emisor. Migraciones `0005` (añadir + respaldo) y `0006` (eliminar), en dos pasos a propósito: es la secuencia correcta sobre una base con datos. El respaldo mueve el número heredado y marca su emisor como `RETHUS_LEGACY`, que `isKnownProfessionalRegistry` acepta para no perder profesionales cargados antes de la canonización.

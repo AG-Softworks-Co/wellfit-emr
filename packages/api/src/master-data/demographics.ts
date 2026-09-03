@@ -351,3 +351,71 @@ export function isKnownProfessionalRegistry(code: string): boolean {
     listProfessionalRegistries().some((r) => r.code === value)
   );
 }
+
+export interface UbigeoSearchResult {
+  code: string;
+  level: "department" | "province" | "district";
+  name: string;
+  /** Ruta legible: «Lima / Lima / Miraflores». */
+  path: string;
+}
+
+/**
+ * Busca ubicaciones en el nivel mas fino ingerido.
+ *
+ * Devuelve distritos si el padron esta cargado, provincias si solo llegan hasta
+ * ahi, y departamentos mientras no haya nada mas. La UI no tiene que cambiar
+ * cuando entre GAP-GEO-001: la lista se profundiza sola.
+ */
+export function searchUbigeo(query: string, limit = 20): UbigeoSearchResult[] {
+  const needle = query.trim().toLowerCase();
+  const departments = listUbigeoDepartments();
+  const departmentName = new Map(departments.map((d) => [d.code, d.name]));
+  const provinces = listUbigeoProvinces();
+  const provinceName = new Map(provinces.map((p) => [p.code, p.name]));
+  const districts = listUbigeoDistricts();
+
+  let pool: UbigeoSearchResult[];
+  if (districts.length > 0) {
+    pool = districts.map((district) => {
+      const province = provinceName.get(district.province_code) ?? "";
+      const department = departmentName.get(district.code.slice(0, 2)) ?? "";
+      return {
+        code: district.code,
+        level: "district" as const,
+        name: district.name,
+        path: [department, province, district.name].filter(Boolean).join(" / "),
+      };
+    });
+  } else if (provinces.length > 0) {
+    pool = provinces.map((province) => ({
+      code: province.code,
+      level: "province" as const,
+      name: province.name,
+      path: [departmentName.get(province.department_code), province.name]
+        .filter(Boolean)
+        .join(" / "),
+    }));
+  } else {
+    pool = departments.map((department) => ({
+      code: department.code,
+      level: "department" as const,
+      name: department.name,
+      path: department.name,
+    }));
+  }
+
+  const matches = needle
+    ? pool.filter(
+        (entry) =>
+          entry.path.toLowerCase().includes(needle) ||
+          entry.code.startsWith(needle)
+      )
+    : pool;
+
+  return matches.sort((a, b) => a.path.localeCompare(b.path)).slice(0, limit);
+}
+
+export function getUbigeoLabel(code: string): string | undefined {
+  return searchUbigeo(code, 1).find((entry) => entry.code === code)?.path;
+}

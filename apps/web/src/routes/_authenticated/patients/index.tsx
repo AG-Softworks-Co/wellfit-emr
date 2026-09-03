@@ -165,12 +165,8 @@ function PatientForm({
 
   const { data: municipalitiesData, isLoading: municipalitiesLoading } =
     useQuery(
-      orpc.ripsReference.listEntries.queryOptions({
-        input: {
-          tableName: "Municipio",
-          limit: 20,
-          search: municipalitySearch || undefined,
-        },
+      orpc.masterData.searchUbigeo.queryOptions({
+        input: { limit: 20, search: municipalitySearch },
       })
     );
 
