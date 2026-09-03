@@ -17,6 +17,7 @@ function getPageTitle(pathname: string): string {
     "/medication-orders": "Prescripciones",
     "/service-requests": "Órdenes y resultados",
     "/interconsultations": "Interconsultas",
+    "/censo": "Censo y emergencia",
     "/referrals": "Referencias",
     "/incapacity-certificates": "Incapacidades",
     "/attachments": "Anexos",

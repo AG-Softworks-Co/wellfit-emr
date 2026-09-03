@@ -30,6 +30,7 @@ import { Route as AuthenticatedDataDisclosuresIndexRouteImport } from './routes/
 import { Route as AuthenticatedConsentsIndexRouteImport } from './routes/_authenticated/consents/index'
 import { Route as AuthenticatedClinicalDocumentsIndexRouteImport } from './routes/_authenticated/clinical-documents/index'
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat/index'
+import { Route as AuthenticatedCensoIndexRouteImport } from './routes/_authenticated/censo/index'
 import { Route as AuthenticatedCatalogsIndexRouteImport } from './routes/_authenticated/catalogs/index'
 import { Route as AuthenticatedAuditEventsIndexRouteImport } from './routes/_authenticated/audit-events/index'
 import { Route as AuthenticatedAttachmentsIndexRouteImport } from './routes/_authenticated/attachments/index'
@@ -191,6 +192,11 @@ const AuthenticatedClinicalDocumentsIndexRoute =
 const AuthenticatedChatIndexRoute = AuthenticatedChatIndexRouteImport.update({
   id: '/chat/',
   path: '/chat/',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedCensoIndexRoute = AuthenticatedCensoIndexRouteImport.update({
+  id: '/censo/',
+  path: '/censo/',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedCatalogsIndexRoute =
@@ -491,6 +497,7 @@ export interface FileRoutesByFullPath {
   '/attachments/': typeof AuthenticatedAttachmentsIndexRoute
   '/audit-events/': typeof AuthenticatedAuditEventsIndexRoute
   '/catalogs/': typeof AuthenticatedCatalogsIndexRoute
+  '/censo/': typeof AuthenticatedCensoIndexRoute
   '/chat/': typeof AuthenticatedChatIndexRoute
   '/clinical-documents/': typeof AuthenticatedClinicalDocumentsIndexRoute
   '/consents/': typeof AuthenticatedConsentsIndexRoute
@@ -556,6 +563,7 @@ export interface FileRoutesByTo {
   '/attachments': typeof AuthenticatedAttachmentsIndexRoute
   '/audit-events': typeof AuthenticatedAuditEventsIndexRoute
   '/catalogs': typeof AuthenticatedCatalogsIndexRoute
+  '/censo': typeof AuthenticatedCensoIndexRoute
   '/chat': typeof AuthenticatedChatIndexRoute
   '/clinical-documents': typeof AuthenticatedClinicalDocumentsIndexRoute
   '/consents': typeof AuthenticatedConsentsIndexRoute
@@ -623,6 +631,7 @@ export interface FileRoutesById {
   '/_authenticated/attachments/': typeof AuthenticatedAttachmentsIndexRoute
   '/_authenticated/audit-events/': typeof AuthenticatedAuditEventsIndexRoute
   '/_authenticated/catalogs/': typeof AuthenticatedCatalogsIndexRoute
+  '/_authenticated/censo/': typeof AuthenticatedCensoIndexRoute
   '/_authenticated/chat/': typeof AuthenticatedChatIndexRoute
   '/_authenticated/clinical-documents/': typeof AuthenticatedClinicalDocumentsIndexRoute
   '/_authenticated/consents/': typeof AuthenticatedConsentsIndexRoute
@@ -690,6 +699,7 @@ export interface FileRouteTypes {
     | '/attachments/'
     | '/audit-events/'
     | '/catalogs/'
+    | '/censo/'
     | '/chat/'
     | '/clinical-documents/'
     | '/consents/'
@@ -755,6 +765,7 @@ export interface FileRouteTypes {
     | '/attachments'
     | '/audit-events'
     | '/catalogs'
+    | '/censo'
     | '/chat'
     | '/clinical-documents'
     | '/consents'
@@ -821,6 +832,7 @@ export interface FileRouteTypes {
     | '/_authenticated/attachments/'
     | '/_authenticated/audit-events/'
     | '/_authenticated/catalogs/'
+    | '/_authenticated/censo/'
     | '/_authenticated/chat/'
     | '/_authenticated/clinical-documents/'
     | '/_authenticated/consents/'
@@ -1000,6 +1012,13 @@ declare module '@tanstack/react-router' {
       path: '/chat'
       fullPath: '/chat/'
       preLoaderRoute: typeof AuthenticatedChatIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/censo/': {
+      id: '/_authenticated/censo/'
+      path: '/censo'
+      fullPath: '/censo/'
+      preLoaderRoute: typeof AuthenticatedCensoIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/catalogs/': {
@@ -1419,6 +1438,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAttachmentsIndexRoute: typeof AuthenticatedAttachmentsIndexRoute
   AuthenticatedAuditEventsIndexRoute: typeof AuthenticatedAuditEventsIndexRoute
   AuthenticatedCatalogsIndexRoute: typeof AuthenticatedCatalogsIndexRoute
+  AuthenticatedCensoIndexRoute: typeof AuthenticatedCensoIndexRoute
   AuthenticatedChatIndexRoute: typeof AuthenticatedChatIndexRoute
   AuthenticatedClinicalDocumentsIndexRoute: typeof AuthenticatedClinicalDocumentsIndexRoute
   AuthenticatedConsentsIndexRoute: typeof AuthenticatedConsentsIndexRoute
@@ -1496,6 +1516,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAttachmentsIndexRoute: AuthenticatedAttachmentsIndexRoute,
   AuthenticatedAuditEventsIndexRoute: AuthenticatedAuditEventsIndexRoute,
   AuthenticatedCatalogsIndexRoute: AuthenticatedCatalogsIndexRoute,
+  AuthenticatedCensoIndexRoute: AuthenticatedCensoIndexRoute,
   AuthenticatedChatIndexRoute: AuthenticatedChatIndexRoute,
   AuthenticatedClinicalDocumentsIndexRoute:
     AuthenticatedClinicalDocumentsIndexRoute,

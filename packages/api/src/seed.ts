@@ -39,6 +39,7 @@ import {
   serviceRequest,
   serviceUnit,
   site,
+  triageAssessment,
   userClinicalRole,
   userPractitionerLink,
 } from "@ibt-his-platform/db/schema/clinical";
@@ -2876,6 +2877,101 @@ function localDateValue(date: Date): string {
  * Es el caso de aceptacion del modelo, asi que la demo debe poder mostrarlo sin
  * que nadie lo prepare a mano.
  */
+/**
+ * Cola de emergencia con las cuatro prioridades y un caso fuera de objetivo.
+ *
+ * La pantalla solo demuestra su valor si hay algo que este excedido: un tablero
+ * todo en verde no ensena la decision que ayuda a tomar.
+ */
+async function seedTriage(facility: FacilityContext): Promise<number> {
+  log("TRIAGE", "Creating emergency queue...");
+  const [prescriber] = await db
+    .select({ id: practitioner.id })
+    .from(practitioner)
+    .limit(1);
+  // Un episodio de emergencia por caso: reutilizar el mismo dejaria una cola
+  // con el mismo paciente cuatro veces, que en una demo parece un error.
+  const people = await db.select({ id: patient.id }).from(patient).limit(4);
+  const [unit] = await db
+    .select({ id: serviceUnit.id })
+    .from(serviceUnit)
+    .where(eq(serviceUnit.siteId, facility.siteId))
+    .limit(1);
+
+  if (!(prescriber && unit) || people.length === 0) {
+    return 0;
+  }
+
+  const open: Array<{ id: string }> = [];
+  for (const person of people) {
+    const id = crypto.randomUUID();
+    await db.insert(encounter).values({
+      careModality: "01",
+      encounterClass: "EMER",
+      encounterType: "clinical",
+      id,
+      patientId: person.id,
+      reasonForVisit: "Atencion de emergencia",
+      serviceUnitId: unit.id,
+      siteId: facility.siteId,
+      startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      status: "in-progress",
+    });
+    open.push({ id });
+  }
+
+  const now = Date.now();
+  const cases = [
+    {
+      minutesAgo: 8,
+      priority: "I",
+      reason: "Dolor toracico opresivo con sudoracion",
+      vitals: "PA 90/60 · FC 118 · SatO2 91 %",
+    },
+    {
+      minutesAgo: 34,
+      priority: "II",
+      reason: "Disnea subita en paciente asmatico",
+      vitals: "FR 28 · SatO2 93 %",
+    },
+    {
+      minutesAgo: 25,
+      priority: "III",
+      reason: "Herida cortante en antebrazo, requiere sutura",
+      vitals: "Estable, sin sangrado activo",
+    },
+    {
+      minutesAgo: 95,
+      priority: "IV",
+      reason: "Odinofagia de tres dias sin fiebre",
+      vitals: "Afebril, buen estado general",
+    },
+  ];
+
+  let created = 0;
+  for (const [index, item] of cases.entries()) {
+    const target = open[index % open.length];
+    if (!target) {
+      continue;
+    }
+    await db.insert(triageAssessment).values({
+      assessedAt: new Date(now - item.minutesAgo * 60_000),
+      assessedBy: prescriber.id,
+      createdBy: SEED_USER.id,
+      encounterId: target.id,
+      id: crypto.randomUUID(),
+      priority: item.priority,
+      reasonText: item.reason,
+      startedCareAt: null,
+      vitalsNote: item.vitals,
+    });
+    created += 1;
+  }
+
+  log("TRIAGE", `${created} pacientes clasificados`);
+  return created;
+}
+
 async function seedLocationsAndStay(
   facility: FacilityContext
 ): Promise<number> {
@@ -3451,6 +3547,7 @@ export async function runSeed(
   const operationalDemo = await seedOperationalAmbulatoryDemo(facility);
   await seedReferrals(facility);
   await seedLocationsAndStay(facility);
+  await seedTriage(facility);
   totals.appointmentsCreated += operationalDemo.appointments;
   totals.encountersCreated += operationalDemo.encounters;
 

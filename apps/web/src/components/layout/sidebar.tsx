@@ -23,6 +23,7 @@ import {
   Home,
   Landmark,
   ArrowLeftRight,
+  BedDouble,
   Mail,
   MapPin,
   MessageSquare,
@@ -84,6 +85,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         label: "Referencias",
         to: "/referrals",
       },
+      { icon: BedDouble, label: "Censo y emergencia", to: "/censo" },
       {
         icon: ClipboardList,
         label: "Incapacidades",

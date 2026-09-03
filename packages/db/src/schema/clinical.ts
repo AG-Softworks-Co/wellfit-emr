@@ -130,6 +130,44 @@ export const practitioner = sqliteTable(
  * cuelga de la sede, asi que una cama sabe siempre a que servicio y a que
  * establecimiento pertenece.
  */
+/**
+ * Clasificacion de triaje de un episodio de emergencia.
+ *
+ * Se guarda como evento con su hora, no como columna del episodio: un paciente
+ * puede reclasificarse si se deteriora, y el historial es lo que permite
+ * auditar por que espero lo que espero. El nivel vigente es el ultimo.
+ */
+export const triageAssessment = sqliteTable(
+  "triage_assessment",
+  {
+    id: text("id").primaryKey(),
+    encounterId: text("encounter_id")
+      .notNull()
+      .references(() => encounter.id, { onDelete: "cascade" }),
+    /** `I` | `II` | `III` | `IV`. */
+    priority: text("priority").notNull(),
+    reasonText: text("reason_text").notNull(),
+    /** Signos que sostienen la clasificacion, en texto libre. */
+    vitalsNote: text("vitals_note"),
+    assessedBy: text("assessed_by")
+      .notNull()
+      .references(() => practitioner.id),
+    assessedAt: requiredTimestamp("assessed_at"),
+    /** Momento en que un profesional toma al paciente. Detiene la espera. */
+    startedCareAt: timestamp("started_care_at"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // La cola: clasificados de un episodio, mas reciente primero.
+    index("triage_encounter_idx").on(table.encounterId, table.assessedAt),
+    // Pendientes de atencion.
+    index("triage_pending_idx").on(table.startedCareAt, table.priority),
+  ]
+);
+
 export const location = sqliteTable(
   "location",
   {

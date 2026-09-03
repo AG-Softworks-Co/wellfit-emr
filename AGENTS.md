@@ -200,6 +200,17 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-01 — Censo hospitalario y triaje de emergencia
+
+- **Consola operativa `/censo`**: ocupación por servicio y cola de emergencia en una pantalla. Se apoya en el historial de ubicación —los tramos abiertos dicen quién está ingresado y en qué cama—, así que existe gracias a la migración `0008` y no habría sido posible antes.
+- **Triaje peruano de cuatro prioridades** (`clinical/triage.ts`, 14 tests): I Emergencia, II Urgencia mayor, III Urgencia menor, IV No urgente. **La prioridad I no declara tiempo objetivo**: no admite espera, y poner un número ahí sugeriría que esa espera es aceptable.
+- **La cola ordena por prioridad y luego por llegada.** Ordenar solo por hora hace esperar a un infarto detrás de un resfriado; ordenar solo por prioridad deja a los IV sin atender para siempre. Una prioridad corrupta va al final, nunca al principio.
+- **`breached` es lo que hace útil la pantalla**: dice a quién ver **ya**, no quién lleva más tiempo. Verificado en vivo: un IV con 1 h 37 min de espera está **dentro** de objetivo mientras un II con 36 min **no**.
+- **La reclasificación no corrige, inserta.** `triage_assessment` es un evento con hora; un paciente que se deteriora pasó de III a I y esa secuencia es justo lo que hay que poder auditar. La vigente es la última.
+- **Componentes reutilizados y promovidos:** `SiteSelect` (ya compartido) y el nuevo `components/triage-badge.tsx` — el color de una prioridad debe significar lo mismo en toda la aplicación, y eso solo se garantiza si sale de un único sitio.
+- `occupancy` devuelve 0 % sin camas declaradas en vez de dividir entre cero: un servicio sin camas no está «lleno», y la UI no muestra «NaN %».
+- El seed crea **un episodio de emergencia por caso**: reutilizar el mismo dejaba una cola con el mismo paciente cuatro veces, que en una demo parece un error.
+
 ### 2026-09-01 — Historial de ubicación del episodio y traslado
 
 - **Cierra el hallazgo bloqueante de la auditoría de modelo.** Hasta ahora un traslado sobrescribía `encounter.service_unit_id`: funcionaba, pero **borraba que el paciente pasó por urgencias**. Sin ese rastro, «tiempo hasta paciente en cama» y la predicción de estancia no se pueden calcular.
