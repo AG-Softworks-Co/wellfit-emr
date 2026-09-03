@@ -17,10 +17,12 @@ import {
   diagnosticReport,
   documentSection,
   encounter,
+  encounterLocation,
   encounterParticipant,
   ihceBundle,
   incapacityCertificate,
   interconsultation,
+  location,
   medicationAdministration,
   medicationOrder,
   observation,
@@ -47,7 +49,7 @@ import {
   scheduleException,
 } from "@ibt-his-platform/db/schema/scheduling";
 import { createRouterClient } from "@orpc/server";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import {
   listFinancingSchemes,
   listResidenceZones,
@@ -2868,6 +2870,104 @@ function localDateValue(date: Date): string {
  * mostrar: una recien enviada esperando decision, una aceptada y atendida
  * esperando contrarreferencia, y una ya cerrada.
  */
+/**
+ * Camas y el recorrido de un episodio real: urgencias -> UCI.
+ *
+ * Es el caso de aceptacion del modelo, asi que la demo debe poder mostrarlo sin
+ * que nadie lo prepare a mano.
+ */
+async function seedLocationsAndStay(
+  facility: FacilityContext
+): Promise<number> {
+  log("LOCATIONS", "Creating beds and an emergency-to-ICU stay...");
+  const units = facility.serviceUnits;
+  const urgencias = units.find((u) => /urgen|emerg/i.test(u.name)) ?? units[0];
+  const hospital = units.find((u) => u.id !== urgencias?.id) ?? units[1];
+  if (!(urgencias && hospital)) {
+    return 0;
+  }
+
+  const beds = [
+    { code: "URG-01", kind: "bed", name: "Urgencias 1", unit: urgencias.id },
+    { code: "URG-02", kind: "bed", name: "Urgencias 2", unit: urgencias.id },
+    { code: "UCI-01", kind: "bed", name: "UCI 1", unit: hospital.id },
+    { code: "UCI-02", kind: "bed", name: "UCI 2", unit: hospital.id },
+    { code: "UCI-03", kind: "bed", name: "UCI 3", unit: hospital.id },
+  ];
+
+  const created: Record<string, string> = {};
+  for (const bed of beds) {
+    const id = crypto.randomUUID();
+    await db.insert(location).values({
+      code: bed.code,
+      id,
+      kind: bed.kind,
+      name: bed.name,
+      serviceUnitId: bed.unit,
+      siteId: facility.siteId,
+      status: "available",
+    });
+    created[bed.code] = id;
+  }
+
+  // Un episodio ABIERTO: un tramo de ubicacion vigente sobre un episodio
+  // cerrado seria incoherente, y es justo lo que `validateTransfer` prohibe.
+  const [target] = await db
+    .select({ id: encounter.id })
+    .from(encounter)
+    .where(isNull(encounter.endedAt))
+    .limit(1);
+  if (!target) {
+    log("LOCATIONS", "Sin episodios abiertos: no se siembra recorrido.");
+    return beds.length;
+  }
+
+  // Tramo cerrado en urgencias y tramo vigente en UCI, sobre el MISMO episodio.
+  const now = Date.now();
+  const admitted = new Date(now - 9 * 60 * 60 * 1000);
+  const movedAt = new Date(now - 5 * 60 * 60 * 1000);
+
+  await db.insert(encounterLocation).values({
+    encounterId: target.id,
+    endedAt: movedAt,
+    id: crypto.randomUUID(),
+    locationId: created["URG-01"] ?? null,
+    reason: "Ingreso por dolor toracico",
+    recordedBy: SEED_USER.id,
+    serviceUnitId: urgencias.id,
+    startedAt: admitted,
+  });
+  await db.insert(encounterLocation).values({
+    encounterId: target.id,
+    endedAt: null,
+    id: crypto.randomUUID(),
+    locationId: created["UCI-01"] ?? null,
+    reason: "Indicacion de monitoreo continuo",
+    recordedBy: SEED_USER.id,
+    serviceUnitId: hospital.id,
+    startedAt: movedAt,
+  });
+  if (created["URG-01"]) {
+    await db
+      .update(location)
+      .set({ status: "available" })
+      .where(eq(location.id, created["URG-01"]));
+  }
+  if (created["UCI-01"]) {
+    await db
+      .update(location)
+      .set({ status: "occupied" })
+      .where(eq(location.id, created["UCI-01"]));
+  }
+  await db
+    .update(encounter)
+    .set({ serviceUnitId: hospital.id })
+    .where(eq(encounter.id, target.id));
+
+  log("LOCATIONS", `${beds.length} camas y un recorrido urgencias -> UCI`);
+  return beds.length;
+}
+
 async function seedReferrals(facility: FacilityContext): Promise<number> {
   log("REFERRALS", "Creating cross-site referrals...");
   const [origin, destination] = facility.sites;
@@ -3350,6 +3450,7 @@ export async function runSeed(
 
   const operationalDemo = await seedOperationalAmbulatoryDemo(facility);
   await seedReferrals(facility);
+  await seedLocationsAndStay(facility);
   totals.appointmentsCreated += operationalDemo.appointments;
   totals.encountersCreated += operationalDemo.encounters;
 

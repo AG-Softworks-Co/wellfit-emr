@@ -200,6 +200,16 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-01 — Historial de ubicación del episodio y traslado
+
+- **Cierra el hallazgo bloqueante de la auditoría de modelo.** Hasta ahora un traslado sobrescribía `encounter.service_unit_id`: funcionaba, pero **borraba que el paciente pasó por urgencias**. Sin ese rastro, «tiempo hasta paciente en cama» y la predicción de estancia no se pueden calcular.
+- **Dos tablas nuevas** (migración `0008`, puramente aditiva): `location` —cama, sala, consultorio, con código único por sede y estado— y `encounter_location`, el tramo de estancia con `started_at`/`ended_at`. El tramo vigente es el que tiene `ended_at` nulo.
+- **El traslado es una operación de primera clase.** `encounterLocations.transfer` cierra el tramo, abre el siguiente, mueve servicio y clase, y libera u ocupa la cama — todo en **una transacción**. **Nunca toca `encounter.ended_at` ni `encounter.status`**: ahí es donde la regla R—02 se cumple o se rompe.
+- **Lógica pura y probada** (`clinical/encounter-transfer.ts`, 15 tests): rechaza trasladar un episodio cerrado —un traslado no reabre, si el paciente vuelve es otro episodio—, a la misma ubicación, con fecha anterior al tramo vigente o futura. Cambiar de cama dentro del mismo servicio **sí** es un traslado. `stayMinutesByUnit` acumula estancia por servicio, incluso si el paciente vuelve al mismo.
+- **Prueba de integración que fija R—02** (`encounter-transfer.integration.test.ts`, 5 tests contra SQLite en memoria): tras el traslado el episodio sigue `in-progress` con `ended_at` nulo, el recorrido queda sin huecos, las camas cambian de estado y **dos traslados seguidos dejan un solo tramo abierto** — un paciente no puede estar en dos sitios a la vez. Sin esta prueba, un refactor podía reintroducir el cierre y todo seguiría en verde.
+- **Pestaña «Recorrido»** en el detalle de la atención: línea de tiempo con minutos por tramo, cama y motivo, más el formulario de traslado con previsualización. Existe para dar **alternativa visible al «cerrar y reagendar»** que la gestión del cambio va a pedir: sin esta pantalla la petición vuelve siempre, porque no habría otra forma de mover al paciente.
+- El seed crea cinco camas y un recorrido real urgencias → UCI sobre un episodio **abierto**.
+
 ### 2026-09-01 — Referencia y contrarreferencia entre sedes
 
 - **Módulo nuevo.** Hasta ahora las derivaciones vivían **dentro** de una atención (`interconsultation`): no había forma de mover un paciente de una sede a otra, que es justo lo que IBT necesita al operar dos clínicas con un mismo sistema. Tabla `referral`, migración `0007`.

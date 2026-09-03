@@ -123,6 +123,83 @@ export const practitioner = sqliteTable(
  * (`counter_referral_summary`) es lo que cierra el circuito — sin ella quien
  * refirio nunca sabe que paso con su paciente.
  */
+/**
+ * Ubicacion fisica: sala, consultorio o cama.
+ *
+ * Vocabulario FHIR `Location`. Cuelga de la unidad de servicio, que a su vez
+ * cuelga de la sede, asi que una cama sabe siempre a que servicio y a que
+ * establecimiento pertenece.
+ */
+export const location = sqliteTable(
+  "location",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    /** Codigo operativo: «UCI-03», «CE-201». */
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    /** `bed` | `room` | `ward` | `office`. */
+    kind: text("kind").notNull().default("bed"),
+    /** `available` | `occupied` | `maintenance` | `blocked`. */
+    status: text("status").notNull().default("available"),
+    active: integer("active", { mode: "boolean" }).default(true).notNull(),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("location_site_code_idx").on(table.siteId, table.code),
+    index("location_unit_status_idx").on(table.serviceUnitId, table.status),
+  ]
+);
+
+/**
+ * Donde estuvo el paciente y cuando, dentro de un mismo episodio.
+ *
+ * Sin esta tabla un traslado sobrescribe `encounter.service_unit_id` y borra
+ * que el paciente paso por urgencias. Con ella, el traslado es cerrar un tramo
+ * y abrir el siguiente — nunca cerrar el episodio (R—02).
+ *
+ * Es tambien la materia prima de «tiempo hasta paciente en cama» y de la
+ * prediccion de estancia: ambas necesitan la linea de tiempo real.
+ */
+export const encounterLocation = sqliteTable(
+  "encounter_location",
+  {
+    id: text("id").primaryKey(),
+    encounterId: text("encounter_id")
+      .notNull()
+      .references(() => encounter.id, { onDelete: "cascade" }),
+    serviceUnitId: text("service_unit_id")
+      .notNull()
+      .references(() => serviceUnit.id),
+    /** Cama o sala concreta. Nulo cuando el servicio no gestiona camas. */
+    locationId: text("location_id").references(() => location.id),
+    startedAt: requiredTimestamp("started_at"),
+    /** Nulo mientras el paciente sigue ahi: es el tramo vigente. */
+    endedAt: timestamp("ended_at"),
+    /** Motivo del traslado que abrio este tramo. */
+    reason: text("reason"),
+    recordedBy: text("recorded_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // La consulta que sostiene el timeline del episodio.
+    index("encounter_location_encounter_idx").on(
+      table.encounterId,
+      table.startedAt
+    ),
+    // Censo: quien esta ahora en cada servicio.
+    index("encounter_location_open_idx").on(table.serviceUnitId, table.endedAt),
+    index("encounter_location_location_idx").on(table.locationId),
+  ]
+);
+
 export const referral = sqliteTable(
   "referral",
   {

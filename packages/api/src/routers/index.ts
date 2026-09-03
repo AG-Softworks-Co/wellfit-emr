@@ -12,6 +12,7 @@ import { clinicalRecordsRouter } from "./clinical-records";
 import { consentsRouter } from "./consents";
 import { coverageRouter } from "./coverage";
 import { dashboardRouter } from "./dashboard";
+import { encounterLocationsRouter } from "./encounter-locations";
 import { encounterParticipantsRouter } from "./encounter-participants";
 import { encountersRouter } from "./encounters";
 import { facilitiesRouter } from "./facilities";
@@ -56,6 +57,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   consents: typeof consentsRouter;
   coverage: typeof coverageRouter;
   dashboard: typeof dashboardRouter;
+  encounterLocations: typeof encounterLocationsRouter;
   encounterParticipants: typeof encounterParticipantsRouter;
   encounters: typeof encountersRouter;
   facilities: typeof facilitiesRouter;
@@ -96,6 +98,7 @@ export const appRouter: AppRouter = {
   consents: consentsRouter,
   dashboard: dashboardRouter,
   coverage: coverageRouter,
+  encounterLocations: encounterLocationsRouter,
   encounterParticipants: encounterParticipantsRouter,
   encounters: encountersRouter,
   facilities: facilitiesRouter,

@@ -22,6 +22,7 @@ import {
 import {
   Activity,
   AlertTriangle,
+  BedDouble,
   ClipboardList,
   Eye,
   FileCheck,
@@ -63,6 +64,7 @@ import { EncounterParticipantsTab } from "./-components/encounter-participants-t
 import { EvolutionTab } from "./-components/evolution-tab";
 import { IncapacityCertificatesTab } from "./-components/incapacity-certificates-tab";
 import { InterconsultationsTab } from "./-components/interconsultations-tab";
+import { LocationTimelineTab } from "./-components/location-timeline-tab";
 import { MedicationAdministrationsTab } from "./-components/medication-administrations-tab";
 import { MedicationOrdersTab } from "./-components/medication-orders-tab";
 import { ObservationsTab } from "./-components/observations-tab";
@@ -76,6 +78,7 @@ const TABS = [
   { id: "procedures", label: "Procedimientos", icon: Scissors },
   { id: "evolution", label: "Evolución", icon: FileText },
   { id: "participants", label: "Participantes", icon: Users },
+  { id: "locations", label: "Recorrido", icon: BedDouble },
   { id: "billingItems", label: "Facturación", icon: ReceiptText },
   { id: "medicationOrders", label: "Medicamentos", icon: Pill },
   { id: "medicationAdministrations", label: "Administraciones", icon: Syringe },
@@ -495,6 +498,12 @@ function EncounterDetailPage() {
             <EvolutionTab
               encounterId={encounterId}
               patientId={encounter?.patientId ?? ""}
+            />
+          </TabsPanel>
+          <TabsPanel value="locations">
+            <LocationTimelineTab
+              encounterId={encounterId}
+              siteId={encounter?.siteId ?? ""}
             />
           </TabsPanel>
           <TabsPanel value="participants">

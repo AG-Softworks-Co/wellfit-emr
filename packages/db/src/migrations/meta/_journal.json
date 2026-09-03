@@ -57,6 +57,13 @@
       "when": 1788472662389,
       "tag": "0007_gorgeous_roulette",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1788475714694,
+      "tag": "0008_dry_meteorite",
+      "breakpoints": true
     }
   ]
 }
