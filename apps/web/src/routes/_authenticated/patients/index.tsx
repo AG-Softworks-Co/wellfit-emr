@@ -21,6 +21,9 @@ import {
 } from "@wellfit-emr/ui/components/select";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Eye,
   FileUp,
@@ -32,11 +35,10 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
 import { DataTable } from "@/components/data-table";
-import { PageHeader } from "@/components/page-header";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
@@ -102,6 +104,12 @@ const ZONE_LABELS: Record<string, string> = {
   "01": "Rural",
   "02": "Urbano",
 };
+
+function getInitials(firstName: string, lastName1: string): string {
+  const first = firstName.trim().charAt(0);
+  const last = lastName1.trim().charAt(0);
+  return `${first}${last}`.toUpperCase() || "–";
+}
 
 const PATIENT_PDF_AUTOFILL_MAX_SIZE_BYTES = 20 * 1024 * 1024;
 const PATIENT_PDF_AUTOFILL_FIELD_NAMES = [
@@ -866,6 +874,17 @@ function PatientsListPage() {
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [showForm, setShowForm] = useState(false);
   const [editingPatient, setEditingPatient] = useState<PatientRow | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const pendingDeleteTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (pendingDeleteTimer.current !== null) {
+        window.clearTimeout(pendingDeleteTimer.current);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     document.title = "Pacientes | IBT";
@@ -911,7 +930,7 @@ function PatientsListPage() {
 
   const columns = [
     {
-      header: "Nombre completo",
+      header: "Paciente",
       accessor: (row: {
         firstName: string;
         middleName: string | null;
@@ -919,15 +938,25 @@ function PatientsListPage() {
         lastName2: string | null;
         deceasedAt: Date | string | null;
       }) => (
-        <span className="inline-flex items-center gap-1.5">
-          {row.firstName}
-          {row.middleName ? ` ${row.middleName}` : ""} {row.lastName1}
-          {row.lastName2 ? ` ${row.lastName2}` : ""}
-          {row.deceasedAt && (
-            <span className="inline-flex border border-red-200 bg-red-50 px-1.5 py-0.5 font-medium text-[10px] text-red-700">
-              Fallecido
+        <span className="inline-flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground text-xs"
+          >
+            {getInitials(row.firstName, row.lastName1)}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium">
+              {row.firstName}
+              {row.middleName ? ` ${row.middleName}` : ""} {row.lastName1}
+              {row.lastName2 ? ` ${row.lastName2}` : ""}
             </span>
-          )}
+            {row.deceasedAt && (
+              <span className="mt-0.5 inline-flex border border-red-200 bg-red-50 px-1.5 py-px font-medium text-[10px] text-red-700">
+                Fallecido
+              </span>
+            )}
+          </span>
         </span>
       ),
     },
@@ -936,26 +965,39 @@ function PatientsListPage() {
       accessor: (row: {
         primaryDocumentType: string;
         primaryDocumentNumber: string;
-      }) => `${row.primaryDocumentType} ${row.primaryDocumentNumber}`,
+      }) => (
+        <span>
+          <span className="block font-medium tabular-nums">
+            {row.primaryDocumentNumber}
+          </span>
+          <span className="block text-[11px] text-muted-foreground">
+            {DOCUMENT_TYPE_LABELS[row.primaryDocumentType] ??
+              row.primaryDocumentType}
+          </span>
+        </span>
+      ),
     },
     {
-      header: "Fecha nacimiento",
-      accessor: (row: { birthDate: Date }) =>
-        new Date(row.birthDate).toLocaleDateString("es-CO", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }),
-    },
-    {
-      header: "Edad",
+      header: "Nacimiento",
       accessor: (row: { birthDate: Date }) => (
-        <span className="tabular-nums">{calculateAge(row.birthDate)}</span>
+        <span>
+          <span className="block">
+            {new Date(row.birthDate).toLocaleDateString("es-CO", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })}
+          </span>
+          <span className="block text-[11px] text-muted-foreground tabular-nums">
+            {calculateAge(row.birthDate)} años
+          </span>
+        </span>
       ),
     },
     {
       header: "Sexo",
-      accessor: (row: { sexAtBirth: string }) => row.sexAtBirth,
+      accessor: (row: { sexAtBirth: string }) =>
+        SEX_AT_BIRTH_LABELS[row.sexAtBirth] ?? row.sexAtBirth,
     },
     {
       header: "Acciones",
@@ -988,15 +1030,42 @@ function PatientsListPage() {
             <Pencil size={12} />
           </Button>
           <Button
-            aria-label="Eliminar paciente"
-            className="hover:bg-red-50 hover:text-red-700"
+            aria-label={
+              pendingDeleteId === row.id
+                ? "Confirmar eliminación del paciente"
+                : "Eliminar paciente"
+            }
+            className={
+              pendingDeleteId === row.id
+                ? "bg-red-600 text-white shadow-sm hover:bg-red-700 hover:text-white"
+                : "hover:bg-red-50 hover:text-red-700"
+            }
             disabled={deleteMutation.isPending}
             onClick={() => {
-              if (confirm("¿Eliminar este paciente permanentemente?")) {
+              if (pendingDeleteId === row.id) {
+                if (pendingDeleteTimer.current !== null) {
+                  window.clearTimeout(pendingDeleteTimer.current);
+                  pendingDeleteTimer.current = null;
+                }
+                setPendingDeleteId(null);
                 deleteMutation.mutate({ id: row.id });
+                return;
               }
+              setPendingDeleteId(row.id);
+              if (pendingDeleteTimer.current !== null) {
+                window.clearTimeout(pendingDeleteTimer.current);
+              }
+              pendingDeleteTimer.current = window.setTimeout(() => {
+                setPendingDeleteId(null);
+                pendingDeleteTimer.current = null;
+              }, 3000);
             }}
             size="icon-xs"
+            title={
+              pendingDeleteId === row.id
+                ? "Clic de nuevo para confirmar"
+                : "Eliminar paciente"
+            }
             variant="ghost"
           >
             <Trash2 size={12} />
@@ -1014,11 +1083,36 @@ function PatientsListPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        actions={
-          canCreatePatient ? (
+      <div className="border-border/60 border-b bg-card/90 px-6 pt-5 pb-4 shadow-sm backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex size-10 items-center justify-center rounded-sm text-white shadow-md"
+              style={{
+                background: "linear-gradient(135deg, #002642 0%, #00509e 100%)",
+              }}
+            >
+              <Users size={20} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="font-semibold text-2xl text-foreground/90 tracking-tight">
+                  Pacientes
+                </h1>
+                {typeof data?.total === "number" && (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-[11px] text-primary tabular-nums">
+                    {data.total}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-muted-foreground text-sm">
+                Gestión de pacientes del sistema
+              </p>
+            </div>
+          </div>
+          {canCreatePatient && (
             <Button
-              className="gap-1.5 shadow-md"
+              className="min-w-36 justify-center gap-1.5 shadow-md"
               onClick={() => {
                 if (showForm) {
                   handleCancelForm();
@@ -1027,17 +1121,105 @@ function PatientsListPage() {
                 }
               }}
               size="sm"
+              variant={showForm ? "destructive" : "default"}
             >
-              <Plus size={15} />
+              {showForm ? <X size={15} /> : <Plus size={15} />}
               {showForm ? "Cancelar" : "Nuevo paciente"}
             </Button>
-          ) : undefined
-        }
-        description="Gestión de pacientes del sistema"
-        icon={Users}
-        iconBgClass="bg-blue-50 text-blue-600"
-        title="Pacientes"
-      />
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-sm border bg-background px-3 shadow-sm transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 sm:max-w-md">
+            <Search className="shrink-0 text-muted-foreground" size={16} />
+            <Input
+              aria-label="Buscar pacientes"
+              className="h-full border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setOffset(0);
+              }}
+              placeholder="Buscar por nombre o documento…"
+              value={search}
+            />
+            {search && (
+              <Button
+                aria-label="Limpiar búsqueda"
+                className="size-6 shrink-0"
+                onClick={() => {
+                  setSearch("");
+                  setOffset(0);
+                }}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <X size={12} />
+              </Button>
+            )}
+          </div>
+          <div className="flex h-10 items-center gap-1.5 rounded-sm border bg-background px-2.5 shadow-sm">
+            <ArrowUpDown className="shrink-0 text-muted-foreground" size={14} />
+            <span className="hidden text-muted-foreground text-xs md:inline">
+              Ordenar
+            </span>
+            <Select
+              onValueChange={(v) => {
+                setSortBy(v as typeof sortBy);
+                setOffset(0);
+              }}
+              value={sortBy}
+            >
+              <SelectTrigger className="h-7 w-28 border-0 bg-transparent text-xs shadow-none focus:ring-0">
+                <SelectValue>
+                  {sortBy === "createdAt"
+                    ? "Creación"
+                    : sortBy === "firstName"
+                      ? "Nombre"
+                      : sortBy === "lastName1"
+                        ? "Apellido"
+                        : sortBy === "birthDate"
+                          ? "Nacimiento"
+                          : sortBy}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="createdAt">Creación</SelectItem>
+                <SelectItem value="firstName">Nombre</SelectItem>
+                <SelectItem value="lastName1">Apellido</SelectItem>
+                <SelectItem value="birthDate">Nacimiento</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              aria-label={
+                sortDirection === "asc"
+                  ? "Ordenar descendente"
+                  : "Ordenar ascendente"
+              }
+              className="size-7"
+              onClick={() => {
+                setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
+                setOffset(0);
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              {sortDirection === "asc" ? (
+                <ArrowUp size={14} />
+              ) : (
+                <ArrowDown size={14} />
+              )}
+            </Button>
+          </div>
+          {querySearch && (
+            <span className="text-muted-foreground text-xs">
+              Resultados para{" "}
+              <span className="font-semibold text-foreground">
+                “{querySearch}”
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
 
       {showForm && (
         <PatientForm
@@ -1049,78 +1231,6 @@ function PatientsListPage() {
       )}
 
       <div className="px-6">
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2.5 shadow-md">
-          <div className="flex items-center gap-2 rounded-sm border bg-background px-2.5 py-1.5">
-            <Search className="text-muted-foreground" size={14} />
-            <Input
-              className="h-6 max-w-xs border-0 bg-transparent p-0 text-xs focus-visible:ring-0"
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setOffset(0);
-              }}
-              placeholder="Buscar por nombre o documento..."
-              value={search}
-            />
-            {search && (
-              <Button
-                aria-label="Limpiar búsqueda"
-                className="size-5"
-                onClick={() => {
-                  setSearch("");
-                  setOffset(0);
-                }}
-                size="icon-xs"
-                variant="ghost"
-              >
-                <X size={10} />
-              </Button>
-            )}
-          </div>
-          <Select
-            onValueChange={(v) => {
-              setSortBy(v as typeof sortBy);
-              setOffset(0);
-            }}
-            value={sortBy}
-          >
-            <SelectTrigger className="h-8 w-36 bg-background text-xs">
-              <SelectValue>
-                {sortBy === "createdAt"
-                  ? "Creación"
-                  : sortBy === "firstName"
-                    ? "Nombre"
-                    : sortBy === "lastName1"
-                      ? "Apellido"
-                      : sortBy === "birthDate"
-                        ? "Nacimiento"
-                        : sortBy}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="createdAt">Creación</SelectItem>
-              <SelectItem value="firstName">Nombre</SelectItem>
-              <SelectItem value="lastName1">Apellido</SelectItem>
-              <SelectItem value="birthDate">Nacimiento</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button
-            aria-label={
-              sortDirection === "asc"
-                ? "Ordenar descendente"
-                : "Ordenar ascendente"
-            }
-            className="h-8 w-8"
-            onClick={() => {
-              setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
-              setOffset(0);
-            }}
-            size="icon-xs"
-            variant="outline"
-          >
-            {sortDirection === "asc" ? "↑" : "↓"}
-          </Button>
-        </div>
-
         <DataTable
           columns={columns}
           data={data?.patients ?? []}
