@@ -1,10 +1,15 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { encounter } from "@wellfit-emr/db/schema/clinical";
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import { appointment, encounter } from "@wellfit-emr/db/schema/clinical";
+import { and, asc, count, desc, eq, like, notInArray, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { recordAuthorizationSuccess } from "../security/audit";
+import type { Context } from "../context";
+import { cancelPendingNotificationsSafe } from "../notifications/enqueue";
+import {
+  recordAuditEventSafe,
+  recordAuthorizationSuccess,
+} from "../security/audit";
 import {
   requirePatientAccess,
   requireSiteOrPatientListScope,
@@ -334,6 +339,53 @@ const updateEncounterProcedure = permissionProcedure(
     return updatedEncounter;
   });
 
+/**
+ * Cerrar la atención cierra también la cita que la originó (`appointment.encounterId`).
+ *
+ * Sin esto la cita se quedaba «en sala» y había que marcarla a mano: el
+ * contador de atendidas dependía de disciplina manual, no del sistema. UPDATE
+ * condicional (mismo patrón que `appointments.cancel`): solo avanza desde
+ * estados no terminales, así una cita cancelada o marcada como inasistencia
+ * no se pisa, y es idempotente (un segundo cierre no hace nada). Reutiliza los
+ * hooks existentes de `appointments.complete` (anular avisos pendientes +
+ * auditoría `appointment.complete`); no se encola aviso de finalización.
+ *
+ * Divergencia intencional vs `appointments.complete`: ese endpoint exige
+ * check-in previo (`checked-in`/`in-progress`) porque lo acciona el mostrador;
+ * aquí el cierre clínico ES la evidencia de que la atención ocurrió, así que
+ * avanza desde cualquier estado no terminal. El cierre exige
+ * `encounters.write` + alcance de encuentro (superconjunto de lo que pide
+ * `appointments.complete`: `patients.write` + alcance de paciente/sede), de
+ * modo que quien puede cerrar podía completar a mano de todos modos.
+ *
+ * El `patientId` en el WHERE es defensa en profundidad: el vínculo
+ * cita↔atención ya viene autorizado por el `encounterScopedProcedure`, pero
+ * así un `encounterId` reutilizado entre pacientes nunca completa la cita
+ * ajena.
+ */
+async function advanceAppointmentForEncounter(
+  context: Context,
+  closedEncounter: { id: string; patientId: string }
+): Promise<{ id: string } | null> {
+  const [advanced] = await context.db
+    .update(appointment)
+    .set({ status: "completed" })
+    .where(
+      and(
+        eq(appointment.encounterId, closedEncounter.id),
+        eq(appointment.patientId, closedEncounter.patientId),
+        notInArray(appointment.status, ["cancelled", "completed", "no-show"])
+      )
+    )
+    .returning({ id: appointment.id });
+
+  return advanced ?? null;
+}
+
+const closeEncounterResponseSchema = encounterSchema.extend({
+  appointmentAdvanced: z.boolean(),
+});
+
 const closeEncounterProcedure = permissionProcedure(
   PERMISSIONS.ENCOUNTERS_WRITE
 )
@@ -344,7 +396,7 @@ const closeEncounterProcedure = permissionProcedure(
       (input) => (input as z.infer<typeof closeEncounterSchema>).id
     )
   )
-  .output(encounterSchema)
+  .output(closeEncounterResponseSchema)
   .handler(async ({ context, input }) => {
     const [closedEncounter] = await context.db
       .update(encounter)
@@ -361,7 +413,42 @@ const closeEncounterProcedure = permissionProcedure(
       });
     }
 
-    return closedEncounter;
+    // El cierre clínico ya quedó guardado y es el acto importante: si avanzar
+    // la cita falla, no se revierte (la cita se completa a mano después).
+    // El try cubre SOLO el UPDATE de la cita (única operación que puede
+    // lanzar: los wrappers safe de abajo nunca lanzan). Ante fallo se audita
+    // y se devuelve `appointmentAdvanced: false` para que el cliente lo vea.
+    let advanced: { id: string } | null;
+    try {
+      advanced = await advanceAppointmentForEncounter(context, closedEncounter);
+    } catch {
+      recordAuditEventSafe(context, {
+        actionCode: "appointment.complete",
+        entityId: closedEncounter.id,
+        entityType: "appointment",
+        patientId: closedEncounter.patientId,
+        reasonCode: "encounter_close_advance_failed",
+        resultCode: "failed",
+      });
+      return { ...closedEncounter, appointmentAdvanced: false };
+    }
+
+    if (!advanced) {
+      return { ...closedEncounter, appointmentAdvanced: false };
+    }
+
+    // La atención terminó: ningún aviso pendiente de esta cita aplica ya.
+    await cancelPendingNotificationsSafe(context, advanced.id);
+
+    recordAuditEventSafe(context, {
+      actionCode: "appointment.complete",
+      entityId: advanced.id,
+      entityType: "appointment",
+      patientId: closedEncounter.patientId,
+      resultCode: "success",
+    });
+
+    return { ...closedEncounter, appointmentAdvanced: true };
   });
 
 const deleteEncounterProcedure = permissionProcedure(

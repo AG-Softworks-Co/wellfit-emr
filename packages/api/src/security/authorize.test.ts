@@ -461,6 +461,73 @@ describe("requirePatientAccess — horizontal scope (BOLA)", () => {
     careSpy.mockRestore();
   });
 
+  test("site-bound receptionist reaches a brand-new patient for the first appointment (lote 5.2)", async () => {
+    // Círculo "sin vínculo no hay primera cita": el vínculo con la sede nace
+    // de la primera cita/atención, así que exigirlo antes bloqueaba agendar al
+    // paciente recién registrado para todo rol ligado a una sede (el montaje
+    // normal de una IPS). Un paciente sin citas ni atenciones no tiene
+    // información clínica en ninguna sede: alcanzable no es enumerable.
+    const reception = actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+      siteId: "site-a",
+      userId: "reception-site-a",
+    });
+    expect(patientMatchesActorHorizontalScope(reception, [])).toBe(true);
+
+    // El portal del paciente sigue sin alcance hasta el vínculo titular.
+    const portal = actorFromRoleMatrix(CLINICAL_ROLES.PATIENT_PORTAL, {
+      userId: "portal-user",
+    });
+    expect(patientMatchesActorHorizontalScope(portal, [])).toBe(false);
+
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(reception);
+    const careSpy = mockPatientCareSiteLinks([]);
+
+    const actor = await requirePatientAccess(
+      createContextWithSession(
+        createPatientAccessDb({ patientId: "patient-new", exists: true })
+      ),
+      "patient-new",
+      "write"
+    );
+    expect(actor).toBe(reception);
+
+    getActorSpy.mockRestore();
+    careSpy.mockRestore();
+  });
+
+  test("site-bound actor with empty site list cannot reach even a linkless patient (fail-closed)", async () => {
+    const emptyScopeActor = {
+      ...actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION, {
+        siteId: "site-a",
+        userId: "reception-empty-scope",
+      }),
+      siteScope: { kind: "sites" as const, siteIds: [] as string[] },
+    };
+    expect(patientMatchesActorHorizontalScope(emptyScopeActor, [])).toBe(false);
+
+    const getActorSpy = spyOn(
+      accessContext,
+      "getActorAccessContext"
+    ).mockResolvedValue(emptyScopeActor);
+    const careSpy = mockPatientCareSiteLinks([]);
+
+    await expectForbiddenAsync(() =>
+      requirePatientAccess(
+        createContextWithSession(
+          createPatientAccessDb({ patientId: "patient-new", exists: true })
+        ),
+        "patient-new",
+        "read"
+      )
+    );
+
+    getActorSpy.mockRestore();
+    careSpy.mockRestore();
+  });
+
   test("patient_portal role is denied until titular binding exists", async () => {
     const portal = actorFromRoleMatrix(CLINICAL_ROLES.PATIENT_PORTAL, {
       userId: "portal-user",

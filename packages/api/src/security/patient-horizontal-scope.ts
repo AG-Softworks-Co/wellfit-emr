@@ -5,7 +5,7 @@ import {
   site,
 } from "@wellfit-emr/db/schema/clinical";
 import type { SQL } from "drizzle-orm";
-import { and, eq, exists, inArray, or } from "drizzle-orm";
+import { and, eq, exists, inArray, notExists, or } from "drizzle-orm";
 
 import type { Context } from "../context";
 import type { ActorAccessContext } from "./access-context";
@@ -60,8 +60,32 @@ export function patientMatchesActorHorizontalScope(
     );
   }
 
+  /**
+   * Paciente sin ninguna atención ni cita: es alcanzable solo si el actor
+   * tiene al menos una sede asignada.
+   *
+   * El vínculo con la sede nace de la primera cita o atención, así que
+   * exigirlo antes de crearla dejaba un círculo cerrado: Admisión registraba
+   * al paciente y acto seguido no podía agendarle la primera cita. Bloqueaba
+   * justo el caso más común — el paciente nuevo — para todo rol ligado a una
+   * sede, que es el montaje normal de una IPS.
+   *
+   * No abre nada: un paciente sin citas ni atenciones no tiene información
+   * clínica en ninguna sede (nada que enumerar cross-sede), y el permiso
+   * (`patients.read` / `patients.write`) se sigue exigiendo aparte. En cuanto
+   * existe la primera cita, el vínculo queda creado y vuelve a mandar el
+   * alcance por sede de aquí abajo. Es la misma regla que ya aplicaba el actor
+   * con alcance de organización. El portal del paciente sigue denegado arriba
+   * hasta el vínculo titular.
+   *
+   * Un actor site-bound con `siteIds: []` no tiene sede a la que pertenecer:
+   * devolver `true` aquí sería fail-open (cualquier paciente sin vínculos
+   * quedaría alcanzable). Se exige al menos una sede asignada.
+   */
   if (careLinks.length === 0) {
-    return false;
+    return (
+      actor.siteScope.kind === "sites" && actor.siteScope.siteIds.length > 0
+    );
   }
 
   return careLinks.some((link) => actorCanAccessSiteLocal(actor, link.siteId));
@@ -112,7 +136,17 @@ export interface PatientListScopeFilter {
   siteIds: readonly string[] | null;
 }
 
-/** Drizzle condition: patient row has encounter or appointment in list scope. */
+/** Drizzle condition: patient row has encounter or appointment in list scope.
+ *
+ * Rama `siteIds`: además del `EXISTS` en las sedes del actor, incluye a los
+ * pacientes SIN NINGÚN vínculo asistencial (`NOT EXISTS` en ambas tablas).
+ * Sin vínculos no hay sede a la que pertenezcan, luego no hay fuga
+ * cross-sede; es la contrapartida en listado de
+ * `patientMatchesActorHorizontalScope` (acceso directo), que ya abre ese
+ * caso para que Admisión pueda agendar la primera cita al recién registrado.
+ * Con vínculos solo en otra sede siguen excluidos (el `EXISTS` no matchea y
+ * el `NOT EXISTS` es falso).
+ */
 export function patientInListScopeCondition(
   db: Context["db"],
   filter: PatientListScopeFilter
@@ -141,6 +175,20 @@ export function patientInListScopeCondition(
               inArray(appointment.siteId, siteIds)
             )
           )
+      ),
+      and(
+        notExists(
+          db
+            .select({ patientId: encounter.patientId })
+            .from(encounter)
+            .where(eq(encounter.patientId, patient.id))
+        ),
+        notExists(
+          db
+            .select({ patientId: appointment.patientId })
+            .from(appointment)
+            .where(eq(appointment.patientId, patient.id))
+        )
       )
     );
   }

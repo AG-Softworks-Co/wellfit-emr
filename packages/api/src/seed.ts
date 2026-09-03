@@ -552,7 +552,10 @@ async function createFacilities(): Promise<FacilityContext> {
       id: crypto.randomUUID(),
       practitionerId: created.id,
       organizationId: org.id,
-      siteId: index % 2 === 0 ? site.id : siteSur.id,
+      // Los 4 primeros profesionales llevan parrilla demo en la sede Norte
+      // (`createSchedulingData`): `schedules.create` exige rol vigente en la
+      // sede, así que su rol queda ahí. El resto alterna sedes para la demo.
+      siteId: index < 4 || index % 2 === 0 ? site.id : siteSur.id,
       roleCode: p.specialty,
       startAt: new Date("2024-01-01T08:00:00-05:00"),
     });

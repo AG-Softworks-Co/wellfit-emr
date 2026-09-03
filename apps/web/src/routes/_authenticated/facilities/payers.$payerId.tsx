@@ -20,8 +20,10 @@ import { Skeleton } from "@wellfit-emr/ui/components/skeleton";
 import { Building2, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-
+import { EapbPicker } from "@/components/eapb-picker";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate } from "@/components/permission-gate";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -152,6 +154,15 @@ function PayerDetailPage() {
             ) : payer ? (
               isEditing ? (
                 <div className="space-y-3">
+                  <div className="space-y-1">
+                    <Label>Buscar en EAPB (SISPRO)</Label>
+                    <EapbPicker
+                      onPick={(pickedCode, pickedName) => {
+                        setEditCode(pickedCode);
+                        setEditName((previous) => previous || pickedName);
+                      }}
+                    />
+                  </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label>Nombre</Label>
@@ -253,25 +264,33 @@ function PayerDetailPage() {
                     </div>
                   </div>
                   <div className="flex justify-end gap-2 pt-2">
-                    <Button onClick={startEditing} size="sm" variant="outline">
-                      <Pencil size={14} />
-                      <span className="ml-1.5">Editar</span>
-                    </Button>
-                    <Button
-                      disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (
-                          confirm("¿Eliminar este pagador permanentemente?")
-                        ) {
-                          deleteMutation.mutate({ id: payer.id });
-                        }
-                      }}
-                      size="sm"
-                      variant="destructive"
-                    >
-                      <Trash2 size={14} />
-                      Eliminar
-                    </Button>
+                    <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                      <Button
+                        onClick={startEditing}
+                        size="sm"
+                        variant="outline"
+                      >
+                        <Pencil size={14} />
+                        <span className="ml-1.5">Editar</span>
+                      </Button>
+                    </PermissionGate>
+                    <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                      <Button
+                        disabled={deleteMutation.isPending}
+                        onClick={() => {
+                          if (
+                            confirm("¿Eliminar este pagador permanentemente?")
+                          ) {
+                            deleteMutation.mutate({ id: payer.id });
+                          }
+                        }}
+                        size="sm"
+                        variant="destructive"
+                      >
+                        <Trash2 size={14} />
+                        Eliminar
+                      </Button>
+                    </PermissionGate>
                   </div>
                 </>
               )

@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
+import { actorFromRoleMatrix } from "../security/authorize";
+import { CLINICAL_ROLES } from "../security/permissions";
 import { appRouter } from "./index";
 
 interface FacilitiesClient {
@@ -58,6 +60,11 @@ function createMockContext(db: MockDb): Context {
         id: "admin-id",
       },
     },
+    // security_admin: administra el maestro (admin.users.read/manage).
+    actor: actorFromRoleMatrix(CLINICAL_ROLES.SECURITY_ADMIN, {
+      siteId: null,
+      userId: "admin-id",
+    }),
   } as unknown as Context;
 }
 

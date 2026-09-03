@@ -154,6 +154,14 @@ const updateAppointmentSchema = z
   .object({
     durationMinutes: z.number().int().min(5).max(480).optional(),
     encounterId: z.string().min(1).nullable().optional(),
+    /**
+     * Concurrencia optimista sin columna de versión: si el cliente envía el
+     * `updatedAt` que leyó y la fila cambió desde entonces, se rechaza con
+     * CONFLICT en vez de pisar la escritura ajena. Solo se comprueba cuando
+     * se envía; los clientes que no lo mandan conservan el comportamiento
+     * actual (último en escribir gana).
+     */
+    expectedUpdatedAt: z.coerce.date().optional(),
     notes: appointmentNotesSchema,
     patientId: nonEmptyStringSchema.optional(),
     practitionerId: z.string().min(1).nullable().optional(),
@@ -1356,7 +1364,7 @@ function scheduleActuallyChangedForNotifications(
 
 type UpdateAppointmentData = Omit<
   z.infer<typeof updateAppointmentSchema>,
-  "id" | "override" | "overrideReason"
+  "id" | "override" | "overrideReason" | "expectedUpdatedAt"
 >;
 
 /*
@@ -1556,7 +1564,7 @@ const updateAppointmentProcedure = permissionProcedure(
   .input(updateAppointmentSchema)
   .output(appointmentSchema)
   .handler(async ({ context, input }) => {
-    const { id, override, overrideReason, ...data } = input;
+    const { id, override, overrideReason, expectedUpdatedAt, ...data } = input;
     const hasUpdates = Object.values(data).some((v) => v !== undefined);
 
     if (!hasUpdates) {
@@ -1581,6 +1589,24 @@ const updateAppointmentProcedure = permissionProcedure(
 
     await requireAppointmentUpdatable(context, existing, data);
     assertVisitTypeMutable(existing, data);
+
+    /*
+     * Concurrencia optimista best-effort (sin WHERE atómico): la comprobación
+     * va DESPUÉS de los gates de alcance para no oracular. Un actor sin
+     * alcance debe recibir FORBIDDEN, no un CONFLICT que confirme que la fila
+     * existe y cambió. Entre este SELECT y el UPDATE de abajo hay una ventana
+     * de carrera aceptada (último en escribir gana); el check solo frena el
+     * pisado accidental del mostrador, no es control de concurrencia estricto.
+     */
+    if (
+      expectedUpdatedAt !== undefined &&
+      existing.updatedAt.getTime() !== expectedUpdatedAt.getTime()
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "La cita cambió desde que la leíste (otro usuario la modificó). Recarga y vuelve a intentarlo.",
+      });
+    }
 
     const schedulingChanged = [
       data.scheduledAt,

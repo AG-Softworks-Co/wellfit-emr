@@ -3,8 +3,10 @@ import { ORPCError } from "@orpc/server";
 import {
   appointment,
   appointmentType,
+  practitionerRole,
   practitionerSchedule,
   scheduleBlock,
+  site,
 } from "@wellfit-emr/db/schema/clinical";
 import {
   and,
@@ -22,6 +24,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
+import type { Context } from "../context";
 import {
   describeSeries,
   MAX_OCCURRENCES,
@@ -186,6 +189,59 @@ function validateWindowBounds(startMinute: number, endMinute: number) {
   }
 }
 
+/**
+ * Un profesional solo puede tener parrilla donde tiene responsabilidad
+ * asistencial vigente. Sin esto se podía armar la agenda de un médico en una
+ * sede donde no ejerce, y el paciente acababa citado con alguien que nunca
+ * iba a estar ahí.
+ *
+ * Un `practitioner_role` sin sede vale para toda la organización (pero solo
+ * dentro de su `organization_id`: un rol de otra IPS no habilita). La vigencia
+ * se comprueba contra `effectiveFrom` de la parrilla; no se exige que cubra el
+ * rango completo porque los contratos se renuevan y bloquear por eso sería
+ * ruido, no seguridad.
+ */
+async function assertPractitionerResponsibleAtSite(
+  context: { db: Context["db"] },
+  practitionerId: string,
+  siteId: string,
+  at: Date
+): Promise<void> {
+  const [siteRow] = await context.db
+    .select({ organizationId: site.organizationId })
+    .from(site)
+    .where(eq(site.id, siteId))
+    .limit(1);
+
+  if (!siteRow) {
+    throw new ORPCError("NOT_FOUND", { message: "Site not found." });
+  }
+
+  const [role] = await context.db
+    .select({ id: practitionerRole.id })
+    .from(practitionerRole)
+    .where(
+      and(
+        eq(practitionerRole.practitionerId, practitionerId),
+        eq(practitionerRole.organizationId, siteRow.organizationId),
+        or(
+          isNull(practitionerRole.siteId),
+          eq(practitionerRole.siteId, siteId)
+        ),
+        lte(practitionerRole.startAt, at),
+        or(isNull(practitionerRole.endAt), gte(practitionerRole.endAt, at))
+      )
+    )
+    .limit(1);
+
+  if (!role) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "El profesional no tiene un rol asistencial vigente en esta sede. Asígnelo en Instituciones › Roles de profesional antes de crear la parrilla.",
+    });
+  }
+}
+
 const createScheduleProcedure = permissionProcedure(
   PERMISSIONS.SCHEDULING_MANAGE
 )
@@ -199,6 +255,13 @@ const createScheduleProcedure = permissionProcedure(
   .output(scheduleSchema)
   .handler(async ({ context, input }) => {
     validateWindowBounds(input.startMinute, input.endMinute);
+
+    await assertPractitionerResponsibleAtSite(
+      context,
+      input.practitionerId,
+      input.siteId,
+      input.effectiveFrom
+    );
 
     const [created] = await context.db
       .insert(practitionerSchedule)
@@ -272,6 +335,22 @@ const updateScheduleProcedure = permissionProcedure(
     const startMinute = data.startMinute ?? existing.startMinute;
     const endMinute = data.endMinute ?? existing.endMinute;
     validateWindowBounds(startMinute, endMinute);
+
+    // La vigencia del rol se mueve con la parrilla: si cambia `effectiveFrom`,
+    // el profesional debe tener responsabilidad asistencial vigente en la
+    // nueva fecha (misma query que en create, con practitioner/site
+    // existentes — esos campos no son editables).
+    if (
+      data.effectiveFrom !== undefined &&
+      data.effectiveFrom.getTime() !== existing.effectiveFrom.getTime()
+    ) {
+      await assertPractitionerResponsibleAtSite(
+        context,
+        existing.practitionerId,
+        existing.siteId,
+        data.effectiveFrom
+      );
+    }
 
     const [updated] = await context.db
       .update(practitionerSchedule)

@@ -23,6 +23,7 @@ interface SchedulingClient {
       create(input: unknown): Promise<unknown>;
       delete(input: unknown): Promise<unknown>;
       list(input: unknown): Promise<unknown>;
+      update(input: unknown): Promise<unknown>;
     };
     types: {
       create(input: unknown): Promise<unknown>;
@@ -143,6 +144,27 @@ function withSiteAuthorization(db: MockDb): MockDb {
   return { ...db, select };
 }
 
+/**
+ * Lookup de `practitioner_role` para `assertPractitionerResponsibleAtSite`
+ * (proyección `{ id }` de una sola columna).
+ */
+function createRoleAwareSelect(rows: unknown[] = [{ id: "role-id" }]) {
+  const roleLimit = mock(async () => rows);
+  const roleWhere = mock(() => ({ limit: roleLimit }));
+  const roleFrom = mock(() => ({ where: roleWhere }));
+  return mock((projection?: unknown) => {
+    if (
+      projection !== null &&
+      typeof projection === "object" &&
+      Object.keys(projection).length === 1 &&
+      "id" in projection
+    ) {
+      return { from: roleFrom };
+    }
+    return;
+  });
+}
+
 function createMockContext(db: MockDb): Context {
   return {
     auth: { api: {} },
@@ -165,7 +187,7 @@ describe("schedulingRouter", () => {
       const returning = mock(async () => [scheduleRecord]);
       const values = mock(() => ({ returning }));
       const insert = mock(() => ({ values }));
-      const select = mock();
+      const select = createRoleAwareSelect();
       const db = withSiteAuthorization({ insert, select });
       const client = createSchedulingClient(db);
 
@@ -221,6 +243,65 @@ describe("schedulingRouter", () => {
         );
       }
       expect(values).not.toHaveBeenCalled();
+    });
+
+    test("rejects a schedule when the practitioner has no active role at the site", async () => {
+      const returning = mock(async () => [scheduleRecord]);
+      const values = mock(() => ({ returning }));
+      const insert = mock(() => ({ values }));
+      const select = createRoleAwareSelect([]);
+      const db = withSiteAuthorization({ insert, select });
+      const client = createSchedulingClient(db);
+
+      try {
+        await client.scheduling.schedules.create({
+          endMinute: 720,
+          practitionerId: "practitioner-id",
+          siteId: "site-id",
+          startMinute: 480,
+          weekday: 1,
+        });
+        throw new Error("Expected create to reject");
+      } catch (error) {
+        expect(error).toBeInstanceOf(ORPCError);
+        expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+          "BAD_REQUEST"
+        );
+      }
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    test("returns NOT_FOUND when creating a schedule on an unknown site", async () => {
+      const returning = mock(async () => [scheduleRecord]);
+      const values = mock(() => ({ returning }));
+      const insert = mock(() => ({ values }));
+      const emptyLimit = mock(async () => []);
+      const emptyWhere = mock(() => ({ limit: emptyLimit }));
+      const emptyFrom = mock(() => ({ where: emptyWhere }));
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return { from: emptyFrom };
+        }
+        return createRoleAwareSelect()(projection);
+      });
+      const client = createSchedulingClient({ insert, select });
+
+      try {
+        await client.scheduling.schedules.create({
+          endMinute: 720,
+          practitionerId: "practitioner-id",
+          siteId: "site-unknown",
+          startMinute: 480,
+          weekday: 1,
+        });
+        throw new Error("Expected create to reject");
+      } catch (error) {
+        expect(error).toBeInstanceOf(ORPCError);
+        expect((error as ORPCError<"NOT_FOUND", unknown>).code).toBe(
+          "NOT_FOUND"
+        );
+      }
+      expect(insert).not.toHaveBeenCalled();
     });
 
     test("lists schedules for a practitioner and site", async () => {
@@ -283,6 +364,73 @@ describe("schedulingRouter", () => {
           "NOT_FOUND"
         );
       }
+    });
+
+    test("re-validates the practitioner role when effectiveFrom changes", async () => {
+      const existingLimit = mock(async () => [scheduleRecord]);
+      const existingWhere = mock(() => ({ limit: existingLimit }));
+      const existingFrom = mock(() => ({ where: existingWhere }));
+      const emptyRoleLimit = mock(async () => []);
+      const emptyRoleWhere = mock(() => ({ limit: emptyRoleLimit }));
+      const emptyRoleFrom = mock(() => ({ where: emptyRoleWhere }));
+      const update = mock();
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return createSiteLookupSelect();
+        }
+        if (
+          projection !== null &&
+          typeof projection === "object" &&
+          Object.keys(projection).length === 1 &&
+          "id" in projection
+        ) {
+          return { from: emptyRoleFrom };
+        }
+        return { from: existingFrom };
+      });
+      const db = { insert: mock(), select, update };
+      const client = createSchedulingClient(db);
+
+      try {
+        await client.scheduling.schedules.update({
+          id: "schedule-id",
+          effectiveFrom: new Date("2027-06-01T00:00:00.000Z"),
+        });
+        throw new Error("Expected update to reject");
+      } catch (error) {
+        expect(error).toBeInstanceOf(ORPCError);
+        expect((error as ORPCError<"BAD_REQUEST", unknown>).code).toBe(
+          "BAD_REQUEST"
+        );
+      }
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    test("skips role re-validation when effectiveFrom is unchanged", async () => {
+      const existingLimit = mock(async () => [scheduleRecord]);
+      const existingWhere = mock(() => ({ limit: existingLimit }));
+      const existingFrom = mock(() => ({ where: existingWhere }));
+      const updatedRecord = { ...scheduleRecord, slotMinutes: 45 };
+      const returning = mock(async () => [updatedRecord]);
+      const where = mock(() => ({ returning }));
+      const set = mock(() => ({ where }));
+      const update = mock(() => ({ set }));
+      const select = mock((projection?: unknown) => {
+        if (isSiteLookupProjection(projection)) {
+          return createSiteLookupSelect();
+        }
+        return { from: existingFrom };
+      });
+      const db = { insert: mock(), select, update };
+      const client = createSchedulingClient(db);
+
+      const result = (await client.scheduling.schedules.update({
+        id: "schedule-id",
+        slotMinutes: 45,
+      })) as { slotMinutes: number };
+
+      expect(result.slotMinutes).toBe(45);
+      expect(update).toHaveBeenCalled();
     });
   });
 

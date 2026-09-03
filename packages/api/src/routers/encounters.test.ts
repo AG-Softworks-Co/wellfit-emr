@@ -1,7 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
+import * as notificationsEnqueue from "../notifications/enqueue";
+import * as auditModule from "../security/audit";
 import {
   createAuthorizationAwareDb,
   physicianActorForTests,
@@ -218,10 +220,16 @@ describe("encountersRouter", () => {
       endedAt: new Date("2026-04-23T16:00:00.000Z"),
       status: "finished",
     };
-    const returning = mock(async () => [closedEncounter]);
-    const where = mock(() => ({ returning }));
-    const set = mock(() => ({ where }));
-    const update = mock(() => ({ set }));
+    let updateCalls = 0;
+    const update = mock(() => {
+      updateCalls += 1;
+      // Sin cita vinculada: el segundo UPDATE (cita) devuelve 0 filas.
+      const rows = updateCalls === 1 ? [closedEncounter] : [];
+      const returning = mock(async () => rows);
+      const where = mock(() => ({ returning }));
+      const set = mock(() => ({ where }));
+      return { set };
+    });
     const client = createEncountersClient({
       insert: mock(),
       select: mock(),
@@ -233,10 +241,168 @@ describe("encountersRouter", () => {
       id: "encounter-id",
     });
 
-    expect(result).toEqual(closedEncounter);
-    expect(set).toHaveBeenCalledWith({
+    expect(result).toEqual({ ...closedEncounter, appointmentAdvanced: false });
+    expect(updateCalls).toBe(2);
+  });
+
+  test("completes the linked appointment when closing an encounter (lote 5.3)", async () => {
+    const closedEncounter = {
+      ...encounterRecord,
       endedAt: new Date("2026-04-23T16:00:00.000Z"),
       status: "finished",
+    };
+    const advancedAppointment = {
+      id: "appointment-1",
+      patientId: "patient-id",
+      status: "completed",
+    };
+    const setArgs: unknown[] = [];
+    let updateCalls = 0;
+    const update = mock(() => {
+      updateCalls += 1;
+      const rows =
+        updateCalls === 1 ? [closedEncounter] : [advancedAppointment];
+      const returning = mock(async () => rows);
+      const where = mock(() => ({ returning }));
+      const set = mock((values: unknown) => {
+        setArgs.push(values);
+        return { where };
+      });
+      return { set };
     });
+    const client = createEncountersClient({
+      insert: mock(),
+      select: mock(),
+      update,
+    });
+    const cancelSpy = spyOn(
+      notificationsEnqueue,
+      "cancelPendingNotificationsSafe"
+    ).mockResolvedValue(undefined);
+
+    try {
+      const result = await client.encounters.close({
+        endedAt: "2026-04-23T16:00:00.000Z",
+        id: "encounter-id",
+      });
+
+      expect(result).toEqual({
+        ...closedEncounter,
+        appointmentAdvanced: true,
+      });
+      // Segunda escritura: solo la cita, a `completed`, sin tocar terminales
+      // (el WHERE condicional lo garantiza; aquí el mock devuelve la fila).
+      expect(setArgs.at(1)).toEqual({ status: "completed" });
+      // Hook existente reutilizado: se anulan los avisos pendientes.
+      expect(cancelSpy).toHaveBeenCalledWith(
+        expect.anything(),
+        "appointment-1"
+      );
+    } finally {
+      cancelSpy.mockRestore();
+    }
+  });
+
+  test("reports appointmentAdvanced:false and audits when advancing the appointment fails", async () => {
+    const closedEncounter = {
+      ...encounterRecord,
+      endedAt: new Date("2026-04-23T16:00:00.000Z"),
+      status: "finished",
+    };
+    let updateCalls = 0;
+    const update = mock(() => {
+      updateCalls += 1;
+      if (updateCalls === 1) {
+        const returning = mock(async () => [closedEncounter]);
+        const where = mock(() => ({ returning }));
+        const set = mock(() => ({ where }));
+        return { set };
+      }
+      // El UPDATE de la cita falla: el cierre clínico ya quedó guardado.
+      throw new Error("appointment update boom");
+    });
+    const client = createEncountersClient({
+      insert: mock(),
+      select: mock(),
+      update,
+    });
+    const auditSpy = spyOn(auditModule, "recordAuditEventSafe");
+    const cancelSpy = spyOn(
+      notificationsEnqueue,
+      "cancelPendingNotificationsSafe"
+    ).mockResolvedValue(undefined);
+
+    try {
+      const result = await client.encounters.close({
+        endedAt: "2026-04-23T16:00:00.000Z",
+        id: "encounter-id",
+      });
+
+      // El encuentro queda cerrado y el cliente ve que la cita no avanzó.
+      expect(result).toEqual({
+        ...closedEncounter,
+        appointmentAdvanced: false,
+      });
+      expect(updateCalls).toBe(2);
+      expect(cancelSpy).not.toHaveBeenCalled();
+      // El fallo del UPDATE deja rastro de auditoría (no silencioso).
+      const failureCall = auditSpy.mock.calls
+        .map((call) => call[1])
+        .find(
+          (input) =>
+            typeof input === "object" &&
+            input !== null &&
+            (input as { actionCode?: string }).actionCode ===
+              "appointment.complete"
+        ) as { resultCode?: string } | undefined;
+      expect(failureCall?.resultCode).toBe("failed");
+    } finally {
+      auditSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
+
+  test("leaves terminal appointments untouched when closing an encounter", async () => {
+    const closedEncounter = {
+      ...encounterRecord,
+      endedAt: new Date("2026-04-23T16:00:00.000Z"),
+      status: "finished",
+    };
+    let updateCalls = 0;
+    const update = mock(() => {
+      updateCalls += 1;
+      // La cita vinculada ya está en estado terminal: 0 filas.
+      const rows = updateCalls === 1 ? [closedEncounter] : [];
+      const returning = mock(async () => rows);
+      const where = mock(() => ({ returning }));
+      const set = mock(() => ({ where }));
+      return { set };
+    });
+    const client = createEncountersClient({
+      insert: mock(),
+      select: mock(),
+      update,
+    });
+    const cancelSpy = spyOn(
+      notificationsEnqueue,
+      "cancelPendingNotificationsSafe"
+    ).mockResolvedValue(undefined);
+
+    try {
+      const result = await client.encounters.close({
+        endedAt: "2026-04-23T16:00:00.000Z",
+        id: "encounter-id",
+      });
+
+      expect(result).toEqual({
+        ...closedEncounter,
+        appointmentAdvanced: false,
+      });
+      expect(updateCalls).toBe(2);
+      // Sin avance no hay efectos: idempotente, sin notificaciones.
+      expect(cancelSpy).not.toHaveBeenCalled();
+    } finally {
+      cancelSpy.mockRestore();
+    }
   });
 });

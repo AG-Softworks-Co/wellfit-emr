@@ -32,6 +32,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate } from "@/components/permission-gate";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
@@ -335,20 +336,24 @@ function SitesPage() {
     <div className="flex flex-col">
       <PageHeader
         actions={
-          <Button
-            onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                setShowForm(true);
-              }
-            }}
-            size="sm"
-          >
-            {showForm ? <X size={14} /> : <Plus size={14} />}
-            <span className="ml-1.5">{showForm ? "Cancelar" : "Nueva sede"}</span>
-          </Button>
+          <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+            <Button
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                  setShowForm(false);
+                } else {
+                  setShowForm(true);
+                }
+              }}
+              size="sm"
+            >
+              {showForm ? <X size={14} /> : <Plus size={14} />}
+              <span className="ml-1.5">
+                {showForm ? "Cancelar" : "Nueva sede"}
+              </span>
+            </Button>
+          </PermissionGate>
         }
         description="Administre las sedes de atención"
         icon={Building2}
@@ -449,12 +454,10 @@ function SitesPage() {
                   ) : (
                     <SearchSelect
                       clearable
-                      emptyMessage="Escribe para buscar municipios"
                       disabled={!municipioCatalogReady}
+                      emptyMessage="Escribe para buscar municipios"
                       id="site-muni"
-                      loading={
-                        municipioCatalogLoading || municipalitiesLoading
-                      }
+                      loading={municipioCatalogLoading || municipalitiesLoading}
                       onChange={setMunicipalityCode}
                       onSearchChange={setMunicipalitySearch}
                       options={municipalityOptions}
@@ -597,27 +600,31 @@ function SitesPage() {
                   >
                     <Eye size={14} />
                   </Link>
-                  <Button
-                    aria-label="Editar sede"
-                    onClick={() => startEdit(row)}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <Pencil size={12} />
-                  </Button>
-                  <Button
-                    aria-label="Eliminar sede"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => {
-                      if (confirm("¿Eliminar esta sede permanentemente?")) {
-                        deleteMutation.mutate({ id: row.id });
-                      }
-                    }}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <Trash2 size={12} />
-                  </Button>
+                  <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                    <Button
+                      aria-label="Editar sede"
+                      onClick={() => startEdit(row)}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Pencil size={12} />
+                    </Button>
+                  </PermissionGate>
+                  <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                    <Button
+                      aria-label="Eliminar sede"
+                      disabled={deleteMutation.isPending}
+                      onClick={() => {
+                        if (confirm("¿Eliminar esta sede permanentemente?")) {
+                          deleteMutation.mutate({ id: row.id });
+                        }
+                      }}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Trash2 size={12} />
+                    </Button>
+                  </PermissionGate>
                 </div>
               ),
               className: "w-24",

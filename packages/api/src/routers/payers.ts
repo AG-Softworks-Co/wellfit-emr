@@ -1,10 +1,76 @@
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { payer } from "@wellfit-emr/db/schema/clinical";
+import { ripsReferenceEntry } from "@wellfit-emr/db/schema/rips-reference";
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import type { Db } from "../context";
+import { recordAuditEventSafe } from "../security/audit";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  adminProcedure,
+  anyPermissionProcedure,
+  denyPatientPortalOnly,
+} from "../security/procedures";
+import {
+  RIPS_TABLE_NAMES,
+  validateRipsCode,
+} from "../services/rips-validation";
+
+/**
+ * Lote 5 — mismo cierre que `facilities.ts` sin permisos nuevos: lectura en
+ * unión `patients.read` + `admin.users.read`, escritura administrativa en
+ * `admin.users.manage` (solo `security_admin`).
+ */
+const readPayerProcedure = anyPermissionProcedure([
+  PERMISSIONS.PATIENTS_READ,
+  PERMISSIONS.ADMIN_USERS_READ,
+]).use(denyPatientPortalOnly());
+const writePayerProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE);
+
+/**
+ * El código del pagador es su código EAPB, y es lo que viaja en el RIPS. Si
+ * aquí entra un código inventado, el error no aparece al crear el pagador
+ * sino meses después, cuando el ministerio rechaza el archivo. Se valida
+ * contra el catálogo oficial `CodigoEAPByNit` de SISPRO al escribir.
+ *
+ * Solo aplica a pagadores del sistema de salud: un particular o una póliza
+ * internacional no tienen código EAPB y no deben bloquearse por esto.
+ *
+ * `payerType` se mantiene como `z.string()` a propósito (no enum cerrado):
+ * la UI ofrece valores fuera del sistema de salud (`IPS`, `SOAT`,
+ * `plan_complementario`, `otro`) y conviven mayúsculas/minúsculas (`EPS` vs
+ * `eps`, seed con `prepaid`). Un enum cerrado los bloquearía; la puerta es el
+ * `EAPB_PAYER_TYPES` de abajo, que decide si el código debe existir en SISPRO.
+ */
+const EAPB_PAYER_TYPES = new Set(["eps", "eapb", "arl", "ccf", "entidad"]);
+
+async function assertPayerCodeIsValid(
+  db: Db,
+  input: { code: string; payerType: string }
+): Promise<void> {
+  if (!EAPB_PAYER_TYPES.has(input.payerType.toLowerCase())) {
+    return;
+  }
+
+  try {
+    await validateRipsCode(db, RIPS_TABLE_NAMES.eapb, input.code);
+  } catch {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `El código «${input.code}» no existe en el catálogo EAPB de SISPRO. Búsquelo con el selector o corrija el tipo de pagador si no es una entidad del sistema de salud. Si el código es correcto, sincronice los catálogos SISPRO (Catálogos › Sincronizar) antes de reintentar.`,
+    });
+  }
+}
+
+/**
+ * Quita los comodines de LIKE del input del usuario (misma regla que
+ * `patients.checkDuplicates`: SQLite LIKE no tiene carácter de escape por
+ * defecto, así que escapar no funciona — se sanea).
+ */
+function stripLikeWildcards(value: string): string {
+  return value.replace(/[%_\\]/g, "");
+}
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -60,10 +126,12 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createPayerProcedure = protectedProcedure
+const createPayerProcedure = writePayerProcedure
   .input(createPayerSchema)
   .output(payerSchema)
   .handler(async ({ context, input }) => {
+    await assertPayerCodeIsValid(context.db, input);
+
     const [created] = await context.db
       .insert(payer)
       .values({
@@ -72,10 +140,21 @@ const createPayerProcedure = protectedProcedure
       })
       .returning();
 
-    return created ?? throwCreateError("payer");
+    if (!created) {
+      throwCreateError("payer");
+    }
+
+    recordAuditEventSafe(context, {
+      actionCode: "payers.payer_create",
+      entityId: created.id,
+      entityType: "payer",
+      resultCode: "success",
+    });
+
+    return created;
   });
 
-const getPayerProcedure = protectedProcedure
+const getPayerProcedure = readPayerProcedure
   .input(getByIdSchema)
   .output(payerSchema)
   .handler(async ({ context, input }) => {
@@ -94,7 +173,7 @@ const getPayerProcedure = protectedProcedure
     return found;
   });
 
-const listPayersProcedure = protectedProcedure
+const listPayersProcedure = readPayerProcedure
   .input(listPayersSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
@@ -132,11 +211,13 @@ const listPayersProcedure = protectedProcedure
     };
   });
 
-const updatePayerProcedure = protectedProcedure
+const updatePayerProcedure = writePayerProcedure
   .input(updatePayerSchema)
   .output(payerSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
+    await assertPayerCodeIsValid(context.db, values);
+
     const [updated] = await context.db
       .update(payer)
       .set(values)
@@ -149,10 +230,81 @@ const updatePayerProcedure = protectedProcedure
       });
     }
 
+    recordAuditEventSafe(context, {
+      actionCode: "payers.payer_update",
+      entityId: updated.id,
+      entityType: "payer",
+      resultCode: "success",
+    });
+
     return updated;
   });
 
-const deletePayerProcedure = protectedProcedure
+const searchEapbSchema = z.object({
+  limit: z.number().int().min(1).max(50).default(20),
+  search: z.string().min(2).max(100),
+});
+
+const eapbOptionSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  nit: z.string().nullable(),
+});
+
+/**
+ * Busca en el catálogo EAPB de SISPRO por código o razón social, para elegir
+ * la entidad en vez de teclear el código de memoria (origen de los rechazos
+ * del RIPS). Solo lectura del catálogo de referencia: sin PHI.
+ */
+const searchEapbProcedure = readPayerProcedure
+  .input(searchEapbSchema)
+  .output(z.object({ items: z.array(eapbOptionSchema) }))
+  .handler(async ({ context, input }) => {
+    const cleaned = stripLikeWildcards(input.search.trim()).toUpperCase();
+    if (!cleaned) {
+      return { items: [] };
+    }
+    const term = `%${cleaned}%`;
+
+    const rows = await context.db
+      .select({
+        code: ripsReferenceEntry.code,
+        extraData: ripsReferenceEntry.extraData,
+        name: ripsReferenceEntry.name,
+      })
+      .from(ripsReferenceEntry)
+      .where(
+        and(
+          eq(ripsReferenceEntry.tableName, RIPS_TABLE_NAMES.eapb),
+          eq(ripsReferenceEntry.enabled, true),
+          or(
+            like(ripsReferenceEntry.code, term),
+            like(ripsReferenceEntry.name, term)
+          )
+        )
+      )
+      .orderBy(asc(ripsReferenceEntry.code))
+      .limit(input.limit);
+
+    return {
+      items: rows.map((row) => ({
+        code: row.code,
+        name: row.name,
+        nit: readEapbNit(row.extraData),
+      })),
+    };
+  });
+
+/** El NIT viaja en `Extra_V` («NIT-DV») dentro del `extra_data` de SISPRO. */
+function readEapbNit(extraData: unknown): string | null {
+  if (!extraData || typeof extraData !== "object") {
+    return null;
+  }
+  const value = (extraData as Record<string, unknown>).Extra_V;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+const deletePayerProcedure = writePayerProcedure
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -167,6 +319,14 @@ const deletePayerProcedure = protectedProcedure
       });
     }
     await context.db.delete(payer).where(eq(payer.id, input.id));
+
+    recordAuditEventSafe(context, {
+      actionCode: "payers.payer_delete",
+      entityId: input.id,
+      entityType: "payer",
+      resultCode: "success",
+    });
+
     return true;
   });
 
@@ -175,6 +335,7 @@ export interface PayersRouter extends Record<string, AnyRouter> {
   delete: typeof deletePayerProcedure;
   get: typeof getPayerProcedure;
   list: typeof listPayersProcedure;
+  searchEapb: typeof searchEapbProcedure;
   update: typeof updatePayerProcedure;
 }
 
@@ -183,5 +344,6 @@ export const payersRouter: PayersRouter = {
   delete: deletePayerProcedure,
   get: getPayerProcedure,
   list: listPayersProcedure,
+  searchEapb: searchEapbProcedure,
   update: updatePayerProcedure,
 };

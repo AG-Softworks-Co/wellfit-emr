@@ -9,7 +9,42 @@ import {
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuditEventSafe } from "../security/audit";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  adminProcedure,
+  anyPermissionProcedure,
+  denyPatientPortalOnly,
+} from "../security/procedures";
+
+/**
+ * Lote 5 — cierre del maestro institucional sin permisos nuevos:
+ * - Lectura: unión `patients.read` (roles operativos: el wizard, incapacidades,
+ *   chat y detalle de paciente leen sedes/profesionales) + `admin.users.read`
+ *   (`security_admin`/`support` administran el maestro pero no tienen
+ *   `patients.read`; darles PHI sería una regresión).
+ * - Escritura: acto administrativo con datos personales (documento del
+ *   profesional) → `admin.users.manage` (solo `security_admin`).
+ */
+const readMasterProcedure = anyPermissionProcedure([
+  PERMISSIONS.PATIENTS_READ,
+  PERMISSIONS.ADMIN_USERS_READ,
+]).use(denyPatientPortalOnly());
+const writeMasterProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE);
+
+function auditMasterWrite(
+  context: Parameters<typeof recordAuditEventSafe>[0],
+  actionCode: string,
+  entityType: string,
+  entityId: string
+) {
+  recordAuditEventSafe(context, {
+    actionCode,
+    entityId,
+    entityType,
+    resultCode: "success",
+  });
+}
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -169,7 +204,7 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createOrganizationProcedure = protectedProcedure
+const createOrganizationProcedure = writeMasterProcedure
   .input(createOrganizationSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
@@ -181,10 +216,21 @@ const createOrganizationProcedure = protectedProcedure
       })
       .returning();
 
-    return createdOrganization ?? throwCreateError("organization");
+    if (!createdOrganization) {
+      throwCreateError("organization");
+    }
+
+    auditMasterWrite(
+      context,
+      "facilities.organization_create",
+      "organization",
+      createdOrganization.id
+    );
+
+    return createdOrganization;
   });
 
-const listOrganizationsProcedure = protectedProcedure
+const listOrganizationsProcedure = readMasterProcedure
   .input(listFacilitiesSchema)
   .output(listOrganizationsResponseSchema)
   .handler(async ({ context, input }) => {
@@ -218,7 +264,7 @@ const listOrganizationsProcedure = protectedProcedure
     };
   });
 
-const createSiteProcedure = protectedProcedure
+const createSiteProcedure = writeMasterProcedure
   .input(createSiteSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
@@ -230,10 +276,16 @@ const createSiteProcedure = protectedProcedure
       })
       .returning();
 
-    return createdSite ?? throwCreateError("site");
+    if (!createdSite) {
+      throwCreateError("site");
+    }
+
+    auditMasterWrite(context, "facilities.site_create", "site", createdSite.id);
+
+    return createdSite;
   });
 
-const listSitesProcedure = protectedProcedure
+const listSitesProcedure = readMasterProcedure
   .input(listSitesSchema)
   .output(listSitesResponseSchema)
   .handler(async ({ context, input }) => {
@@ -272,7 +324,7 @@ const listSitesProcedure = protectedProcedure
     };
   });
 
-const createServiceUnitProcedure = protectedProcedure
+const createServiceUnitProcedure = writeMasterProcedure
   .input(createServiceUnitSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
@@ -284,10 +336,21 @@ const createServiceUnitProcedure = protectedProcedure
       })
       .returning();
 
-    return createdServiceUnit ?? throwCreateError("service unit");
+    if (!createdServiceUnit) {
+      throwCreateError("service unit");
+    }
+
+    auditMasterWrite(
+      context,
+      "facilities.service_unit_create",
+      "service_unit",
+      createdServiceUnit.id
+    );
+
+    return createdServiceUnit;
   });
 
-const listServiceUnitsProcedure = protectedProcedure
+const listServiceUnitsProcedure = readMasterProcedure
   .input(listServiceUnitsSchema)
   .output(listServiceUnitsResponseSchema)
   .handler(async ({ context, input }) => {
@@ -325,7 +388,7 @@ const listServiceUnitsProcedure = protectedProcedure
     };
   });
 
-const createPractitionerProcedure = protectedProcedure
+const createPractitionerProcedure = writeMasterProcedure
   .input(createPractitionerSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
@@ -337,10 +400,21 @@ const createPractitionerProcedure = protectedProcedure
       })
       .returning();
 
-    return createdPractitioner ?? throwCreateError("practitioner");
+    if (!createdPractitioner) {
+      throwCreateError("practitioner");
+    }
+
+    auditMasterWrite(
+      context,
+      "facilities.practitioner_create",
+      "practitioner",
+      createdPractitioner.id
+    );
+
+    return createdPractitioner;
   });
 
-const listPractitionersProcedure = protectedProcedure
+const listPractitionersProcedure = readMasterProcedure
   .input(listFacilitiesSchema)
   .output(listPractitionersResponseSchema)
   .handler(async ({ context, input }) => {
@@ -374,7 +448,7 @@ const listPractitionersProcedure = protectedProcedure
     };
   });
 
-const updateOrganizationProcedure = protectedProcedure
+const updateOrganizationProcedure = writeMasterProcedure
   .input(updateOrganizationSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
@@ -391,10 +465,17 @@ const updateOrganizationProcedure = protectedProcedure
       });
     }
 
+    auditMasterWrite(
+      context,
+      "facilities.organization_update",
+      "organization",
+      updated.id
+    );
+
     return updated;
   });
 
-const updateSiteProcedure = protectedProcedure
+const updateSiteProcedure = writeMasterProcedure
   .input(updateSiteSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
@@ -411,10 +492,12 @@ const updateSiteProcedure = protectedProcedure
       });
     }
 
+    auditMasterWrite(context, "facilities.site_update", "site", updated.id);
+
     return updated;
   });
 
-const updateServiceUnitProcedure = protectedProcedure
+const updateServiceUnitProcedure = writeMasterProcedure
   .input(updateServiceUnitSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
@@ -431,10 +514,17 @@ const updateServiceUnitProcedure = protectedProcedure
       });
     }
 
+    auditMasterWrite(
+      context,
+      "facilities.service_unit_update",
+      "service_unit",
+      updated.id
+    );
+
     return updated;
   });
 
-const updatePractitionerProcedure = protectedProcedure
+const updatePractitionerProcedure = writeMasterProcedure
   .input(updatePractitionerSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
@@ -451,6 +541,13 @@ const updatePractitionerProcedure = protectedProcedure
       });
     }
 
+    auditMasterWrite(
+      context,
+      "facilities.practitioner_update",
+      "practitioner",
+      updated.id
+    );
+
     return updated;
   });
 
@@ -458,7 +555,7 @@ const getByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
-const getOrganizationProcedure = protectedProcedure
+const getOrganizationProcedure = readMasterProcedure
   .input(getByIdSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
@@ -477,7 +574,7 @@ const getOrganizationProcedure = protectedProcedure
     return found;
   });
 
-const getSiteProcedure = protectedProcedure
+const getSiteProcedure = readMasterProcedure
   .input(getByIdSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
@@ -496,7 +593,7 @@ const getSiteProcedure = protectedProcedure
     return found;
   });
 
-const getServiceUnitProcedure = protectedProcedure
+const getServiceUnitProcedure = readMasterProcedure
   .input(getByIdSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
@@ -515,7 +612,7 @@ const getServiceUnitProcedure = protectedProcedure
     return found;
   });
 
-const getPractitionerProcedure = protectedProcedure
+const getPractitionerProcedure = readMasterProcedure
   .input(getByIdSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
@@ -534,7 +631,7 @@ const getPractitionerProcedure = protectedProcedure
     return found;
   });
 
-const deleteOrganizationProcedure = protectedProcedure
+const deleteOrganizationProcedure = writeMasterProcedure
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -547,10 +644,16 @@ const deleteOrganizationProcedure = protectedProcedure
       throw new ORPCError("NOT_FOUND", { message: "Organization not found." });
     }
     await context.db.delete(organization).where(eq(organization.id, input.id));
+    auditMasterWrite(
+      context,
+      "facilities.organization_delete",
+      "organization",
+      input.id
+    );
     return true;
   });
 
-const deleteSiteProcedure = protectedProcedure
+const deleteSiteProcedure = writeMasterProcedure
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -563,10 +666,11 @@ const deleteSiteProcedure = protectedProcedure
       throw new ORPCError("NOT_FOUND", { message: "Site not found." });
     }
     await context.db.delete(site).where(eq(site.id, input.id));
+    auditMasterWrite(context, "facilities.site_delete", "site", input.id);
     return true;
   });
 
-const deleteServiceUnitProcedure = protectedProcedure
+const deleteServiceUnitProcedure = writeMasterProcedure
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -579,10 +683,16 @@ const deleteServiceUnitProcedure = protectedProcedure
       throw new ORPCError("NOT_FOUND", { message: "Service unit not found." });
     }
     await context.db.delete(serviceUnit).where(eq(serviceUnit.id, input.id));
+    auditMasterWrite(
+      context,
+      "facilities.service_unit_delete",
+      "service_unit",
+      input.id
+    );
     return true;
   });
 
-const deletePractitionerProcedure = protectedProcedure
+const deletePractitionerProcedure = writeMasterProcedure
   .input(getByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -595,6 +705,12 @@ const deletePractitionerProcedure = protectedProcedure
       throw new ORPCError("NOT_FOUND", { message: "Practitioner not found." });
     }
     await context.db.delete(practitioner).where(eq(practitioner.id, input.id));
+    auditMasterWrite(
+      context,
+      "facilities.practitioner_delete",
+      "practitioner",
+      input.id
+    );
     return true;
   });
 

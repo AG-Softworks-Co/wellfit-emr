@@ -1,18 +1,23 @@
+import { ORPCError } from "@orpc/server";
+
 import type { AuthenticatedContext } from "../context";
 import { o, protectedProcedure } from "../index";
 import type { ActorAccessContext } from "./access-context";
 import {
   type AuthorizationSuccessScope,
+  recordAuthorizationDenied,
   recordAuthorizationSuccess,
 } from "./audit";
 import {
   type AccessAction,
   requireAdminPermission,
+  requireAnyPermission,
   requireEncounterAccess,
   requirePatientAccess,
   requirePermission,
   requireSiteAccess,
 } from "./authorize";
+import { actorIsPatientPortalOnly } from "./patient-horizontal-scope";
 import { isPermission, PERMISSIONS, type Permission } from "./permissions";
 
 type GetIdFromInput = (input: unknown) => string;
@@ -109,6 +114,35 @@ export function permissionProcedure(permission: Permission) {
   return protectedProcedure.use(permissionMiddleware(permission));
 }
 
+/**
+ * Requires ANY of the given catalog permissions (union gate).
+ *
+ * For non-PHI master data (sedes, pagadores, roles asistenciales) no single
+ * existing permission covers the legitimate reader union: the operational
+ * roles read via `patients.read`, while `security_admin`/`support` (who
+ * administer the master) only hold admin permissions. Creating a dedicated
+ * `facilities.read` would expand the catalog; granting `patients.read` to
+ * admins would leak PHI. The union keeps deny-by-default (denials audit
+ * through `requireAnyPermission`) without either regression.
+ */
+export function anyPermissionProcedure(permissions: readonly Permission[]) {
+  if (permissions.length === 0) {
+    throw new Error("anyPermissionProcedure requires at least one permission");
+  }
+  for (const permission of permissions) {
+    if (!isPermission(permission)) {
+      throw new Error(`Invalid permission: ${permission}`);
+    }
+  }
+  return protectedProcedure.use(
+    o.middleware(async ({ context, next }) => {
+      const authContext = context as AuthenticatedContext;
+      const actor = await requireAnyPermission(authContext, permissions);
+      return next(enrichContext(actor, authContext));
+    })
+  );
+}
+
 /** Requires `admin.users.*` catalog permission. */
 export function adminProcedure(permission: Permission) {
   return protectedProcedure.use(
@@ -118,6 +152,30 @@ export function adminProcedure(permission: Permission) {
       return next(enrichContext(actor, authContext));
     })
   );
+}
+
+/**
+ * Niega el maestro institucional al `patient_portal`-only.
+ *
+ * El portal tiene `patients.read` (lee su propio expediente vía endpoints
+ * titular dedicados), así que pasaría la unión `patients.read` +
+ * `admin.users.read` de las lecturas del maestro. El maestro (sedes,
+ * pagadores, roles asistenciales con documentos) no es su expediente: se
+ * deniega aquí con FORBIDDEN genérico. Encadenar DESPUÉS de
+ * `anyPermissionProcedure` (que ya resolvió el actor en contexto).
+ */
+export function denyPatientPortalOnly() {
+  return o.middleware(({ context, next }) => {
+    const authContext = context as AuthenticatedContext;
+    if (authContext.actor && actorIsPatientPortalOnly(authContext.actor)) {
+      recordAuthorizationDenied(authContext, PERMISSIONS.PATIENTS_READ, {
+        entityType: "master",
+        reasonCode: "patient_portal_master_denied",
+      });
+      throw new ORPCError("FORBIDDEN", { message: "Access denied." });
+    }
+    return next();
+  });
 }
 
 /**

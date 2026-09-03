@@ -23,6 +23,8 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate } from "@/components/permission-gate";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { PractitionerAccessCard } from "@/routes/_authenticated/facilities/-components/practitioner-access-card";
 import { orpc, queryClient } from "@/utils/orpc";
@@ -189,26 +191,30 @@ function PractitionerDetailPage() {
       header: "",
       accessor: (row: NonNullable<typeof rolesData>["items"][0]) => (
         <div className="flex items-center gap-1">
-          <Button
-            aria-label="Editar rol"
-            onClick={() => startEditRole(row)}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Pencil size={12} />
-          </Button>
-          <Button
-            aria-label="Eliminar rol"
-            onClick={() => {
-              if (confirm("¿Eliminar este rol permanentemente?")) {
-                deleteRoleMutation.mutate({ id: row.id });
-              }
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Trash2 size={14} />
-          </Button>
+          <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+            <Button
+              aria-label="Editar rol"
+              onClick={() => startEditRole(row)}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Pencil size={12} />
+            </Button>
+          </PermissionGate>
+          <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+            <Button
+              aria-label="Eliminar rol"
+              onClick={() => {
+                if (confirm("¿Eliminar este rol permanentemente?")) {
+                  deleteRoleMutation.mutate({ id: row.id });
+                }
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Trash2 size={14} />
+            </Button>
+          </PermissionGate>
         </div>
       ),
       className: "w-16",
@@ -291,19 +297,23 @@ function PractitionerDetailPage() {
               <CardTitle>Acciones</CardTitle>
             </CardHeader>
             <CardContent>
-              <Button
-                disabled={deleteMutation.isPending}
-                onClick={() => {
-                  if (confirm("¿Eliminar este profesional permanentemente?")) {
-                    deleteMutation.mutate({ id: practitionerId });
-                  }
-                }}
-                size="sm"
-                variant="destructive"
-              >
-                <Trash2 size={14} />
-                <span className="ml-1.5">Eliminar</span>
-              </Button>
+              <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                <Button
+                  disabled={deleteMutation.isPending}
+                  onClick={() => {
+                    if (
+                      confirm("¿Eliminar este profesional permanentemente?")
+                    ) {
+                      deleteMutation.mutate({ id: practitionerId });
+                    }
+                  }}
+                  size="sm"
+                  variant="destructive"
+                >
+                  <Trash2 size={14} />
+                  <span className="ml-1.5">Eliminar</span>
+                </Button>
+              </PermissionGate>
             </CardContent>
           </Card>
 
@@ -315,20 +325,22 @@ function PractitionerDetailPage() {
                 <UserCheck size={16} />
                 Roles asignados
               </CardTitle>
-              <Button
-                onClick={() => {
-                  if (showRoleForm) {
-                    resetRoleForm();
-                    setShowRoleForm(false);
-                  } else {
-                    setShowRoleForm(true);
-                  }
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {showRoleForm ? "Cancelar" : "Asignar rol"}
-              </Button>
+              <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                <Button
+                  onClick={() => {
+                    if (showRoleForm) {
+                      resetRoleForm();
+                      setShowRoleForm(false);
+                    } else {
+                      setShowRoleForm(true);
+                    }
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  {showRoleForm ? "Cancelar" : "Asignar rol"}
+                </Button>
+              </PermissionGate>
             </CardHeader>
             <CardContent>
               {showRoleForm && (

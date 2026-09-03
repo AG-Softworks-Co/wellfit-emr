@@ -14,6 +14,8 @@ import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate } from "@/components/permission-gate";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -136,23 +138,25 @@ function ServiceUnitDetailPage() {
               <CardTitle>Acciones</CardTitle>
             </CardHeader>
             <CardContent>
-              <Button
-                disabled={deleteMutation.isPending}
-                onClick={() => {
-                  if (
-                    confirm(
-                      "¿Eliminar esta unidad de servicio permanentemente?"
-                    )
-                  ) {
-                    deleteMutation.mutate({ id: unitId });
-                  }
-                }}
-                size="sm"
-                variant="destructive"
-              >
-                <Trash2 size={14} />
-                <span className="ml-1.5">Eliminar</span>
-              </Button>
+              <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+                <Button
+                  disabled={deleteMutation.isPending}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "¿Eliminar esta unidad de servicio permanentemente?"
+                      )
+                    ) {
+                      deleteMutation.mutate({ id: unitId });
+                    }
+                  }}
+                  size="sm"
+                  variant="destructive"
+                >
+                  <Trash2 size={14} />
+                  <span className="ml-1.5">Eliminar</span>
+                </Button>
+              </PermissionGate>
             </CardContent>
           </Card>
         </div>

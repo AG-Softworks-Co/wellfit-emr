@@ -3,8 +3,10 @@ import { PERMISSIONS } from "./permissions";
 import {
   accessActionFromPermission,
   adminProcedure,
+  anyPermissionProcedure,
   auditSuccessAfterHandler,
   auditSuccessAfterInput,
+  denyPatientPortalOnly,
   encounterScopedProcedure,
   patientScopedProcedure,
   permissionProcedure,
@@ -15,6 +17,8 @@ describe("security procedure builders", () => {
   test("exports permission, admin, and scoped procedure factories", () => {
     expect(typeof permissionProcedure).toBe("function");
     expect(typeof adminProcedure).toBe("function");
+    expect(typeof anyPermissionProcedure).toBe("function");
+    expect(typeof denyPatientPortalOnly).toBe("function");
     expect(typeof patientScopedProcedure).toBe("function");
     expect(typeof encounterScopedProcedure).toBe("function");
     expect(typeof siteScopedProcedure).toBe("function");
@@ -34,6 +38,12 @@ describe("security procedure builders", () => {
   test("permission and admin builders return chainable oRPC procedures", () => {
     expect(permissionProcedure(PERMISSIONS.AUDIT_READ).input).toBeDefined();
     expect(adminProcedure(PERMISSIONS.ADMIN_USERS_READ).input).toBeDefined();
+    expect(
+      anyPermissionProcedure([
+        PERMISSIONS.PATIENTS_READ,
+        PERMISSIONS.ADMIN_USERS_READ,
+      ]).input
+    ).toBeDefined();
   });
 
   test("exports post-handler audit middleware helpers", () => {

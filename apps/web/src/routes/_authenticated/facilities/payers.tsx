@@ -21,7 +21,10 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
+import { EapbPicker } from "@/components/eapb-picker";
 import { PageHeader } from "@/components/page-header";
+import { PermissionGate } from "@/components/permission-gate";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 
@@ -209,27 +212,31 @@ function PayersPage() {
           >
             <Eye size={14} />
           </Link>
-          <Button
-            aria-label="Editar pagador"
-            onClick={() => startEdit(row)}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Pencil size={12} />
-          </Button>
-          <Button
-            aria-label="Eliminar pagador"
-            disabled={deleteMutation.isPending}
-            onClick={() => {
-              if (confirm("¿Eliminar este pagador permanentemente?")) {
-                deleteMutation.mutate({ id: row.id });
-              }
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Trash2 size={12} />
-          </Button>
+          <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+            <Button
+              aria-label="Editar pagador"
+              onClick={() => startEdit(row)}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Pencil size={12} />
+            </Button>
+          </PermissionGate>
+          <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+            <Button
+              aria-label="Eliminar pagador"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (confirm("¿Eliminar este pagador permanentemente?")) {
+                  deleteMutation.mutate({ id: row.id });
+                }
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Trash2 size={12} />
+            </Button>
+          </PermissionGate>
         </div>
       ),
       className: "w-24",
@@ -240,20 +247,22 @@ function PayersPage() {
     <div className="space-y-4">
       <PageHeader
         actions={
-          <Button
-            onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                setShowForm(true);
-              }
-            }}
-            size="sm"
-          >
-            <Plus size={14} />
-            {showForm ? "Cancelar" : "Nuevo pagador"}
-          </Button>
+          <PermissionGate permission={PERMISSIONS.ADMIN_USERS_MANAGE}>
+            <Button
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                  setShowForm(false);
+                } else {
+                  setShowForm(true);
+                }
+              }}
+              size="sm"
+            >
+              <Plus size={14} />
+              {showForm ? "Cancelar" : "Nuevo pagador"}
+            </Button>
+          </PermissionGate>
         }
         description="Administración de pagadores y aseguradoras"
         title="Pagadores"
@@ -316,6 +325,15 @@ function PayersPage() {
               className="grid grid-cols-1 gap-3 sm:grid-cols-3"
               onSubmit={handleCreate}
             >
+              <div className="space-y-1 sm:col-span-3">
+                <Label>Buscar en EAPB (SISPRO)</Label>
+                <EapbPicker
+                  onPick={(pickedCode, pickedName) => {
+                    setCode(pickedCode);
+                    setName((previous) => previous || pickedName);
+                  }}
+                />
+              </div>
               <div className="space-y-1">
                 <Label>Nombre *</Label>
                 <Input

@@ -575,7 +575,11 @@ function WaitlistPage() {
                           onClick={() =>
                             navigate({
                               search: {
-                                // TODO(lote5): el patientId en la URL expone PHI en historial/logs (Ley 1581); migrar a búsqueda en memoria junto con el resto de la app.
+                                // Deep-link explícito al wizard (navegación, no
+                                // búsqueda libre): la caja de búsqueda de esta
+                                // página ya vive en memoria (`searchPatient`).
+                                // El wizard lo consume una sola vez para
+                                // pre-rellenar y no persiste PHI de búsqueda.
                                 patientId: entry.patientId,
                                 practitionerId:
                                   entry.practitionerId ?? undefined,

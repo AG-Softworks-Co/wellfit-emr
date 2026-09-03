@@ -4,7 +4,25 @@ import { practitionerRole } from "@wellfit-emr/db/schema/clinical";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { protectedProcedure } from "../index";
+import { recordAuditEventSafe } from "../security/audit";
+import { PERMISSIONS } from "../security/permissions";
+import {
+  adminProcedure,
+  anyPermissionProcedure,
+  denyPatientPortalOnly,
+} from "../security/procedures";
+
+/**
+ * Lote 5 — mismo cierre que `facilities.ts` sin permisos nuevos: lectura en
+ * unión `patients.read` + `admin.users.read` (la página de roles la abre
+ * `security_admin`, que no tiene `patients.read`), escritura administrativa
+ * en `admin.users.manage` (solo `security_admin`).
+ */
+const readRoleProcedure = anyPermissionProcedure([
+  PERMISSIONS.PATIENTS_READ,
+  PERMISSIONS.ADMIN_USERS_READ,
+]).use(denyPatientPortalOnly());
+const writeRoleProcedure = adminProcedure(PERMISSIONS.ADMIN_USERS_MANAGE);
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -62,7 +80,7 @@ function throwCreateError(recordName: string): never {
   });
 }
 
-const createPractitionerRoleProcedure = protectedProcedure
+const createPractitionerRoleProcedure = writeRoleProcedure
   .input(createPractitionerRoleSchema)
   .output(practitionerRoleSchema)
   .handler(async ({ context, input }) => {
@@ -74,10 +92,21 @@ const createPractitionerRoleProcedure = protectedProcedure
       })
       .returning();
 
-    return created ?? throwCreateError("practitioner role");
+    if (!created) {
+      throwCreateError("practitioner role");
+    }
+
+    recordAuditEventSafe(context, {
+      actionCode: "practitioner_roles.role_create",
+      entityId: created.id,
+      entityType: "practitioner_role",
+      resultCode: "success",
+    });
+
+    return created;
   });
 
-const listPractitionerRolesProcedure = protectedProcedure
+const listPractitionerRolesProcedure = readRoleProcedure
   .input(listPractitionerRolesSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
@@ -115,7 +144,7 @@ const listPractitionerRolesProcedure = protectedProcedure
     };
   });
 
-const updatePractitionerRoleProcedure = protectedProcedure
+const updatePractitionerRoleProcedure = writeRoleProcedure
   .input(updatePractitionerRoleSchema)
   .output(practitionerRoleSchema)
   .handler(async ({ context, input }) => {
@@ -132,10 +161,17 @@ const updatePractitionerRoleProcedure = protectedProcedure
       });
     }
 
+    recordAuditEventSafe(context, {
+      actionCode: "practitioner_roles.role_update",
+      entityId: updated.id,
+      entityType: "practitioner_role",
+      resultCode: "success",
+    });
+
     return updated;
   });
 
-const deletePractitionerRoleProcedure = protectedProcedure
+const deletePractitionerRoleProcedure = writeRoleProcedure
   .input(deleteByIdSchema)
   .output(z.boolean())
   .handler(async ({ context, input }) => {
@@ -152,6 +188,14 @@ const deletePractitionerRoleProcedure = protectedProcedure
     await context.db
       .delete(practitionerRole)
       .where(eq(practitionerRole.id, input.id));
+
+    recordAuditEventSafe(context, {
+      actionCode: "practitioner_roles.role_delete",
+      entityId: input.id,
+      entityType: "practitioner_role",
+      resultCode: "success",
+    });
+
     return true;
   });
 

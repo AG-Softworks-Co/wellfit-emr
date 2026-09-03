@@ -505,6 +505,98 @@ describe("appointmentsRouter", () => {
     }
   });
 
+  test("rejects update with a stale expectedUpdatedAt (optimistic CONFLICT)", async () => {
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const update = mock();
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.update({
+        id: "appointment-id",
+        reason: "Nueva razón",
+        expectedUpdatedAt: new Date(
+          appointmentRecord.updatedAt.getTime() - 3_600_000
+        ).toISOString(),
+      });
+      throw new Error("Expected update to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"CONFLICT", unknown>).code).toBe("CONFLICT");
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  test("returns FORBIDDEN (not CONFLICT-oracle) when out-of-scope with a stale expectedUpdatedAt", async () => {
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const update = mock();
+    const base = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    // El paciente solo tiene vínculos en otra organización: el actor (org-wide
+    // en test-organization-id) no tiene alcance → FORBIDDEN antes que CONFLICT.
+    const db = {
+      ...base,
+      selectDistinct: createPatientCareSiteLinksSelectDistinct([
+        { organizationId: "other-organization-id", siteId: "other-site-id" },
+      ]),
+    };
+    const client = createAppointmentsClient(db);
+
+    try {
+      await client.appointments.update({
+        id: "appointment-id",
+        reason: "Nueva razón",
+        expectedUpdatedAt: new Date(
+          appointmentRecord.updatedAt.getTime() - 3_600_000
+        ).toISOString(),
+      });
+      throw new Error("Expected update to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ORPCError);
+      expect((error as ORPCError<"FORBIDDEN", unknown>).code).toBe("FORBIDDEN");
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  test("applies update when expectedUpdatedAt matches the row", async () => {
+    const { cancel } = mockNotifications();
+    const existingLimit = mock(async () => [appointmentRecord]);
+    const existingWhere = mock(() => ({ limit: existingLimit }));
+    const existingFrom = mock(() => ({ where: existingWhere }));
+    const updatedRecord = { ...appointmentRecord, reason: "Nueva razón" };
+    const returning = mock(async () => [updatedRecord]);
+    const where = mock(() => ({ returning }));
+    const set = mock(() => ({ where }));
+    const update = mock(() => ({ set }));
+    const db = withAuthorizationLookups({
+      insert: mock(),
+      select: mock(() => ({ from: existingFrom })),
+      update,
+    });
+    const client = createAppointmentsClient(db);
+
+    const result = (await client.appointments.update({
+      id: "appointment-id",
+      reason: "Nueva razón",
+      expectedUpdatedAt: appointmentRecord.updatedAt.toISOString(),
+    })) as { reason: string };
+
+    expect(result.reason).toBe("Nueva razón");
+    expect(update).toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   test("cancels an appointment with reason", async () => {
     const existingLimit = mock(async () => [appointmentRecord]);
     const existingWhere = mock(() => ({ limit: existingLimit }));

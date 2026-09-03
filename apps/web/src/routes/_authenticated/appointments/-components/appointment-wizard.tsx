@@ -577,6 +577,7 @@ export function AppointmentWizard({
     };
 
     if (isReschedule && appointment) {
+      // TODO(lote-post): enviar appointment.updatedAt como expectedUpdatedAt en esta mutación.
       updateMutation.mutate({
         id: appointment.id,
         ...common,
