@@ -201,9 +201,9 @@ function SchedulingSettingsPage() {
   });
 
   useEffect(() => {
-    document.title = "Configuración de agenda | WellFit EMR";
+    document.title = "Configuración de agenda | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

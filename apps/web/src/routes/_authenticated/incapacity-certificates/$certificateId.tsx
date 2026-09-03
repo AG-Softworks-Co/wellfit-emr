@@ -80,10 +80,10 @@ function IncapacityCertificateDetailPage() {
 
   useEffect(() => {
     if (certificate) {
-      document.title = `${certificate.conceptText} | WellFit EMR`;
+      document.title = `${certificate.conceptText} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [certificate]);
 

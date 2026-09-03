@@ -67,10 +67,10 @@ function ServiceUnitDetailPage() {
 
   useEffect(() => {
     if (unit) {
-      document.title = `${unit.name} | WellFit EMR`;
+      document.title = `${unit.name} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [unit]);
 
@@ -80,7 +80,7 @@ function ServiceUnitDetailPage() {
         backTo="/facilities/service-units"
         description="Información de la unidad de servicio"
         icon={Hospital}
-        iconBgClass="bg-teal-100 text-teal-600"
+        iconBgClass="bg-blue-100 text-blue-600"
         title={title}
       />
 

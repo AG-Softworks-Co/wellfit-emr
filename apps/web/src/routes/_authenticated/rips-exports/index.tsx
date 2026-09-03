@@ -57,9 +57,9 @@ function RipsExportsListPage() {
   >([]);
 
   useEffect(() => {
-    document.title = "RIPS | WellFit EMR";
+    document.title = "RIPS | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

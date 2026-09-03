@@ -190,9 +190,9 @@ function IhceBundlesListPage() {
   }, [encounterSearch]);
 
   useEffect(() => {
-    document.title = "Bundles IHCE | WellFit EMR";
+    document.title = "Bundles IHCE | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

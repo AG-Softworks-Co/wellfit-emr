@@ -68,7 +68,7 @@ export default function FirstAdminForm() {
 
   return (
     <div className="w-full max-w-sm">
-      <div className="mb-4 flex size-10 items-center justify-center rounded-sm bg-teal-800 text-white shadow-md">
+      <div className="mb-4 flex size-10 items-center justify-center rounded-sm bg-blue-800 text-white shadow-md">
         <ShieldCheck size={20} strokeWidth={2.5} />
       </div>
       <h1 className="mb-2 text-left font-bold text-2xl tracking-tight">

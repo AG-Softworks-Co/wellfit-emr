@@ -126,10 +126,10 @@ function ServiceRequestDetailPage() {
 
   useEffect(() => {
     if (serviceRequest) {
-      document.title = `${serviceRequest.requestCode} | WellFit EMR`;
+      document.title = `${serviceRequest.requestCode} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [serviceRequest]);
 

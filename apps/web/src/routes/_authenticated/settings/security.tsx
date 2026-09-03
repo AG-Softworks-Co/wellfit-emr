@@ -49,9 +49,9 @@ function SecuritySettingsPage() {
   const twoFactorEnabled = session?.user.twoFactorEnabled === true;
 
   useEffect(() => {
-    document.title = "Seguridad | WellFit EMR";
+    document.title = "Seguridad | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -77,7 +77,7 @@ function SecuritySettingsPage() {
     setBusy(true);
     const { data, error } = await authClient.twoFactor.enable({
       password,
-      issuer: "WellFit EMR",
+      issuer: "IBT",
     });
     setBusy(false);
     if (error) {

@@ -16,7 +16,6 @@ import {
   FileText,
   FlaskConical,
   Gavel,
-  HeartPulse,
   Home,
   Landmark,
   Mail,
@@ -200,12 +199,14 @@ export function Sidebar() {
           )}
         >
           <div className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground shadow-md">
-            <HeartPulse size={18} strokeWidth={2.5} />
+            <span className="font-extrabold text-[11px] tracking-tight">
+              IBT
+            </span>
           </div>
           {!collapsed && (
             <div className="flex flex-col">
               <span className="font-bold text-sidebar-foreground text-sm leading-none tracking-tight">
-                WellFit EMR
+                IBT
               </span>
               <span className="mt-0.5 text-[9px] text-sidebar-foreground/50 uppercase leading-none tracking-wider">
                 Sistema Hospitalario
@@ -302,7 +303,7 @@ export function Sidebar() {
         {!collapsed && (
           <div className="space-y-1">
             <div className="font-medium text-[10px] text-sidebar-foreground/70">
-              WellFit EMR
+              IBT
             </div>
             <div className="text-[9px] text-sidebar-foreground/40">
               v1.0 · Resolución 1888 de 2025

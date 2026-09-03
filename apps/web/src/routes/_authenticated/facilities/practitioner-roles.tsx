@@ -63,9 +63,9 @@ function PractitionerRolesPage() {
   const [endAt, setEndAt] = useState("");
 
   useEffect(() => {
-    document.title = "Roles de profesionales | WellFit EMR";
+    document.title = "Roles de profesionales | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

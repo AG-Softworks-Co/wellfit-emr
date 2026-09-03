@@ -20,8 +20,8 @@ export const APPOINTMENT_STATUS_META: Record<string, AppointmentStatusMeta> = {
     label: "Confirmada",
   },
   "checked-in": {
-    chip: "bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300",
-    dot: "bg-teal-500",
+    chip: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+    dot: "bg-blue-500",
     label: "En sala",
   },
   "in-progress": {

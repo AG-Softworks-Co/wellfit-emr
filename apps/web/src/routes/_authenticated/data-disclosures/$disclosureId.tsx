@@ -72,10 +72,10 @@ function DataDisclosureDetailPage() {
 
   useEffect(() => {
     if (disclosure) {
-      document.title = `${disclosure.thirdPartyName} | WellFit EMR`;
+      document.title = `${disclosure.thirdPartyName} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [disclosure]);
 

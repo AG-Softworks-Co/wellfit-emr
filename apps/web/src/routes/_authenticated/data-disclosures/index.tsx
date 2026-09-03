@@ -77,9 +77,9 @@ function DataDisclosuresPage() {
   }, [patientSearch]);
 
   useEffect(() => {
-    document.title = "Autorizaciones de datos | WellFit EMR";
+    document.title = "Autorizaciones de datos | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

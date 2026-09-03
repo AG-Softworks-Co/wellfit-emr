@@ -78,10 +78,10 @@ function ConsentDetailPage() {
 
   useEffect(() => {
     if (consent?.consentType) {
-      document.title = `Consentimiento: ${consent.consentType} | WellFit EMR`;
+      document.title = `Consentimiento: ${consent.consentType} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [consent?.consentType]);
 

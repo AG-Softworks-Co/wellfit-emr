@@ -140,17 +140,17 @@ function AttachmentDetailPage() {
 
   useEffect(() => {
     if (isLoading) {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     } else if (hasLinkError) {
-      document.title = "Anexo no encontrado | WellFit EMR";
+      document.title = "Anexo no encontrado | IBT";
     } else if (link?.title) {
       document.title = `Anexo: ${link.title}`;
     } else {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     }
 
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [link?.title, isLoading, hasLinkError]);
 

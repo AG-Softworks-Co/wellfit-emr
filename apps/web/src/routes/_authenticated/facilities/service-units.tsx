@@ -50,9 +50,9 @@ function ServiceUnitsPage() {
   const [careSetting, setCareSetting] = useState("");
 
   useEffect(() => {
-    document.title = "Unidades de servicio | WellFit EMR";
+    document.title = "Unidades de servicio | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

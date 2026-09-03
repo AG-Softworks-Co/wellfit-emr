@@ -483,9 +483,9 @@ function AppointmentsPage() {
     useState<AppointmentRecord | null>(null);
 
   useEffect(() => {
-    document.title = "Agenda | WellFit EMR";
+    document.title = "Agenda | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

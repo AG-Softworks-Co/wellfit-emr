@@ -29,9 +29,9 @@ function ForbiddenPage() {
   const { from } = Route.useSearch();
 
   useEffect(() => {
-    document.title = "Acceso denegado | WellFit EMR";
+    document.title = "Acceso denegado | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

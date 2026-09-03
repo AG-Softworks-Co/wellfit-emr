@@ -866,9 +866,9 @@ function EncountersPage() {
   );
 
   useEffect(() => {
-    document.title = "Atenciones | WellFit EMR";
+    document.title = "Atenciones | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -960,7 +960,7 @@ function EncountersPage() {
             row.status === "in-progress"
               ? "border-amber-300 bg-amber-100 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
               : row.status === "finished"
-                ? "border-teal-300 bg-teal-100 text-teal-700 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-300"
+                ? "border-blue-300 bg-blue-100 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300"
                 : "border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           }`}
         >
@@ -969,7 +969,7 @@ function EncountersPage() {
               row.status === "in-progress"
                 ? "bg-amber-500"
                 : row.status === "finished"
-                  ? "bg-teal-500"
+                  ? "bg-blue-500"
                   : "bg-slate-400"
             }`}
           />
@@ -987,7 +987,7 @@ function EncountersPage() {
         <div className="flex items-center gap-1">
           <Button
             aria-label="Ver atención"
-            className="hover:bg-teal-50 hover:text-teal-700"
+            className="hover:bg-blue-50 hover:text-blue-700"
             onClick={() => {
               navigate({
                 params: { encounterId: row.id },
@@ -1062,7 +1062,7 @@ function EncountersPage() {
             : "Gestión de atenciones clínicas y registro de consultas"
         }
         icon={ClipboardList}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Atenciones"
       />
 

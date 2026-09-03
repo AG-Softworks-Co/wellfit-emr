@@ -1095,9 +1095,9 @@ function ConsentsListPage() {
   }, [patientSearch]);
 
   useEffect(() => {
-    document.title = "Consentimientos | WellFit EMR";
+    document.title = "Consentimientos | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -1116,7 +1116,7 @@ function ConsentsListPage() {
       <PageHeader
         description="Consentimientos informados y autorizaciones"
         icon={ShieldCheck}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Consentimientos"
       />
 

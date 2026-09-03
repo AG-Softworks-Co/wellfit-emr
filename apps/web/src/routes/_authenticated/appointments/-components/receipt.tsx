@@ -48,7 +48,7 @@ export function printAppointmentReceipt(data: ReceiptData): void {
 <html lang="es">
 <head>
 <meta charset="utf-8" />
-<title>Comprobante de cita — WellFit EMR</title>
+<title>Comprobante de cita — IBT</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 40px auto; max-width: 640px; padding: 0 16px; }
@@ -71,7 +71,7 @@ export function printAppointmentReceipt(data: ReceiptData): void {
 <body>
   <div class="receipt">
     <div class="head">
-      <div class="brand">Clínica WellFit<small>Historia Clínica Electrónica · Colombia</small></div>
+      <div class="brand">IBT<small>Historia Clínica Electrónica · Colombia</small></div>
       <div class="folio">Comprobante de cita<strong>${verificationCode}</strong></div>
     </div>
 

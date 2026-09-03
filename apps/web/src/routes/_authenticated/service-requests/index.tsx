@@ -741,9 +741,9 @@ function ServiceRequestsListPage() {
   }, [encounterSearch]);
 
   useEffect(() => {
-    document.title = "Órdenes de servicio | WellFit EMR";
+    document.title = "Órdenes de servicio | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -866,7 +866,7 @@ function ServiceRequestsListPage() {
         }
         description="Órdenes de laboratorio, imagenología y procedimientos"
         icon={FlaskConical}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Órdenes de servicio"
       />
 

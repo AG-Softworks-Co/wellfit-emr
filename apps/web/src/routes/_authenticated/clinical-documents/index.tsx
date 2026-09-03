@@ -479,9 +479,9 @@ function ClinicalDocumentsListPage() {
   const [typeFilter, setTypeFilter] = useState<string>("");
 
   useEffect(() => {
-    document.title = "Documentos clínicos | WellFit EMR";
+    document.title = "Documentos clínicos | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -629,7 +629,7 @@ function ClinicalDocumentsListPage() {
         }
         description="Documentos clínicos con versionado inmutable"
         icon={FileText}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Documentos clínicos"
       />
 

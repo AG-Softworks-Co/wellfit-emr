@@ -198,10 +198,10 @@ function EncounterDetailPage() {
 
   useEffect(() => {
     if (encounter) {
-      document.title = `${encounter.reasonForVisit} | WellFit EMR`;
+      document.title = `${encounter.reasonForVisit} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [encounter]);
 
@@ -249,7 +249,7 @@ function EncounterDetailPage() {
               : `Estado: ${statusLabel}`
         }
         icon={Stethoscope}
-        iconBgClass="bg-teal-100 text-teal-600"
+        iconBgClass="bg-blue-100 text-blue-600"
         title={
           encounterLoading
             ? "Cargando..."

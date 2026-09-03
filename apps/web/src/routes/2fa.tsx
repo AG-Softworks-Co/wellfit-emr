@@ -34,9 +34,9 @@ function TwoFactorVerifyPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = "Verificación 2FA | WellFit EMR";
+    document.title = "Verificación 2FA | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

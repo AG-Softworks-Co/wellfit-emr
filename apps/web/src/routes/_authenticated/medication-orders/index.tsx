@@ -1105,9 +1105,9 @@ function MedicationOrdersListPage() {
   }, [patientSearch]);
 
   useEffect(() => {
-    document.title = "Prescripciones | WellFit EMR";
+    document.title = "Prescripciones | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -1244,7 +1244,7 @@ function MedicationOrdersListPage() {
         }
         description="Órdenes de medicamentos con denominación común internacional"
         icon={Pill}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Prescripciones"
       />
 

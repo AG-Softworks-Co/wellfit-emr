@@ -26,7 +26,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
       {
-        title: "WellFit EMR",
+        title: "IBT",
       },
       {
         name: "description",

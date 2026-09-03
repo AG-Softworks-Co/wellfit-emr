@@ -64,17 +64,17 @@ function AppointmentDetailPage() {
 
   useEffect(() => {
     if (appointment) {
-      document.title = `${appointment.reason} | WellFit EMR`;
+      document.title = `${appointment.reason} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [appointment]);
 
   const statusConfig: Record<string, { label: string; color: string }> = {
     scheduled: { label: "Programada", color: "text-blue-600" },
     confirmed: { label: "Confirmada", color: "text-emerald-600" },
-    "checked-in": { label: "En sala", color: "text-teal-600" },
+    "checked-in": { label: "En sala", color: "text-blue-600" },
     "in-progress": { label: "En atención", color: "text-indigo-600" },
     cancelled: { label: "Cancelada", color: "text-slate-500" },
     completed: { label: "Completada", color: "text-slate-700" },

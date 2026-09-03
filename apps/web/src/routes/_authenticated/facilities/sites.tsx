@@ -64,9 +64,9 @@ function SitesPage() {
   const [address, setAddress] = useState("");
 
   useEffect(() => {
-    document.title = "Sedes | WellFit EMR";
+    document.title = "Sedes | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

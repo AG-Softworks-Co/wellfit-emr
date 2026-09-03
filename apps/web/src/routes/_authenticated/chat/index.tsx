@@ -42,9 +42,9 @@ function ChatPage() {
   selectedPatientIdRef.current = selectedPatientId;
 
   useEffect(() => {
-    document.title = "Asistente clínico | WellFit EMR";
+    document.title = "Asistente clínico | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -453,7 +453,7 @@ function EmptyState({
       </div>
 
       <div className="text-center">
-        <h2 className="font-semibold text-lg">Asistente Médico WellFit</h2>
+        <h2 className="font-semibold text-lg">Asistente Médico IBT</h2>
         <p className="mt-1 max-w-sm text-muted-foreground text-sm">
           {hasPatient
             ? "Paciente seleccionado. Puedes consultar su historia clínica, prescribir medicamentos o generar resúmenes."

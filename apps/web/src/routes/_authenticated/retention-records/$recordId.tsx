@@ -65,10 +65,10 @@ function RetentionRecordDetailPage() {
 
   useEffect(() => {
     if (record) {
-      document.title = `Retención ${record.entityType} | WellFit EMR`;
+      document.title = `Retención ${record.entityType} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [record]);
 

@@ -425,9 +425,9 @@ function AttachmentsListPage() {
   }, [entitySearch]);
 
   useEffect(() => {
-    document.title = "Anexos | WellFit EMR";
+    document.title = "Anexos | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

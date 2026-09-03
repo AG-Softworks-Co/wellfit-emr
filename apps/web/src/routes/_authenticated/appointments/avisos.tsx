@@ -97,9 +97,9 @@ function NotificationsPage() {
   const [revealed, setRevealed] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    document.title = "Avisos a pacientes | WellFit EMR";
+    document.title = "Avisos a pacientes | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

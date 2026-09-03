@@ -96,10 +96,10 @@ function PatientRequestDetailPage() {
 
   useEffect(() => {
     if (data?.patientName) {
-      document.title = `Solicitud de ${data.patientName} | WellFit EMR`;
+      document.title = `Solicitud de ${data.patientName} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [data?.patientName]);
 

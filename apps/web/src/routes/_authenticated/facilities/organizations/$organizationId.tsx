@@ -56,10 +56,10 @@ function OrganizationDetailPage() {
 
   useEffect(() => {
     if (organization) {
-      document.title = `${organization.name} | WellFit EMR`;
+      document.title = `${organization.name} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [organization]);
 

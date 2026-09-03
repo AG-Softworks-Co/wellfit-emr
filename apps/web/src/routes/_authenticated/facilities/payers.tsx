@@ -48,9 +48,9 @@ function PayersPage() {
   const [payerType, setPayerType] = useState("");
 
   useEffect(() => {
-    document.title = "Pagadores | WellFit EMR";
+    document.title = "Pagadores | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

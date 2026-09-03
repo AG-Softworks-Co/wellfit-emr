@@ -121,10 +121,10 @@ function PayerDetailPage() {
 
   useEffect(() => {
     if (payer) {
-      document.title = `${payer.name} | WellFit EMR`;
+      document.title = `${payer.name} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [payer]);
 

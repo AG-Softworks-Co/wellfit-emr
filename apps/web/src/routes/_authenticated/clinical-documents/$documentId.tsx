@@ -553,10 +553,10 @@ function ClinicalDocumentDetailPage() {
 
   useEffect(() => {
     if (data?.document) {
-      document.title = `${documentTitle} | WellFit EMR`;
+      document.title = `${documentTitle} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [data?.document, documentTitle]);
 

@@ -2445,10 +2445,10 @@ function PatientDetailPage() {
 
   useEffect(() => {
     if (patient) {
-      document.title = `${fullName} | WellFit EMR`;
+      document.title = `${fullName} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [patient, fullName]);
 
@@ -2479,7 +2479,7 @@ function PatientDetailPage() {
             : "Información clínica y atenciones del paciente"
         }
         icon={User}
-        iconBgClass="bg-teal-100 text-teal-600"
+        iconBgClass="bg-blue-100 text-blue-600"
         title={fullName}
       />
 

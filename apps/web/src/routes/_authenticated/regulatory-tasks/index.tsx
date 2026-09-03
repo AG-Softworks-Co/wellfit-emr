@@ -263,9 +263,9 @@ function ComplianceAlertStrip({
 
 function RegulatoryTasksPage() {
   useEffect(() => {
-    document.title = "Tareas regulatorias | WellFit EMR";
+    document.title = "Tareas regulatorias | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

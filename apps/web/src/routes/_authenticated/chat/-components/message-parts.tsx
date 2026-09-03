@@ -838,7 +838,7 @@ const CATEGORY_STYLES = {
   search:
     "border-sky-200/60 bg-sky-50/40 dark:border-sky-800/40 dark:bg-sky-950/20",
   write:
-    "border-teal-200/60 bg-teal-50/40 dark:border-teal-800/40 dark:bg-teal-950/20",
+    "border-blue-200/60 bg-blue-50/40 dark:border-blue-800/40 dark:bg-blue-950/20",
   safety:
     "border-amber-200/60 bg-amber-50/40 dark:border-amber-800/40 dark:bg-amber-950/20",
 };
@@ -846,7 +846,7 @@ const CATEGORY_STYLES = {
 const CATEGORY_ICON_STYLES = {
   read: "text-muted-foreground",
   search: "text-sky-600 dark:text-sky-400",
-  write: "text-teal-600 dark:text-teal-400",
+  write: "text-blue-600 dark:text-blue-400",
   safety: "text-amber-600 dark:text-amber-400",
 };
 
@@ -969,7 +969,7 @@ function printPrescription(prescription: PrescriptionPrintData) {
     </style>
   </head>
   <body>
-    <h1>WellFit EMR - Receta medica</h1>
+    <h1>IBT - Receta medica</h1>
     <div class="muted">Generada desde asistente IA. Debe ser revisada y validada por el profesional tratante.</div>
     <h2>Orden</h2>
     <div class="row"><div class="label">ID</div><div>${escapeHtml(prescription.id)}</div></div>

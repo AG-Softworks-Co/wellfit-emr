@@ -1,5 +1,4 @@
 import { useLocation } from "@tanstack/react-router";
-import { HeartPulse } from "lucide-react";
 
 import { ModeToggle } from "./mode-toggle";
 import UserMenu from "./user-menu";
@@ -39,7 +38,7 @@ function getPageTitle(pathname: string): string {
     }
   }
 
-  return "WellFit EMR";
+  return "IBT";
 }
 
 export function Topbar() {
@@ -50,7 +49,7 @@ export function Topbar() {
     <header className="flex h-14 items-center justify-between border-border/60 border-b bg-card/90 px-6 shadow-sm backdrop-blur-md">
       <div className="flex items-center gap-3">
         <div className="flex size-9 items-center justify-center rounded-sm bg-primary text-primary-foreground shadow-md lg:hidden">
-          <HeartPulse size={18} strokeWidth={2.5} />
+          <span className="font-extrabold text-[11px] tracking-tight">IBT</span>
         </div>
         <div className="flex items-center gap-2">
           <div className="h-4 w-px bg-border" />

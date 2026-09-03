@@ -28,9 +28,9 @@ function TableEntriesPage() {
   const [querySearch, setQuerySearch] = useState("");
 
   useEffect(() => {
-    document.title = `${tableName} | WellFit EMR`;
+    document.title = `${tableName} | IBT`;
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [tableName]);
 

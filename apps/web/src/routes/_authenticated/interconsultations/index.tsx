@@ -346,9 +346,9 @@ function InterconsultationsListPage() {
   }, [encounterSearch]);
 
   useEffect(() => {
-    document.title = "Interconsultas | WellFit EMR";
+    document.title = "Interconsultas | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -493,7 +493,7 @@ function InterconsultationsListPage() {
         }
         description="Solicitudes de interconsulta y remisión entre especialidades"
         icon={MessageSquare}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Interconsultas"
       />
 

@@ -90,9 +90,9 @@ function RetentionRecordsPage() {
   const hasListScope = Boolean(filterEntityType && filterEntityId);
 
   useEffect(() => {
-    document.title = "Retención documental | WellFit EMR";
+    document.title = "Retención documental | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

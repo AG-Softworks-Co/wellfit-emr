@@ -67,10 +67,10 @@ function SiteDetailPage() {
 
   useEffect(() => {
     if (site) {
-      document.title = `${site.name} | WellFit EMR`;
+      document.title = `${site.name} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [site]);
 

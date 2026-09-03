@@ -72,9 +72,9 @@ function UsersPage() {
   const [role, setRole] = useState<"user" | "admin">("user");
 
   useEffect(() => {
-    document.title = "Usuarios | WellFit EMR";
+    document.title = "Usuarios | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

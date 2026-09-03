@@ -54,10 +54,10 @@ function IhceBundleDetailPage() {
 
   useEffect(() => {
     if (bundle) {
-      document.title = `${bundle.bundleType} | WellFit EMR`;
+      document.title = `${bundle.bundleType} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [bundle]);
 

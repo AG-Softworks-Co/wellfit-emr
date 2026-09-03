@@ -53,7 +53,7 @@ function getParamKey(route: string): string {
 
 /* ─── badge ─── */
 
-type BadgeVariant = "amber" | "blue" | "emerald" | "slate" | "red" | "cyan";
+type BadgeVariant = "amber" | "blue" | "emerald" | "slate" | "red" | "sky";
 
 function StatusBadge({
   text,
@@ -68,7 +68,7 @@ function StatusBadge({
     emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
     slate: "border-slate-200 bg-slate-50 text-slate-700",
     red: "border-red-200 bg-red-50 text-red-700",
-    cyan: "border-cyan-200 bg-cyan-50 text-cyan-700",
+    sky: "border-sky-200 bg-sky-50 text-sky-700",
   };
   return (
     <span
@@ -388,7 +388,7 @@ function buildConsentItems(
       ),
       route: "/consents",
       icon: <Shield size={16} />,
-      iconColor: "bg-teal-50 text-teal-700",
+      iconColor: "bg-blue-50 text-blue-700",
     };
   });
 }
@@ -413,12 +413,12 @@ function buildDisclosureItems(
       statusBadge: (
         <StatusBadge
           text={isRevoked ? "Revocada" : "Vigente"}
-          variant={isRevoked ? "slate" : "cyan"}
+          variant={isRevoked ? "slate" : "sky"}
         />
       ),
       route: "/consents",
       icon: <Share2 size={16} />,
-      iconColor: "bg-cyan-50 text-cyan-700",
+      iconColor: "bg-sky-50 text-sky-700",
     };
   });
 }

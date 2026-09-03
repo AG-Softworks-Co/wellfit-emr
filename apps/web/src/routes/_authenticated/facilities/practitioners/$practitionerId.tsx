@@ -227,10 +227,10 @@ function PractitionerDetailPage() {
 
   useEffect(() => {
     if (practitioner) {
-      document.title = `${practitioner.fullName} | WellFit EMR`;
+      document.title = `${practitioner.fullName} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [practitioner]);
 
@@ -240,7 +240,7 @@ function PractitionerDetailPage() {
         backTo="/facilities/practitioners"
         description="Información del profesional de salud"
         icon={UserCheck}
-        iconBgClass="bg-cyan-100 text-cyan-600"
+        iconBgClass="bg-sky-100 text-sky-600"
         title={title}
       />
 

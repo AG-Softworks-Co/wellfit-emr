@@ -482,10 +482,10 @@ function RipsExportDetailPage() {
 
   useEffect(() => {
     if (exportData) {
-      document.title = `RIPS ${exportData.status} | WellFit EMR`;
+      document.title = `RIPS ${exportData.status} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [exportData]);
 

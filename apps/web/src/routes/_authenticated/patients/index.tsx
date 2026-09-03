@@ -868,9 +868,9 @@ function PatientsListPage() {
   const [editingPatient, setEditingPatient] = useState<PatientRow | null>(null);
 
   useEffect(() => {
-    document.title = "Pacientes | WellFit EMR";
+    document.title = "Pacientes | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -963,7 +963,7 @@ function PatientsListPage() {
         <div className="flex items-center gap-1">
           <Button
             aria-label="Ver paciente"
-            className="hover:bg-teal-50 hover:text-teal-700"
+            className="hover:bg-blue-50 hover:text-blue-700"
             onClick={() =>
               navigate({
                 to: "/patients/$patientId",
@@ -1035,7 +1035,7 @@ function PatientsListPage() {
         }
         description="Gestión de pacientes del sistema"
         icon={Users}
-        iconBgClass="bg-teal-50 text-teal-600"
+        iconBgClass="bg-blue-50 text-blue-600"
         title="Pacientes"
       />
 

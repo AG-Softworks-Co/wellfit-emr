@@ -40,9 +40,9 @@ function OrganizationsPage() {
   const [taxId, setTaxId] = useState("");
 
   useEffect(() => {
-    document.title = "Organizaciones | WellFit EMR";
+    document.title = "Organizaciones | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

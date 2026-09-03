@@ -129,9 +129,9 @@ function WaitlistPage() {
   const [bookIssues, setBookIssues] = useState<Array<{ message: string }>>([]);
 
   useEffect(() => {
-    document.title = "Lista de espera | WellFit EMR";
+    document.title = "Lista de espera | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

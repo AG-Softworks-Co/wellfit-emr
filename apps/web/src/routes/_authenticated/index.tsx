@@ -240,9 +240,9 @@ function ComplianceSummaryBlock({
 
 function DashboardPage() {
   useEffect(() => {
-    document.title = "Panel principal | WellFit EMR";
+    document.title = "Panel principal | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
@@ -271,9 +271,9 @@ function DashboardPage() {
       label: "Pacientes registrados",
       value: patientsData?.total ?? 0,
       icon: Users,
-      color: "bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300",
-      iconBg: "bg-teal-100 dark:bg-teal-900",
-      borderLeft: "border-l-teal-400",
+      color: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+      iconBg: "bg-blue-100 dark:bg-blue-900",
+      borderLeft: "border-l-blue-400",
       loading: accessLoading || patientsLoading,
       visible: accessLoading || canReadPatients,
     },
@@ -337,7 +337,7 @@ function DashboardPage() {
         to="/encounters/$encounterId"
       >
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-sm bg-teal-50 text-teal-600 shadow-md dark:bg-teal-950 dark:text-teal-400">
+          <div className="flex size-10 items-center justify-center rounded-sm bg-blue-50 text-blue-600 shadow-md dark:bg-blue-950 dark:text-blue-400">
             <HeartPulse size={16} />
           </div>
           <div>
@@ -493,7 +493,7 @@ function DashboardPage() {
     <div className="space-y-8 p-6">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="flex size-9 items-center justify-center rounded-sm bg-teal-100 text-teal-600 shadow-md">
+        <div className="flex size-9 items-center justify-center rounded-sm bg-blue-100 text-blue-600 shadow-md">
           <Home size={18} />
         </div>
         <div className="space-y-1">

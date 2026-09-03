@@ -21,9 +21,9 @@ function CatalogsPage() {
   const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
 
   useEffect(() => {
-    document.title = "Catálogos RIPS | WellFit EMR";
+    document.title = "Catálogos RIPS | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

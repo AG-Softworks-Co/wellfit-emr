@@ -73,10 +73,10 @@ function InterconsultationDetailPage() {
 
   useEffect(() => {
     if (interconsultation) {
-      document.title = `${interconsultation.requestedSpecialty} | WellFit EMR`;
+      document.title = `${interconsultation.requestedSpecialty} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [interconsultation]);
 

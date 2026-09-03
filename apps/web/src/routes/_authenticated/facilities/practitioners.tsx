@@ -49,9 +49,9 @@ function PractitionersPage() {
   const [active, setActive] = useState(true);
 
   useEffect(() => {
-    document.title = "Profesionales | WellFit EMR";
+    document.title = "Profesionales | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

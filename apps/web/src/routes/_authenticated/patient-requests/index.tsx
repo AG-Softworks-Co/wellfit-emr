@@ -484,9 +484,9 @@ function PatientRequestsPage() {
   }, [patientSearch]);
 
   useEffect(() => {
-    document.title = "Solicitudes del paciente | WellFit EMR";
+    document.title = "Solicitudes del paciente | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

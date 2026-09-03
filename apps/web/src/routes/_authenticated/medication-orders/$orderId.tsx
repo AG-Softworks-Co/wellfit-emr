@@ -83,10 +83,10 @@ function MedicationOrderDetailPage() {
 
   useEffect(() => {
     if (order) {
-      document.title = `${title} | WellFit EMR`;
+      document.title = `${title} | IBT`;
     }
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, [order, title]);
 

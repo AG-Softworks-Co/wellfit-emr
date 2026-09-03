@@ -31,9 +31,9 @@ function AuditEventsListPage() {
   const [limit] = useState(25);
 
   useEffect(() => {
-    document.title = "Auditoría | WellFit EMR";
+    document.title = "Auditoría | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 

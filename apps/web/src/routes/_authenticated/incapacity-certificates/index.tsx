@@ -490,9 +490,9 @@ function IncapacityCertificatesListPage() {
   }, [encounterSearch]);
 
   useEffect(() => {
-    document.title = "Incapacidades | WellFit EMR";
+    document.title = "Incapacidades | IBT";
     return () => {
-      document.title = "WellFit EMR";
+      document.title = "IBT";
     };
   }, []);
 
