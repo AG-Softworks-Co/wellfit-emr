@@ -361,7 +361,7 @@ function ServiceUnitsPage() {
             {
               header: "Creado",
               accessor: (row: SU) =>
-                new Date(row.createdAt).toLocaleDateString("es-CO", {
+                new Date(row.createdAt).toLocaleDateString("es-PE", {
                   day: "2-digit",
                   month: "short",
                   year: "numeric",

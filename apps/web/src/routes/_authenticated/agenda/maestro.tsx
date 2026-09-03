@@ -157,7 +157,7 @@ function MasterAgendaPage() {
 
   const rangeLabel =
     view === "day"
-      ? anchor.toLocaleDateString("es-CO", {
+      ? anchor.toLocaleDateString("es-PE", {
           weekday: "long",
           day: "numeric",
           month: "long",
@@ -318,7 +318,7 @@ function MasterAgendaPage() {
                     >
                       <p className="font-semibold text-[11px] text-muted-foreground uppercase">
                         {view === "day"
-                          ? day.toLocaleDateString("es-CO", { weekday: "long" })
+                          ? day.toLocaleDateString("es-PE", { weekday: "long" })
                           : DAY_LABELS[index]}
                       </p>
                       <p

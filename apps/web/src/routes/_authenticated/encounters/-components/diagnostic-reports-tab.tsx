@@ -62,7 +62,7 @@ export function DiagnosticReportsTab({
     {
       header: "Fecha emisión",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.issuedAt).toLocaleString("es-CO"),
+        new Date(row.issuedAt).toLocaleString("es-PE"),
     },
   ];
 

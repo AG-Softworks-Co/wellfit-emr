@@ -81,7 +81,7 @@ export function MonthView({
             >
               <div className="flex items-center justify-between">
                 <button
-                  aria-label={`Ver el día ${day.toLocaleDateString("es-CO")}`}
+                  aria-label={`Ver el día ${day.toLocaleDateString("es-PE")}`}
                   className={cn(
                     "rounded-sm px-1 font-semibold text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     outside && "text-muted-foreground/60",
@@ -235,7 +235,7 @@ export function ListView({
                 >
                   <td className="whitespace-nowrap px-3 py-2.5">
                     <span className="block">
-                      {item.scheduledAt.toLocaleDateString("es-CO", {
+                      {item.scheduledAt.toLocaleDateString("es-PE", {
                         day: "2-digit",
                         month: "short",
                         year: "numeric",

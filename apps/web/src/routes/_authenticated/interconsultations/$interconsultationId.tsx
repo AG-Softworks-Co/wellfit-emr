@@ -188,7 +188,7 @@ function InterconsultationDetailPage() {
                 {
                   label: "Fecha solicitud",
                   value: new Date(interconsultation.requestedAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {

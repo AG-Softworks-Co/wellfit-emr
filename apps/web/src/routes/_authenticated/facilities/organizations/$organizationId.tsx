@@ -98,13 +98,13 @@ function OrganizationDetailPage() {
                 {
                   label: "Creada",
                   value: new Date(organization.createdAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {
                   label: "Actualizada",
                   value: new Date(organization.updatedAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
               ].map((item) => (

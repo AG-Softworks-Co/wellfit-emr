@@ -42,7 +42,7 @@ function formatPatientLabel(patient: {
 }
 
 function formatDateEs(value: Date | string) {
-  return new Date(value).toLocaleDateString("es-CO");
+  return new Date(value).toLocaleDateString("es-PE");
 }
 
 function needsPatientScope(entityType: string) {

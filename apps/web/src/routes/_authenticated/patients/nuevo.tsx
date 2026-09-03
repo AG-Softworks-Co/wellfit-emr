@@ -106,9 +106,12 @@ function PatientCreatePage() {
   };
 
   // ── Catálogos reales ─────────────────────────────────────────────────────
+  // Identidad del paciente desde el catálogo canónico peruano, no desde
+  // `TipoIdPISIS` de SISPRO Colombia: ese catálogo ofrece cédula de ciudadanía
+  // y no contempla DNI (PER-ID-001).
   const { data: documentTypes } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: { tableName: "TipoIdPISIS", limit: 30, offset: 0 },
+    orpc.masterData.listDocumentTypes.queryOptions({
+      input: { subject: "patient" },
     })
   );
   const { data: sexes } = useQuery(
@@ -144,9 +147,9 @@ function PatientCreatePage() {
 
   const documentTypeOptions = useMemo(
     () =>
-      (documentTypes?.entries ?? []).map((entry) => ({
-        value: entry.code,
-        label: entry.name,
+      (documentTypes?.documentTypes ?? []).map((type) => ({
+        value: type.code,
+        label: type.displayName,
       })),
     [documentTypes]
   );
@@ -345,6 +348,12 @@ function PatientCreatePage() {
     entries: { code: string; name: string }[] | undefined,
     code: string
   ) => entries?.find((entry) => entry.code === code)?.name ?? "";
+
+  /** Etiqueta del catálogo canónico de documentos, que no usa `name`. */
+  const documentTypeLabel =
+    documentTypeOptions.find(
+      (option) => option.value === values.primaryDocumentType
+    )?.label ?? "";
 
   const municipalityLabel = useMemo(() => {
     const municipality = geography?.municipalities.find(
@@ -853,10 +862,7 @@ function PatientCreatePage() {
         <div className="min-w-0">
           <div className="xl:sticky xl:top-4">
             <PatientLivePreview
-              documentTypeLabel={labelOf(
-                documentTypes?.entries,
-                values.primaryDocumentType
-              )}
+              documentTypeLabel={documentTypeLabel}
               genderLabel={values.genderIdentity}
               municipalityLabel={municipalityLabel}
               onAddInsurance={() =>
@@ -911,10 +917,7 @@ function PatientCreatePage() {
 
       {confirmOpen && (
         <PatientCreateConfirmation
-          documentTypeLabel={labelOf(
-            documentTypes?.entries,
-            values.primaryDocumentType
-          )}
+          documentTypeLabel={documentTypeLabel}
           error={createError}
           municipalityLabel={municipalityLabel}
           onCancel={() => setConfirmOpen(false)}

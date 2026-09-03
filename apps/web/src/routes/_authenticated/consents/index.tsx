@@ -244,7 +244,7 @@ function CreateConsentForm({
                               defaultEncounter.reasonForVisit || "Sin motivo",
                             description: new Date(
                               defaultEncounter.startedAt
-                            ).toLocaleDateString("es-CO"),
+                            ).toLocaleDateString("es-PE"),
                           },
                         ]
                       : []),
@@ -252,7 +252,7 @@ function CreateConsentForm({
                       value: e.id,
                       label: e.reasonForVisit || "Sin motivo",
                       description: new Date(e.startedAt).toLocaleDateString(
-                        "es-CO"
+                        "es-PE"
                       ),
                     })) ?? []),
                   ]}
@@ -825,7 +825,7 @@ function ConsentsTab({
     {
       header: "Fecha firma",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.signedAt).toLocaleString("es-CO"),
+        new Date(row.signedAt).toLocaleString("es-PE"),
     },
     {
       header: "Estado",
@@ -980,12 +980,12 @@ function DataDisclosuresTab({ patientId }: { patientId: string }) {
     {
       header: "Fecha autorización",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.grantedAt).toLocaleString("es-CO"),
+        new Date(row.grantedAt).toLocaleString("es-PE"),
     },
     {
       header: "Expira",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        row.expiresAt ? new Date(row.expiresAt).toLocaleString("es-CO") : "—",
+        row.expiresAt ? new Date(row.expiresAt).toLocaleString("es-PE") : "—",
     },
     {
       header: "Estado",

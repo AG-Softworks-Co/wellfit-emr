@@ -250,7 +250,7 @@ function AttachmentDetailPage() {
               </div>
               <InfoRow
                 label="Fecha captura"
-                value={new Date(link.capturedAt).toLocaleString("es-CO")}
+                value={new Date(link.capturedAt).toLocaleString("es-PE")}
               />
             </CardContent>
           </Card>

@@ -446,13 +446,13 @@ function PractitionerRolesPage() {
             {
               header: "Inicio",
               accessor: (row: Role) =>
-                new Date(row.startAt).toLocaleDateString("es-CO"),
+                new Date(row.startAt).toLocaleDateString("es-PE"),
             },
             {
               header: "Fin",
               accessor: (row: Role) =>
                 row.endAt
-                  ? new Date(row.endAt).toLocaleDateString("es-CO")
+                  ? new Date(row.endAt).toLocaleDateString("es-PE")
                   : "—",
             },
             {

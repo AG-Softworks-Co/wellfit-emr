@@ -242,7 +242,7 @@ function ServiceRequestDetailPage() {
                 {
                   label: "Fecha solicitud",
                   value: new Date(serviceRequest.requestedAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {
@@ -295,7 +295,7 @@ function ServiceRequestDetailPage() {
                       Fecha emisión
                     </p>
                     <p className="font-medium">
-                      {new Date(report.issuedAt).toLocaleString("es-CO")}
+                      {new Date(report.issuedAt).toLocaleString("es-PE")}
                     </p>
                   </div>
                   {report.conclusionText && (

@@ -255,7 +255,7 @@ function ConsentDetailPage() {
                 Fecha de firma
               </p>
               <p className="mt-0.5 font-medium text-xs">
-                {new Date(consent.signedAt).toLocaleString("es-CO")}
+                {new Date(consent.signedAt).toLocaleString("es-PE")}
               </p>
             </div>
             {consent.expiresAt && (
@@ -264,7 +264,7 @@ function ConsentDetailPage() {
                   Vencimiento
                 </p>
                 <p className="mt-0.5 font-medium text-xs">
-                  {new Date(consent.expiresAt).toLocaleDateString("es-CO")}
+                  {new Date(consent.expiresAt).toLocaleDateString("es-PE")}
                 </p>
               </div>
             )}
@@ -274,7 +274,7 @@ function ConsentDetailPage() {
                   Revocado el
                 </p>
                 <p className="mt-0.5 font-medium text-destructive text-xs">
-                  {new Date(consent.revokedAt).toLocaleString("es-CO")}
+                  {new Date(consent.revokedAt).toLocaleString("es-PE")}
                 </p>
               </div>
             )}

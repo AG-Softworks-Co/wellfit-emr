@@ -118,7 +118,7 @@ function MedicationOrderDetailPage() {
         },
         {
           label: "Firmado",
-          value: new Date(order.signedAt).toLocaleString("es-CO"),
+          value: new Date(order.signedAt).toLocaleString("es-PE"),
         },
         {
           label: "Prescriptor",
@@ -141,7 +141,7 @@ function MedicationOrderDetailPage() {
     {
       header: "Fecha",
       accessor: (row: NonNullable<typeof administrationsData>["items"][0]) =>
-        new Date(row.administeredAt).toLocaleString("es-CO"),
+        new Date(row.administeredAt).toLocaleString("es-PE"),
     },
     {
       header: "Estado",

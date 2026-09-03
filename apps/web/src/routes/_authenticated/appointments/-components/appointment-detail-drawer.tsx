@@ -405,7 +405,7 @@ export function AppointmentDetailDrawer({
                       {HISTORY_LABELS[event.actionCode] ?? event.actionCode}
                     </span>
                     <span className="block text-[11px] text-muted-foreground">
-                      {event.occurredAt.toLocaleString("es-CO", {
+                      {event.occurredAt.toLocaleString("es-PE", {
                         day: "2-digit",
                         month: "short",
                         hour: "2-digit",

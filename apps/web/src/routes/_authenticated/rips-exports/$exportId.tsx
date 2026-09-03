@@ -641,7 +641,7 @@ function RipsExportDetailPage() {
                   },
                   {
                     label: "Periodo",
-                    value: `${new Date(exportData.periodFrom).toLocaleDateString("es-CO")} - ${new Date(exportData.periodTo).toLocaleDateString("es-CO")}`,
+                    value: `${new Date(exportData.periodFrom).toLocaleDateString("es-PE")} - ${new Date(exportData.periodTo).toLocaleDateString("es-PE")}`,
                   },
                   {
                     label: "Usuarios / Valor total",
@@ -650,7 +650,7 @@ function RipsExportDetailPage() {
                   {
                     label: "Generado",
                     value: new Date(exportData.generatedAt).toLocaleString(
-                      "es-CO"
+                      "es-PE"
                     ),
                   },
                   exportData.cuv

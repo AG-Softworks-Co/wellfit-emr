@@ -221,11 +221,15 @@ function PractitionersPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="CC">Cedula de ciudadania</SelectItem>
-                      <SelectItem value="CE">Cedula de extranjeria</SelectItem>
-                      <SelectItem value="PA">Pasaporte</SelectItem>
-                      <SelectItem value="RC">Registro civil</SelectItem>
-                      <SelectItem value="TI">Tarjeta de identidad</SelectItem>
+                      <SelectItem value="DNI">DNI</SelectItem>
+                      <SelectItem value="CE">Carné de extranjería</SelectItem>
+                      <SelectItem value="PAS">Pasaporte</SelectItem>
+                      <SelectItem value="CPP">
+                        Carné de permiso temporal
+                      </SelectItem>
+                      <SelectItem value="CNV">
+                        Certificado de nacido vivo
+                      </SelectItem>
                       <SelectItem value="PEP">
                         Permiso especial de permanencia
                       </SelectItem>
@@ -347,7 +351,7 @@ function PractitionersPage() {
             {
               header: "Creado",
               accessor: (row: Practitioner) =>
-                new Date(row.createdAt).toLocaleDateString("es-CO", {
+                new Date(row.createdAt).toLocaleDateString("es-PE", {
                   day: "2-digit",
                   month: "short",
                   year: "numeric",

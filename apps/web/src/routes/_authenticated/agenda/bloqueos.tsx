@@ -108,7 +108,7 @@ function defaultDraft(day: Date): DraftRange {
 function weekRangeLabel(start: Date, end: Date): string {
   const year = end.getFullYear();
   if (start.getMonth() === end.getMonth()) {
-    const month = end.toLocaleDateString("es-CO", { month: "long" });
+    const month = end.toLocaleDateString("es-PE", { month: "long" });
     return `${start.getDate()}–${end.getDate()} de ${month} de ${year}`;
   }
   return `${formatDateShort(start)} – ${formatDateShort(end)} de ${year}`;
@@ -383,7 +383,7 @@ function ExceptionsPage() {
 
   const rangeLabel =
     view === "month"
-      ? anchor.toLocaleDateString("es-CO", { month: "long", year: "numeric" })
+      ? anchor.toLocaleDateString("es-PE", { month: "long", year: "numeric" })
       : weekRangeLabel(rangeStart, addDays(rangeStart, 6));
 
   const shift = (direction: number) => {
@@ -1178,7 +1178,7 @@ function RegisteredBlocks({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5">
-                    {item.startAt.toLocaleDateString("es-CO", {
+                    {item.startAt.toLocaleDateString("es-PE", {
                       day: "numeric",
                       month: "short",
                       year: "numeric",

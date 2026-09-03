@@ -127,7 +127,7 @@ export function PatientLivePreview({
         <Line
           value={
             birthDate
-              ? `${birthDate.toLocaleDateString("es-CO", {
+              ? `${birthDate.toLocaleDateString("es-PE", {
                   day: "numeric",
                   month: "short",
                   year: "numeric",

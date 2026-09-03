@@ -52,8 +52,8 @@ const patientRecord = {
   lastName2: null,
   middleName: null,
   municipalityCode: null,
-  primaryDocumentNumber: "123456789",
-  primaryDocumentType: "CC",
+  primaryDocumentNumber: "70123456",
+  primaryDocumentType: "DNI",
   sexAtBirth: "F",
   updatedAt: new Date("2026-04-23T00:00:00.000Z"),
   zoneCode: null,
@@ -122,8 +122,8 @@ describe("patientsRouter", () => {
       birthDate: "1990-01-01T00:00:00.000Z",
       firstName: "Ada",
       lastName1: "Lovelace",
-      primaryDocumentNumber: "123456789",
-      primaryDocumentType: "CC",
+      primaryDocumentNumber: "70123456",
+      primaryDocumentType: "DNI",
       sexAtBirth: "F",
     });
 
@@ -137,8 +137,8 @@ describe("patientsRouter", () => {
       birthDate: new Date("1990-01-01T00:00:00.000Z"),
       firstName: "Ada",
       lastName1: "Lovelace",
-      primaryDocumentNumber: "123456789",
-      primaryDocumentType: "CC",
+      primaryDocumentNumber: "70123456",
+      primaryDocumentType: "DNI",
       sexAtBirth: "F",
     });
     expect(typeof insertedValue?.id).toBe("string");

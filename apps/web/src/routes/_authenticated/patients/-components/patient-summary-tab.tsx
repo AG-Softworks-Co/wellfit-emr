@@ -166,7 +166,7 @@ export function PatientSummaryTab({
             />
             <Item
               label="Fecha de nacimiento"
-              value={`${patient.birthDate.toLocaleDateString("es-CO", {
+              value={`${patient.birthDate.toLocaleDateString("es-PE", {
                 day: "numeric",
                 month: "long",
                 year: "numeric",
@@ -274,7 +274,7 @@ export function PatientSummaryTab({
                       to="/encounters/$encounterId"
                     >
                       <span className="min-w-0 truncate">
-                        {item.startedAt.toLocaleDateString("es-CO")}
+                        {item.startedAt.toLocaleDateString("es-PE")}
                       </span>
                       <ChevronRight size={14} />
                     </Link>
@@ -313,7 +313,7 @@ export function PatientSummaryTab({
                       to="/appointments/$appointmentId"
                     >
                       <span className="min-w-0 truncate">
-                        {item.scheduledAt.toLocaleString("es-CO", {
+                        {item.scheduledAt.toLocaleString("es-PE", {
                           day: "2-digit",
                           month: "short",
                           hour: "2-digit",

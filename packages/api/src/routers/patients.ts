@@ -5,6 +5,10 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
 import {
+  isKnownDocumentType,
+  validateDocumentNumber,
+} from "../master-data/document-types";
+import {
   departmentCodeFromMunicipality,
   departmentName,
 } from "../patients/colombia-departments";
@@ -34,11 +38,11 @@ const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 /** Los municipios del feed SISPRO vienen en mayúsculas: «MEDELLÍN» → «Medellín». */
 function titleCase(value: string): string {
   return value
-    .toLocaleLowerCase("es-CO")
+    .toLocaleLowerCase("es-PE")
     .split(" ")
     .map((word) =>
       word.length > 2
-        ? word.charAt(0).toLocaleUpperCase("es-CO") + word.slice(1)
+        ? word.charAt(0).toLocaleUpperCase("es-PE") + word.slice(1)
         : word
     )
     .join(" ");
@@ -105,15 +109,41 @@ const listPatientsResponseSchema = z.object({
   total: z.number(),
 });
 
+/**
+ * Identidad del paciente contra el catalogo canonico peruano (PER-ID-001).
+ *
+ * Sustituye la validacion contra `TipoIdPISIS` de SISPRO Colombia: un HIS
+ * peruano no puede aceptar «cedula de ciudadania» ni rechazar un DNI. Valida
+ * ademas el numero segun las reglas que el catalogo declara — solo esas, sin
+ * inventar formatos para documentos extranjeros.
+ */
+function assertValidPatientDocument(
+  documentType: string,
+  documentNumber?: string
+): void {
+  if (!isKnownDocumentType(documentType)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Tipo de documento no reconocido: ${documentType}.`,
+    });
+  }
+
+  if (documentNumber === undefined) {
+    return;
+  }
+
+  const issue = validateDocumentNumber(documentType, documentNumber);
+  if (issue) {
+    throw new ORPCError("BAD_REQUEST", { message: issue.message });
+  }
+}
+
 const createPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(createPatientSchema)
   .output(patientSchema)
   .handler(async ({ context, input }) => {
-    await validateRipsCode(
-      context.db,
-      RIPS_TABLE_NAMES.tipoIdPisis,
+    assertValidPatientDocument(
       input.primaryDocumentType,
-      { requireEnabled: true }
+      input.primaryDocumentNumber
     );
     await validateRipsCode(
       context.db,
@@ -297,11 +327,9 @@ const updatePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     }
 
     if (data.primaryDocumentType) {
-      await validateRipsCode(
-        context.db,
-        RIPS_TABLE_NAMES.tipoIdPisis,
+      assertValidPatientDocument(
         data.primaryDocumentType,
-        { requireEnabled: true }
+        data.primaryDocumentNumber
       );
     }
     if (data.sexAtBirth) {

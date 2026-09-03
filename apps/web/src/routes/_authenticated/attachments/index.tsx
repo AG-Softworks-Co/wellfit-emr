@@ -101,7 +101,7 @@ function getEntityOptions(
       encountersData?.encounters.map((e) => ({
         value: e.id,
         label: e.reasonForVisit || "Sin motivo",
-        description: new Date(e.startedAt).toLocaleDateString("es-CO"),
+        description: new Date(e.startedAt).toLocaleDateString("es-PE"),
       })) ?? []
     );
   }
@@ -129,7 +129,7 @@ function getEntityOptions(
         value: d.id,
         label: d.documentType,
         description: `${d.status} · ${new Date(d.createdAt).toLocaleDateString(
-          "es-CO"
+          "es-PE"
         )}`,
       })) ?? []
     );
@@ -554,7 +554,7 @@ function AttachmentsListPage() {
     {
       header: "Fecha captura",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.capturedAt).toLocaleString("es-CO"),
+        new Date(row.capturedAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",

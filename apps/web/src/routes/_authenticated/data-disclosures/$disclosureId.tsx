@@ -161,7 +161,7 @@ function DataDisclosureDetailPage() {
                     </p>
                     <p className="font-medium">
                       {new Date(disclosure.grantedAt).toLocaleDateString(
-                        "es-CO"
+                        "es-PE"
                       )}
                     </p>
                   </div>
@@ -172,7 +172,7 @@ function DataDisclosureDetailPage() {
                     <p className="font-medium">
                       {disclosure.expiresAt
                         ? new Date(disclosure.expiresAt).toLocaleDateString(
-                            "es-CO"
+                            "es-PE"
                           )
                         : "Sin vencimiento"}
                     </p>
@@ -192,7 +192,7 @@ function DataDisclosureDetailPage() {
                       </p>
                       <p className="font-medium">
                         {new Date(disclosure.revokedAt).toLocaleDateString(
-                          "es-CO"
+                          "es-PE"
                         )}
                       </p>
                     </div>

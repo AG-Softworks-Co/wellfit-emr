@@ -289,7 +289,7 @@ export function SeriesField({
                         row.slotId ? "" : "text-muted-foreground line-through"
                       }
                     >
-                      {new Date(row.targetAt).toLocaleDateString("es-CO", {
+                      {new Date(row.targetAt).toLocaleDateString("es-PE", {
                         day: "2-digit",
                         month: "short",
                         weekday: "short",

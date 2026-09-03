@@ -161,7 +161,7 @@ function AuditEventsListPage() {
     {
       header: "Fecha",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.occurredAt).toLocaleString("es-CO"),
+        new Date(row.occurredAt).toLocaleString("es-PE"),
     },
   ];
 

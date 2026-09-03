@@ -27,7 +27,7 @@ import { orpc, queryClient } from "@/utils/orpc";
 /* ─── helpers ─── */
 
 function formatEsCO(date: Date | string): string {
-  return new Date(date).toLocaleDateString("es-CO", {
+  return new Date(date).toLocaleDateString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -35,7 +35,7 @@ function formatEsCO(date: Date | string): string {
 }
 
 function formatEsCODatetime(date: Date | string): string {
-  return new Date(date).toLocaleString("es-CO", {
+  return new Date(date).toLocaleString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",

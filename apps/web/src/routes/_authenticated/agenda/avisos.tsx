@@ -259,7 +259,7 @@ function NotificationsPage() {
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <span className="text-[11px] text-muted-foreground">
                         Programado:{" "}
-                        {new Date(item.scheduledFor).toLocaleString("es-CO", {
+                        {new Date(item.scheduledFor).toLocaleString("es-PE", {
                           day: "2-digit",
                           hour: "2-digit",
                           minute: "2-digit",

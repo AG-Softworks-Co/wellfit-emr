@@ -527,7 +527,7 @@ function AdmissionWorklistPage() {
                           )}
                         >
                           {capitalizeFirst(
-                            day.toLocaleDateString("es-CO", {
+                            day.toLocaleDateString("es-PE", {
                               weekday: "short",
                               day: "numeric",
                               month: "short",

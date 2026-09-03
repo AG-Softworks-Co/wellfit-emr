@@ -70,7 +70,7 @@ export function InterconsultationsTab({
     {
       header: "Fecha solicitud",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.requestedAt).toLocaleString("es-CO"),
+        new Date(row.requestedAt).toLocaleString("es-PE"),
     },
     {
       header: "",

@@ -165,7 +165,7 @@ export function ProceduresTab({
       header: "Fecha realización",
       accessor: (row: NonNullable<typeof data>[0]) =>
         row.performedAt
-          ? new Date(row.performedAt).toLocaleString("es-CO")
+          ? new Date(row.performedAt).toLocaleString("es-PE")
           : "—",
     },
     {

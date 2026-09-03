@@ -927,7 +927,7 @@ function EncountersPage() {
       header: "Fecha inicio",
       accessor: (row: NonNullable<typeof data>["encounters"][0]) => (
         <span className="text-[10px]">
-          {new Date(row.startedAt).toLocaleDateString("es-CO", {
+          {new Date(row.startedAt).toLocaleDateString("es-PE", {
             day: "2-digit",
             month: "short",
             year: "numeric",

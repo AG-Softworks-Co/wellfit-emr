@@ -464,11 +464,15 @@ function PatientForm({
                       <SelectValue placeholder="Seleccione..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="CC">Cédula de ciudadanía</SelectItem>
-                      <SelectItem value="CE">Cédula de extranjería</SelectItem>
-                      <SelectItem value="PA">Pasaporte</SelectItem>
-                      <SelectItem value="RC">Registro civil</SelectItem>
-                      <SelectItem value="TI">Tarjeta de identidad</SelectItem>
+                      <SelectItem value="DNI">DNI</SelectItem>
+                      <SelectItem value="CE">Carné de extranjería</SelectItem>
+                      <SelectItem value="PAS">Pasaporte</SelectItem>
+                      <SelectItem value="CPP">
+                        Carné de permiso temporal
+                      </SelectItem>
+                      <SelectItem value="CNV">
+                        Certificado de nacido vivo
+                      </SelectItem>
                       <SelectItem value="PEP">
                         Permiso especial de permanencia
                       </SelectItem>
@@ -888,7 +892,7 @@ function PatientsListPage() {
     {
       header: "Fecha nacimiento",
       accessor: (row: { birthDate: Date }) =>
-        new Date(row.birthDate).toLocaleDateString("es-CO", {
+        new Date(row.birthDate).toLocaleDateString("es-PE", {
           day: "2-digit",
           month: "short",
           year: "numeric",

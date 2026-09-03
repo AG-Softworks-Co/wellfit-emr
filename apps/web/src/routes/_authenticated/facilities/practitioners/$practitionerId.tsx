@@ -178,12 +178,12 @@ function PractitionerDetailPage() {
     {
       header: "Inicio",
       accessor: (row: NonNullable<typeof rolesData>["items"][0]) =>
-        new Date(row.startAt).toLocaleDateString("es-CO"),
+        new Date(row.startAt).toLocaleDateString("es-PE"),
     },
     {
       header: "Fin",
       accessor: (row: NonNullable<typeof rolesData>["items"][0]) =>
-        row.endAt ? new Date(row.endAt).toLocaleDateString("es-CO") : "—",
+        row.endAt ? new Date(row.endAt).toLocaleDateString("es-PE") : "—",
     },
     {
       header: "",
@@ -266,13 +266,13 @@ function PractitionerDetailPage() {
                 {
                   label: "Creado",
                   value: new Date(practitioner.createdAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {
                   label: "Actualizado",
                   value: new Date(practitioner.updatedAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
               ].map((item) => (

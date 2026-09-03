@@ -57,17 +57,17 @@ export function IncapacityCertificatesTab({
     {
       header: "Inicio",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.startDate).toLocaleDateString("es-CO"),
+        new Date(row.startDate).toLocaleDateString("es-PE"),
     },
     {
       header: "Fin",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.endDate).toLocaleDateString("es-CO"),
+        new Date(row.endDate).toLocaleDateString("es-PE"),
     },
     {
       header: "Fecha emisión",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.issuedAt).toLocaleString("es-CO"),
+        new Date(row.issuedAt).toLocaleString("es-PE"),
     },
     {
       header: "",

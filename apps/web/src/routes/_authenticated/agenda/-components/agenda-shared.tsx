@@ -101,7 +101,7 @@ export function localDateTime(dateStr: string, timeStr: string): Date {
 }
 
 export function formatTime(date: Date): string {
-  return date.toLocaleTimeString("es-CO", {
+  return date.toLocaleTimeString("es-PE", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -109,7 +109,7 @@ export function formatTime(date: Date): string {
 }
 
 export function formatDateLong(date: Date): string {
-  return date.toLocaleDateString("es-CO", {
+  return date.toLocaleDateString("es-PE", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -117,13 +117,13 @@ export function formatDateLong(date: Date): string {
   });
 }
 
-/** Mayuscula inicial sin tocar el resto (los meses en es-CO van en minuscula). */
+/** Mayuscula inicial sin tocar el resto (los meses en es-PE van en minuscula). */
 export function capitalizeFirst(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function formatDateShort(date: Date): string {
-  return date.toLocaleDateString("es-CO", {
+  return date.toLocaleDateString("es-PE", {
     day: "2-digit",
     month: "short",
   });

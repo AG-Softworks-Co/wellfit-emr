@@ -298,7 +298,7 @@ function CreateDocumentForm({
                           defaultEncounterData.reasonForVisit || "Sin motivo",
                         description: new Date(
                           defaultEncounterData.startedAt
-                        ).toLocaleDateString("es-CO"),
+                        ).toLocaleDateString("es-PE"),
                       },
                     ]
                   : []),
@@ -308,7 +308,7 @@ function CreateDocumentForm({
                     value: e.id,
                     label: e.reasonForVisit || "Sin motivo",
                     description: new Date(e.startedAt).toLocaleDateString(
-                      "es-CO"
+                      "es-PE"
                     ),
                   })),
               ]}
@@ -559,7 +559,7 @@ function ClinicalDocumentsListPage() {
     {
       header: "Fecha creación",
       accessor: (row: NonNullable<typeof data>["documents"][0]) =>
-        new Date(row.createdAt).toLocaleString("es-CO"),
+        new Date(row.createdAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",

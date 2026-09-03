@@ -167,7 +167,7 @@ export function EvolutionTab({
     {
       header: "Fecha",
       accessor: (row: (typeof evolutions)[0]) =>
-        new Date(row.createdAt).toLocaleString("es-CO", {
+        new Date(row.createdAt).toLocaleString("es-PE", {
           day: "2-digit",
           month: "short",
           year: "numeric",

@@ -92,15 +92,24 @@ type PatientTabId = (typeof PATIENT_TABS)[number]["id"];
 
 const DEFAULT_TAB: PatientTabId = "summary";
 
+/**
+ * Etiquetas legibles del catálogo canónico peruano
+ * (`config/master-data/document-types.v0.yaml`, PER-ID-001). Los códigos
+ * colombianos heredados se conservan solo para no mostrar un código crudo en
+ * fichas creadas antes de la canonización.
+ */
 const DOC_TYPE_LABELS: Record<string, string> = {
-  CC: "Cédula de ciudadanía",
-  CE: "Cédula de extranjería",
-  PA: "Pasaporte",
-  RC: "Registro civil",
-  TI: "Tarjeta de identidad",
-  PEP: "Permiso especial de permanencia",
-  PPT: "Permiso por protección temporal",
-  NIT: "NIT",
+  DNI: "DNI",
+  CE: "Carné de extranjería",
+  PAS: "Pasaporte",
+  CPP: "Carné de permiso temporal de permanencia",
+  CNV: "Certificado de nacido vivo",
+  SIN_DOCUMENTO: "Sin documento de identidad",
+  // Heredados (Colombia) — solo lectura de datos previos.
+  CC: "Cédula de ciudadanía (heredado)",
+  TI: "Tarjeta de identidad (heredado)",
+  RC: "Registro civil (heredado)",
+  PA: "Pasaporte (heredado)",
 };
 
 const SEX_AT_BIRTH_LABELS: Record<string, string> = {
@@ -287,11 +296,15 @@ function EditPatientForm({
                       <SelectValue placeholder="Seleccione..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="CC">Cédula de ciudadanía</SelectItem>
-                      <SelectItem value="CE">Cédula de extranjería</SelectItem>
-                      <SelectItem value="PA">Pasaporte</SelectItem>
-                      <SelectItem value="RC">Registro civil</SelectItem>
-                      <SelectItem value="TI">Tarjeta de identidad</SelectItem>
+                      <SelectItem value="DNI">DNI</SelectItem>
+                      <SelectItem value="CE">Carné de extranjería</SelectItem>
+                      <SelectItem value="PAS">Pasaporte</SelectItem>
+                      <SelectItem value="CPP">
+                        Carné de permiso temporal
+                      </SelectItem>
+                      <SelectItem value="CNV">
+                        Certificado de nacido vivo
+                      </SelectItem>
                       <SelectItem value="PEP">
                         Permiso especial de permanencia
                       </SelectItem>
@@ -634,7 +647,7 @@ function DeceasedBanner({ deceasedAt }: { deceasedAt: Date }) {
         </p>
         <p className="text-[11px] text-destructive/80">
           Registrado el{" "}
-          {new Date(deceasedAt).toLocaleString("es-CO", {
+          {new Date(deceasedAt).toLocaleString("es-PE", {
             day: "2-digit",
             month: "long",
             year: "numeric",
@@ -1135,9 +1148,9 @@ function CoverageSection({ patientId }: { patientId: string }) {
       header: "Vigencia",
       accessor: (row: { effectiveFrom: Date; effectiveTo: Date | null }) => (
         <span>
-          {new Date(row.effectiveFrom).toLocaleDateString("es-CO")}
+          {new Date(row.effectiveFrom).toLocaleDateString("es-PE")}
           {row.effectiveTo
-            ? ` → ${new Date(row.effectiveTo).toLocaleDateString("es-CO")}`
+            ? ` → ${new Date(row.effectiveTo).toLocaleDateString("es-PE")}`
             : " → —"}
         </span>
       ),
@@ -1526,11 +1539,13 @@ function IdentifiersSection({ patientId }: { patientId: string }) {
                 <SelectContent>
                   <SelectItem value="RENI">RENI</SelectItem>
                   <SelectItem value="SAF">SAF</SelectItem>
-                  <SelectItem value="CC">Cédula de ciudadanía</SelectItem>
-                  <SelectItem value="TI">Tarjeta de identidad</SelectItem>
+                  <SelectItem value="DNI">DNI</SelectItem>
+                  <SelectItem value="CE">Carné de extranjería</SelectItem>
                   <SelectItem value="PAS">Pasaporte</SelectItem>
-                  <SelectItem value="CE">Cédula de extranjería</SelectItem>
-                  <SelectItem value="NIT">NIT</SelectItem>
+                  <SelectItem value="CPP">Carné de permiso temporal</SelectItem>
+                  <SelectItem value="CNV">
+                    Certificado de nacido vivo
+                  </SelectItem>
                   <SelectItem value="OTHER">Otro</SelectItem>
                 </SelectContent>
               </Select>
@@ -1625,7 +1640,7 @@ function EncountersSection({ patientId }: { patientId: string }) {
     {
       header: "Fecha de inicio",
       accessor: (row: { startedAt: Date }) =>
-        new Date(row.startedAt).toLocaleDateString("es-CO", {
+        new Date(row.startedAt).toLocaleDateString("es-PE", {
           day: "2-digit",
           month: "short",
           year: "numeric",
@@ -1991,7 +2006,7 @@ function PatientDocumentsSection({ patientId }: { patientId: string }) {
                       <p className="text-[10px] text-muted-foreground">
                         {mimeLabel(doc.mimeType)} ·{" "}
                         {formatFileSize(doc.sizeBytes)} ·{" "}
-                        {new Date(doc.createdAt).toLocaleDateString("es-CO", {
+                        {new Date(doc.createdAt).toLocaleDateString("es-PE", {
                           day: "2-digit",
                           month: "short",
                           year: "numeric",

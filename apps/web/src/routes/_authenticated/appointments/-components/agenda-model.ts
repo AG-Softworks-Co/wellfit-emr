@@ -290,7 +290,7 @@ export function toDateInput(date: Date): string {
 }
 
 export function formatTime(date: Date): string {
-  return date.toLocaleTimeString("es-CO", {
+  return date.toLocaleTimeString("es-PE", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -307,7 +307,7 @@ export function capitalizeFirst(text: string): string {
 
 export function formatDateLong(date: Date): string {
   return capitalizeFirst(
-    date.toLocaleDateString("es-CO", {
+    date.toLocaleDateString("es-PE", {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -352,19 +352,19 @@ export function periodLabel(view: AgendaView, anchor: Date): string {
   }
   if (view === "month") {
     return capitalizeFirst(
-      anchor.toLocaleDateString("es-CO", { month: "long", year: "numeric" })
+      anchor.toLocaleDateString("es-PE", { month: "long", year: "numeric" })
     );
   }
   const start = startOfWeek(anchor);
   const end = addDays(start, 6);
   if (start.getMonth() === end.getMonth()) {
     return capitalizeFirst(
-      `${start.getDate()}–${end.getDate()} de ${end.toLocaleDateString("es-CO", { month: "long" })} de ${end.getFullYear()}`
+      `${start.getDate()}–${end.getDate()} de ${end.toLocaleDateString("es-PE", { month: "long" })} de ${end.getFullYear()}`
     );
   }
   const fmt = (value: Date) =>
     value
-      .toLocaleDateString("es-CO", { day: "numeric", month: "short" })
+      .toLocaleDateString("es-PE", { day: "numeric", month: "short" })
       .replace(".", "");
   return `${fmt(start)} – ${fmt(end)} de ${end.getFullYear()}`;
 }

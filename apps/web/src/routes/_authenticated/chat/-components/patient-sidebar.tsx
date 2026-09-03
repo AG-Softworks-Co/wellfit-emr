@@ -190,7 +190,7 @@ function PatientBasicInfo({
       <div className="space-y-1 text-xs">
         <p>
           <span className="text-muted-foreground">Nacimiento:</span>{" "}
-          {new Date(patient.birthDate).toLocaleDateString("es-CO")}
+          {new Date(patient.birthDate).toLocaleDateString("es-PE")}
         </p>
         <p>
           <span className="text-muted-foreground">Sexo:</span>{" "}
@@ -297,7 +297,7 @@ function PatientEncounters({
           <div className="rounded-sm border px-2 py-1 text-xs" key={e.id}>
             <p className="font-medium">{e.reasonForVisit}</p>
             <p className="text-muted-foreground">
-              {new Date(e.startedAt).toLocaleDateString("es-CO")} - {e.status}
+              {new Date(e.startedAt).toLocaleDateString("es-PE")} - {e.status}
             </p>
           </div>
         ))}

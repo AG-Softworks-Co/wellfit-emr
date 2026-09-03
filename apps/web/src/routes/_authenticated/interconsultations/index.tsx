@@ -170,7 +170,7 @@ function CreateInterconsultationForm({
                               "Sin motivo",
                             description: new Date(
                               defaultEncounterData.startedAt
-                            ).toLocaleDateString("es-CO"),
+                            ).toLocaleDateString("es-PE"),
                           },
                         ]
                       : []),
@@ -180,7 +180,7 @@ function CreateInterconsultationForm({
                         value: e.id,
                         label: e.reasonForVisit || "Sin motivo",
                         description: new Date(e.startedAt).toLocaleDateString(
-                          "es-CO"
+                          "es-PE"
                         ),
                       })),
                   ]}
@@ -435,7 +435,7 @@ function InterconsultationsListPage() {
     {
       header: "Fecha solicitud",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.requestedAt).toLocaleString("es-CO"),
+        new Date(row.requestedAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",
@@ -523,7 +523,7 @@ function InterconsultationsListPage() {
                   value: e.id,
                   label: e.reasonForVisit || "Sin motivo",
                   description: new Date(e.startedAt).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 })) ?? []
               }

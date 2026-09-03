@@ -195,22 +195,22 @@ function IncapacityCertificateDetailPage() {
                 {
                   label: "Fecha inicio",
                   value: new Date(certificate.startDate).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {
                   label: "Fecha fin",
                   value: new Date(certificate.endDate).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {
                   label: "Fecha emisión",
-                  value: new Date(certificate.issuedAt).toLocaleString("es-CO"),
+                  value: new Date(certificate.issuedAt).toLocaleString("es-PE"),
                 },
                 {
                   label: "Firmado",
-                  value: new Date(certificate.signedAt).toLocaleString("es-CO"),
+                  value: new Date(certificate.signedAt).toLocaleString("es-PE"),
                 },
                 {
                   label: "Emitido por",

@@ -273,7 +273,7 @@ function PatientRequestDetailPage() {
                     Fecha límite
                   </p>
                   <p className="mt-0.5 font-medium text-xs">
-                    {new Date(request.deadline).toLocaleDateString("es-CO", {
+                    {new Date(request.deadline).toLocaleDateString("es-PE", {
                       day: "2-digit",
                       month: "long",
                       year: "numeric",

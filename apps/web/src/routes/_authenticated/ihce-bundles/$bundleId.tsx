@@ -119,12 +119,12 @@ function IhceBundleDetailPage() {
                 },
                 {
                   label: "Generado",
-                  value: new Date(bundle.generatedAt).toLocaleString("es-CO"),
+                  value: new Date(bundle.generatedAt).toLocaleString("es-PE"),
                 },
                 {
                   label: "Enviado",
                   value: bundle.sentAt
-                    ? new Date(bundle.sentAt).toLocaleString("es-CO")
+                    ? new Date(bundle.sentAt).toLocaleString("es-PE")
                     : "—",
                 },
                 {

@@ -143,7 +143,7 @@ function RipsExportsListPage() {
     {
       header: "Periodo",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        `${new Date(row.periodFrom).toLocaleDateString("es-CO")} - ${new Date(row.periodTo).toLocaleDateString("es-CO")}`,
+        `${new Date(row.periodFrom).toLocaleDateString("es-PE")} - ${new Date(row.periodTo).toLocaleDateString("es-PE")}`,
     },
     {
       header: "Estado",
@@ -168,7 +168,7 @@ function RipsExportsListPage() {
     {
       header: "Generado",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.generatedAt).toLocaleString("es-CO"),
+        new Date(row.generatedAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",

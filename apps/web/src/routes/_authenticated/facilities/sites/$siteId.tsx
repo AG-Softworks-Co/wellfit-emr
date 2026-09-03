@@ -118,11 +118,11 @@ function SiteDetailPage() {
                 },
                 {
                   label: "Creada",
-                  value: new Date(site.createdAt).toLocaleString("es-CO"),
+                  value: new Date(site.createdAt).toLocaleString("es-PE"),
                 },
                 {
                   label: "Actualizada",
-                  value: new Date(site.updatedAt).toLocaleString("es-CO"),
+                  value: new Date(site.updatedAt).toLocaleString("es-PE"),
                 },
               ].map((item) => (
                 <div key={item.label}>

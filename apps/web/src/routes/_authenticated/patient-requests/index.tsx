@@ -48,7 +48,7 @@ export const Route = createFileRoute("/_authenticated/patient-requests/")({
 /* ─── helpers ─── */
 
 function formatEsCO(date: Date): string {
-  return date.toLocaleDateString("es-CO", {
+  return date.toLocaleDateString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -56,7 +56,7 @@ function formatEsCO(date: Date): string {
 }
 
 function formatEsCODatetime(date: Date): string {
-  return date.toLocaleString("es-CO", {
+  return date.toLocaleString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",

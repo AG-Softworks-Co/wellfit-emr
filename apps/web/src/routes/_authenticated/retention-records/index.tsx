@@ -233,7 +233,7 @@ function RetentionRecordsPage() {
     {
       header: "Fecha disparador",
       accessor: (row: { triggerDate: Date }) =>
-        new Date(row.triggerDate).toLocaleDateString("es-CO"),
+        new Date(row.triggerDate).toLocaleDateString("es-PE"),
     },
     {
       header: "Disposición elegible",
@@ -245,7 +245,7 @@ function RetentionRecordsPage() {
           <span>
             {row.disposalEligibilityDate
               ? new Date(row.disposalEligibilityDate).toLocaleDateString(
-                  "es-CO"
+                  "es-PE"
                 )
               : "No aplica"}
           </span>

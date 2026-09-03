@@ -358,7 +358,7 @@ function PickEncounterUI({
           >
             <span className="font-medium">{e.reasonForVisit}</span>
             <span className="text-muted-foreground">
-              {new Date(e.startedAt).toLocaleDateString("es-CO")} · {e.status}
+              {new Date(e.startedAt).toLocaleDateString("es-PE")} · {e.status}
             </span>
           </button>
         ))}
@@ -781,7 +781,7 @@ function KeyValueRow({ label, value }: { label: string; value: unknown }) {
   if (Array.isArray(value)) {
     displayValue = value.join(", ");
   } else if (value instanceof Date) {
-    displayValue = value.toLocaleDateString("es-CO");
+    displayValue = value.toLocaleDateString("es-PE");
   } else if (typeof value === "object" && value !== null) {
     displayValue = formatToolOutput(value);
   } else {
@@ -951,7 +951,7 @@ function printPrescription(prescription: PrescriptionPrintData) {
     return;
   }
 
-  const issuedAt = new Date(prescription.signedAt).toLocaleString("es-CO");
+  const issuedAt = new Date(prescription.signedAt).toLocaleString("es-PE");
   printWindow.document.write(`<!doctype html>
 <html lang="es">
   <head>

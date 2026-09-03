@@ -823,7 +823,7 @@ function AvailabilityPage() {
                       emphasis
                       label="Total proyectado"
                       value={summaryValue(
-                        preview?.totalSlots.toLocaleString("es-CO"),
+                        preview?.totalSlots.toLocaleString("es-PE"),
                         previewLoading
                       )}
                     />

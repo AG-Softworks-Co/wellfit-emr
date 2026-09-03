@@ -161,7 +161,7 @@ export function ObservationsTab({
     {
       header: "Fecha observación",
       accessor: (row: NonNullable<typeof data>[0]) =>
-        new Date(row.observedAt).toLocaleString("es-CO"),
+        new Date(row.observedAt).toLocaleString("es-PE"),
     },
     {
       header: "Estado",

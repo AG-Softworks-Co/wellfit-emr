@@ -714,7 +714,7 @@ function ClinicalDocumentDetailPage() {
                     Fecha creación
                   </p>
                   <p className="font-medium">
-                    {new Date(data.document.createdAt).toLocaleString("es-CO")}
+                    {new Date(data.document.createdAt).toLocaleString("es-PE")}
                   </p>
                 </div>
               </>
@@ -772,7 +772,7 @@ function ClinicalDocumentDetailPage() {
                       Firmado el
                     </p>
                     <p className="font-medium">
-                      {new Date(data.version.signedAt).toLocaleString("es-CO")}
+                      {new Date(data.version.signedAt).toLocaleString("es-PE")}
                     </p>
                   </div>
                 ) : (

@@ -41,7 +41,7 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
 
 function formatEsCO(date: Date | string): string {
-  return new Date(date).toLocaleDateString("es-CO", {
+  return new Date(date).toLocaleDateString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -49,7 +49,7 @@ function formatEsCO(date: Date | string): string {
 }
 
 function formatEsCODatetime(date: Date | string): string {
-  return new Date(date).toLocaleString("es-CO", {
+  return new Date(date).toLocaleString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",

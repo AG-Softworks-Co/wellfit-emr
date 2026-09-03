@@ -100,7 +100,7 @@ export function ClinicalDocumentsTab({
     {
       header: "Fecha creación",
       accessor: (row: NonNullable<typeof data>["documents"][0]) =>
-        new Date(row.createdAt).toLocaleString("es-CO"),
+        new Date(row.createdAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",

@@ -168,7 +168,7 @@ export function capitalizeFirst(text: string): string {
 
 export function formatLongDate(date: Date): string {
   return capitalizeFirst(
-    date.toLocaleDateString("es-CO", {
+    date.toLocaleDateString("es-PE", {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -178,7 +178,7 @@ export function formatLongDate(date: Date): string {
 }
 
 export function formatClock(date: Date): string {
-  return date.toLocaleTimeString("es-CO", {
+  return date.toLocaleTimeString("es-PE", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

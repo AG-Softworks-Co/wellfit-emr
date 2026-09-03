@@ -764,7 +764,7 @@ function AssignAppointmentPage() {
                         type="button"
                       >
                         <span className="block text-[10px] text-muted-foreground uppercase">
-                          {day.toLocaleDateString("es-CO", {
+                          {day.toLocaleDateString("es-PE", {
                             weekday: "short",
                           })}
                         </span>
@@ -807,7 +807,7 @@ function AssignAppointmentPage() {
                     </Button>
                     <span className="font-medium text-sm">
                       {capitalizeFirst(
-                        month.toLocaleDateString("es-CO", {
+                        month.toLocaleDateString("es-PE", {
                           month: "long",
                           year: "numeric",
                         })

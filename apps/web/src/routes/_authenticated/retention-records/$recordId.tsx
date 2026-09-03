@@ -129,7 +129,7 @@ function RetentionRecordDetailPage() {
                       Fecha disparador
                     </p>
                     <p className="font-medium">
-                      {new Date(record.triggerDate).toLocaleDateString("es-CO")}
+                      {new Date(record.triggerDate).toLocaleDateString("es-PE")}
                     </p>
                   </div>
                   <div>
@@ -140,7 +140,7 @@ function RetentionRecordDetailPage() {
                       {record.disposalEligibilityDate
                         ? new Date(
                             record.disposalEligibilityDate
-                          ).toLocaleDateString("es-CO")
+                          ).toLocaleDateString("es-PE")
                         : "No aplica"}
                     </p>
                   </div>

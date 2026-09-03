@@ -40,7 +40,7 @@ function formatEsCO(date: Date | string | null): string {
   if (!date) {
     return "—";
   }
-  return new Date(date).toLocaleDateString("es-CO", {
+  return new Date(date).toLocaleDateString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",

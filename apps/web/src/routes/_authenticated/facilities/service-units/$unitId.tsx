@@ -114,11 +114,11 @@ function ServiceUnitDetailPage() {
                 },
                 {
                   label: "Creada",
-                  value: new Date(unit.createdAt).toLocaleString("es-CO"),
+                  value: new Date(unit.createdAt).toLocaleString("es-PE"),
                 },
                 {
                   label: "Actualizada",
-                  value: new Date(unit.updatedAt).toLocaleString("es-CO"),
+                  value: new Date(unit.updatedAt).toLocaleString("es-PE"),
                 },
               ].map((item) => (
                 <div key={item.label}>

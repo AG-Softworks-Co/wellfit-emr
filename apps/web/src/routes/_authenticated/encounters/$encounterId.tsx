@@ -327,7 +327,7 @@ function EncounterDetailPage() {
                 },
                 {
                   label: "Fecha inicio",
-                  value: new Date(encounter.startedAt).toLocaleString("es-CO"),
+                  value: new Date(encounter.startedAt).toLocaleString("es-PE"),
                 },
                 {
                   label: "Estado",
@@ -429,7 +429,7 @@ function EncounterDetailPage() {
                     Fecha nacimiento
                   </p>
                   <p className="font-medium">
-                    {new Date(patient.birthDate).toLocaleDateString("es-CO")}
+                    {new Date(patient.birthDate).toLocaleDateString("es-PE")}
                   </p>
                 </div>
                 <div>

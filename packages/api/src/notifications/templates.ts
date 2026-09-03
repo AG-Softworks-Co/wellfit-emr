@@ -46,10 +46,10 @@ export interface RenderedNotification {
   subject: string;
 }
 
-const DATE_FORMAT = new Intl.DateTimeFormat("es-CO", {
+const DATE_FORMAT = new Intl.DateTimeFormat("es-PE", {
   day: "numeric",
   month: "long",
-  timeZone: "America/Bogota",
+  timeZone: "America/Lima",
   weekday: "long",
   year: "numeric",
 });
@@ -61,11 +61,11 @@ const DATE_FORMAT = new Intl.DateTimeFormat("es-CO", {
  * horas ademas no admite confusion entre las 8 de la manana y las 8 de la
  * noche, que es justo el error que hace perder una cita.
  */
-const TIME_FORMAT = new Intl.DateTimeFormat("es-CO", {
+const TIME_FORMAT = new Intl.DateTimeFormat("es-PE", {
   hour: "2-digit",
   hour12: false,
   minute: "2-digit",
-  timeZone: "America/Bogota",
+  timeZone: "America/Lima",
 });
 
 export function formatAppointmentMoment(value: Date): string {

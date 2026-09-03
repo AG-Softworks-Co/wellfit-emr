@@ -1,0 +1,131 @@
+# IBT HIS Platform — catalogo canonico de tipos de documento de identidad (v0)
+# SSOT para identificacion de pacientes y profesionales en Peru.
+#
+# Requisito que atiende: PER-ID-001 (MUST) — docs/regulatory/peru/requirements.v0.yaml
+#   "Identificar paciente con tipo y numero de documento segun identificaciones
+#    estandar de salud; evitar fusion silenciosa de identidades."
+#
+# REGLA DE PROCEDENCIA (contrato del corpus regulatorio):
+#   Los NOMBRES de estos documentos son de uso corriente y verificable.
+#   Los CODIGOS OFICIALES de la tabla maestra de MINSA (DS 024-2005-SA) NO se
+#   inventan: `minsa_code` queda en null con `code_status: PROVISIONAL_REVIEW`
+#   hasta que el archivo legal del programa aporte la fuente. Ver GAP-ID-001 en
+#   docs/regulatory/peru/legal-gaps.md.
+#   El `code` de cada entrada es un identificador INTERNO estable de la
+#   plataforma, no una afirmacion de codigo normativo.
+
+version: v0
+country: PE
+legal_validity_note: REVIEW_REQUIRED_FOR_MINSA_CODE_BINDING
+requirement_ref: PER-ID-001
+supersedes:
+  catalog: TipoIdPISIS
+  authority: SISPRO Colombia
+  note: >-
+    Catalogo colombiano heredado del producto de origen. Se reemplaza como
+    fuente de tipos de documento; la pila RIPS/SISPRO permanece intacta para
+    facturacion mientras siga en alcance.
+
+document_types:
+  - code: DNI
+    display_name: Documento Nacional de Identidad
+    short_name: DNI
+    issuer: RENIEC
+    applies_to: [patient, practitioner]
+    nationality_scope: national
+    numeric_only: true
+    length_min: 8
+    length_max: 8
+    active: true
+    default_for_new_patient: true
+    minsa_code: null
+    code_status: PROVISIONAL_REVIEW
+    aliases: [Documento Nacional de Identidad, D.N.I.]
+    provenance: Documento de identidad nacional emitido por RENIEC; longitud de 8 digitos de uso corriente.
+
+  - code: CE
+    display_name: Carné de Extranjería
+    short_name: CE
+    issuer: MIGRACIONES
+    applies_to: [patient, practitioner]
+    nationality_scope: foreign
+    numeric_only: false
+    length_min: null
+    length_max: null
+    active: true
+    default_for_new_patient: false
+    minsa_code: null
+    code_status: PROVISIONAL_REVIEW
+    aliases: [Carne de extranjeria, Carnet de Extranjeria, Carné de extranjería]
+    provenance: Documento para residentes extranjeros emitido por la Superintendencia Nacional de Migraciones. Formato no fijado en catalogo hasta confirmar fuente.
+
+  - code: PAS
+    display_name: Pasaporte
+    short_name: Pasaporte
+    issuer: EXTERIOR
+    applies_to: [patient, practitioner]
+    nationality_scope: foreign
+    numeric_only: false
+    length_min: null
+    length_max: null
+    active: true
+    default_for_new_patient: false
+    aliases: [Pasaporte]
+    minsa_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Documento de viaje emitido por autoridad extranjera; formato variable por pais emisor.
+
+  - code: CPP
+    display_name: Carné de Permiso Temporal de Permanencia
+    short_name: CPP
+    issuer: MIGRACIONES
+    applies_to: [patient]
+    nationality_scope: foreign
+    numeric_only: false
+    length_min: null
+    length_max: null
+    active: true
+    default_for_new_patient: false
+    aliases: [PTP, Permiso Temporal de Permanencia]
+    minsa_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: Documento de permanencia temporal para poblacion migrante. Denominacion y vigencia sujetas a revision normativa.
+
+  - code: CNV
+    display_name: Certificado de Nacido Vivo
+    short_name: CNV
+    issuer: MINSA
+    applies_to: [patient]
+    nationality_scope: national
+    numeric_only: false
+    length_min: null
+    length_max: null
+    active: true
+    default_for_new_patient: false
+    aliases: [Certificado de Nacido Vivo, CNV]
+    minsa_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: >-
+      Identificacion de recien nacido antes de la inscripcion en RENIEC. Sin este
+      tipo, un neonato no puede registrarse sin inventarle un DNI.
+
+  - code: SIN_DOCUMENTO
+    display_name: Sin documento de identidad
+    short_name: Sin documento
+    issuer: null
+    applies_to: [patient]
+    nationality_scope: any
+    numeric_only: false
+    length_min: null
+    length_max: null
+    active: true
+    default_for_new_patient: false
+    aliases: [Indocumentado]
+    minsa_code: null
+    code_status: PROVISIONAL_REVIEW
+    provenance: >-
+      Atencion de emergencia a persona no identificada. Existe para no bloquear
+      la atencion ni forzar un numero falso; obliga a completar identidad despues.
+    notes: >-
+      No admite numero de documento verificable. La ficha queda marcada para
+      regularizacion.

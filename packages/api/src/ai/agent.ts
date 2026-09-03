@@ -246,7 +246,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
   };
 
   const formatDate = (value: Date | null) =>
-    value ? value.toLocaleDateString("es-CO") : null;
+    value ? value.toLocaleDateString("es-PE") : null;
 
   const parseToolDate = (value: string) => {
     const parsed = new Date(value);
@@ -678,7 +678,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           id: p.id,
           fullName: `${p.firstName}${p.middleName ? ` ${p.middleName}` : ""} ${p.lastName1}${p.lastName2 ? ` ${p.lastName2}` : ""}`,
           document: `${p.primaryDocumentType} ${p.primaryDocumentNumber}`,
-          birthDate: new Date(p.birthDate).toLocaleDateString("es-CO"),
+          birthDate: new Date(p.birthDate).toLocaleDateString("es-PE"),
           sexAtBirth: p.sexAtBirth,
         }));
       },
@@ -709,7 +709,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           id: found.id,
           fullName: `${found.firstName}${found.middleName ? ` ${found.middleName}` : ""} ${found.lastName1}${found.lastName2 ? ` ${found.lastName2}` : ""}`,
           document: `${found.primaryDocumentType} ${found.primaryDocumentNumber}`,
-          birthDate: new Date(found.birthDate).toLocaleDateString("es-CO"),
+          birthDate: new Date(found.birthDate).toLocaleDateString("es-PE"),
           sexAtBirth: found.sexAtBirth,
           genderIdentity: found.genderIdentity,
           countryCode: found.countryCode,
@@ -1018,9 +1018,9 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           status: e.status,
           encounterClass: e.encounterClass,
           careModality: e.careModality,
-          startedAt: new Date(e.startedAt).toLocaleDateString("es-CO"),
+          startedAt: new Date(e.startedAt).toLocaleDateString("es-PE"),
           endedAt: e.endedAt
-            ? new Date(e.endedAt).toLocaleDateString("es-CO")
+            ? new Date(e.endedAt).toLocaleDateString("es-PE")
             : null,
         }));
       },
@@ -1104,7 +1104,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           valueText: o.valueText,
           valueNum: o.valueNum,
           valueUnit: o.valueUnit,
-          observedAt: new Date(o.observedAt).toLocaleDateString("es-CO"),
+          observedAt: new Date(o.observedAt).toLocaleDateString("es-PE"),
         }));
       },
     }),
@@ -1139,7 +1139,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           concentration: m.concentration,
           dosageForm: m.dosageForm,
           indications: m.indications,
-          signedAt: new Date(m.signedAt).toLocaleDateString("es-CO"),
+          signedAt: new Date(m.signedAt).toLocaleDateString("es-PE"),
         }));
       },
     }),
@@ -1166,7 +1166,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           description: p.description,
           status: p.status,
           performedAt: p.performedAt
-            ? new Date(p.performedAt).toLocaleDateString("es-CO")
+            ? new Date(p.performedAt).toLocaleDateString("es-PE")
             : null,
         }));
       },
@@ -1604,7 +1604,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           id: activeEncounter.id,
           reasonForVisit: activeEncounter.reasonForVisit,
           startedAt: new Date(activeEncounter.startedAt).toLocaleDateString(
-            "es-CO"
+            "es-PE"
           ),
           encounterClass: activeEncounter.encounterClass,
           careModality: activeEncounter.careModality,

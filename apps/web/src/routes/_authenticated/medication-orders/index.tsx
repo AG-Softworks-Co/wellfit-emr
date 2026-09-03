@@ -343,7 +343,7 @@ function CreateMedicationOrderForm({
                               "Sin motivo",
                             description: new Date(
                               defaultEncounterData.startedAt
-                            ).toLocaleDateString("es-CO"),
+                            ).toLocaleDateString("es-PE"),
                           },
                         ]
                       : []),
@@ -353,7 +353,7 @@ function CreateMedicationOrderForm({
                         value: e.id,
                         label: e.reasonForVisit || "Sin motivo",
                         description: new Date(e.startedAt).toLocaleDateString(
-                          "es-CO"
+                          "es-PE"
                         ),
                       })),
                   ]}
@@ -899,7 +899,7 @@ function MedicationAdministrationModal({
                             : admin.status}
                       </span>
                       <span>
-                        {new Date(admin.administeredAt).toLocaleString("es-CO")}
+                        {new Date(admin.administeredAt).toLocaleString("es-PE")}
                       </span>
                     </div>
                     {admin.doseAdministered && (
@@ -1199,7 +1199,7 @@ function MedicationOrdersListPage() {
     {
       header: "Firmado",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.signedAt).toLocaleString("es-CO"),
+        new Date(row.signedAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",
@@ -1275,7 +1275,7 @@ function MedicationOrdersListPage() {
                   value: e.id,
                   label: e.reasonForVisit || "Sin motivo",
                   description: new Date(e.startedAt).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 })) ?? []
               }

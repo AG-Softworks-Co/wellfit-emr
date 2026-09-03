@@ -51,7 +51,7 @@ function formatDate(value: string | Date | null): string {
   if (!value) {
     return "—";
   }
-  return new Date(value).toLocaleDateString("es-CO", {
+  return new Date(value).toLocaleDateString("es-PE", {
     day: "2-digit",
     month: "short",
     year: "numeric",

@@ -60,7 +60,7 @@ export function ConsentsTab({
     {
       header: "Fecha firma",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.signedAt).toLocaleString("es-CO"),
+        new Date(row.signedAt).toLocaleString("es-PE"),
     },
   ];
 

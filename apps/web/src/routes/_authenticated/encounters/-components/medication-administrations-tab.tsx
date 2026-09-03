@@ -86,7 +86,7 @@ export function MedicationAdministrationsTab({
     {
       header: "Fecha",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.administeredAt).toLocaleString("es-CO"),
+        new Date(row.administeredAt).toLocaleString("es-PE"),
     },
     {
       header: "",

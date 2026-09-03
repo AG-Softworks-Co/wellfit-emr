@@ -116,7 +116,7 @@ function CreateIhceBundleForm({ onCancel }: { onCancel: () => void }) {
                   value: e.id,
                   label: e.reasonForVisit || "Sin motivo",
                   description: new Date(e.startedAt).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 })) ?? []
               }
@@ -275,12 +275,12 @@ function IhceBundlesListPage() {
     {
       header: "Generado",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.generatedAt).toLocaleString("es-CO"),
+        new Date(row.generatedAt).toLocaleString("es-PE"),
     },
     {
       header: "Enviado",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        row.sentAt ? new Date(row.sentAt).toLocaleString("es-CO") : "—",
+        row.sentAt ? new Date(row.sentAt).toLocaleString("es-PE") : "—",
     },
     {
       header: "Acciones",
@@ -349,7 +349,7 @@ function IhceBundlesListPage() {
                   value: e.id,
                   label: e.reasonForVisit || "Sin motivo",
                   description: new Date(e.startedAt).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 })) ?? []
               }

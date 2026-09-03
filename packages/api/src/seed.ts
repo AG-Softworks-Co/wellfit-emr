@@ -47,6 +47,7 @@ import {
 } from "@ibt-his-platform/db/schema/scheduling";
 import { createRouterClient } from "@orpc/server";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { defaultPatientDocumentType } from "./master-data/document-types";
 import {
   demoOrganizationName,
   requireSeedFacility,
@@ -568,10 +569,12 @@ async function createFacilities(): Promise<FacilityContext> {
     id: string;
     specialty: string;
   }> = [];
-  const docType = await getAnyEnabledCode("TipoIdPISIS");
+  // Identidad peruana canonica (PER-ID-001): DNI de 8 digitos, no un codigo
+  // tomado del catalogo colombiano TipoIdPISIS.
+  const docType = defaultPatientDocumentType().code;
 
   for (const [index, p] of practitionerData.entries()) {
-    const docNum = String(52_000_000 + index);
+    const docNum = String(40_000_000 + index);
     const created = await client.facilities.createPractitioner({
       documentType: docType,
       documentNumber: docNum,
@@ -1839,7 +1842,9 @@ async function createPatientRecord(
   );
   const zoneCode = await resolveCode("ZonaVersion2", narrative.zoneSearch);
 
-  const patientDocNum = String(1_050_000_000 + docIndex);
+  // DNI: ocho digitos. El rango anterior (1_050_000_000) era de diez y la
+  // validacion canonica lo rechaza.
+  const patientDocNum = String(70_000_000 + docIndex);
   const patient = await client.patients.create({
     primaryDocumentType: docType,
     primaryDocumentNumber: patientDocNum,
@@ -2641,7 +2646,7 @@ async function createPatientData(
   patientId: string;
   stats: Partial<SeedResult>;
 }> {
-  const docType = await getAnyEnabledCode("TipoIdPISIS");
+  const docType = defaultPatientDocumentType().code;
   const patient = await createPatientRecord(narrative, docType, docIndex);
 
   const stats: Partial<SeedResult> = {

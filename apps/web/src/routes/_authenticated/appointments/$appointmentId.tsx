@@ -136,7 +136,7 @@ function AppointmentDetailPage() {
                 {
                   label: "Fecha programada",
                   value: new Date(appointment.scheduledAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 {
@@ -154,14 +154,14 @@ function AppointmentDetailPage() {
                 {
                   label: "Creada",
                   value: new Date(appointment.createdAt).toLocaleString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 },
                 ...(appointment.cancelledAt
                   ? [
                       {
                         label: "Cancelada",
-                        value: `${new Date(appointment.cancelledAt).toLocaleString("es-CO")}${appointment.cancelledReason ? ` — ${appointment.cancelledReason}` : ""}`,
+                        value: `${new Date(appointment.cancelledAt).toLocaleString("es-PE")}${appointment.cancelledReason ? ` — ${appointment.cancelledReason}` : ""}`,
                       },
                     ]
                   : []),

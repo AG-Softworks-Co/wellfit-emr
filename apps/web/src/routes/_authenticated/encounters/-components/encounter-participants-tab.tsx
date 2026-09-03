@@ -160,12 +160,12 @@ export function EncounterParticipantsTab({
     {
       header: "Inicio",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.startedAt).toLocaleString("es-CO"),
+        new Date(row.startedAt).toLocaleString("es-PE"),
     },
     {
       header: "Fin",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        row.endedAt ? new Date(row.endedAt).toLocaleString("es-CO") : "—",
+        row.endedAt ? new Date(row.endedAt).toLocaleString("es-PE") : "—",
     },
     {
       header: "",

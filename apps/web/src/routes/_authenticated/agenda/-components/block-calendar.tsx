@@ -48,10 +48,10 @@ interface Band {
 /** «Lun 24 ago»: solo el día de la semana va en mayúscula inicial. */
 function dayHeaderLabel(day: Date): string {
   const weekday = day
-    .toLocaleDateString("es-CO", { weekday: "short" })
+    .toLocaleDateString("es-PE", { weekday: "short" })
     .replace(".", "");
   const month = day
-    .toLocaleDateString("es-CO", { month: "short" })
+    .toLocaleDateString("es-PE", { month: "short" })
     .replace(".", "");
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${day.getDate()} ${month}`;
 }

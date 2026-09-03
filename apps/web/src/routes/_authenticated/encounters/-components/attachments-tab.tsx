@@ -52,7 +52,7 @@ export function AttachmentsTab({ encounterId }: { encounterId: string }) {
     {
       header: "Fecha captura",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.capturedAt).toLocaleString("es-CO"),
+        new Date(row.capturedAt).toLocaleString("es-PE"),
     },
     {
       header: "",

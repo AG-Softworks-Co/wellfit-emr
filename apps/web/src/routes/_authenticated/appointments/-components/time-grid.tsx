@@ -441,7 +441,7 @@ export function TimeGrid({
 /** Etiqueta «Lun 24» para las cabeceras de la vista Semana. */
 export function weekColumnTitle(day: Date): string {
   const weekday = day
-    .toLocaleDateString("es-CO", { weekday: "short" })
+    .toLocaleDateString("es-PE", { weekday: "short" })
     .replace(".", "");
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${day.getDate()}`;
 }

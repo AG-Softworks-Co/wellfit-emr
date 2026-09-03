@@ -242,7 +242,7 @@ function CreateIncapacityForm({
                               "Sin motivo",
                             description: new Date(
                               defaultEncounterData.startedAt
-                            ).toLocaleDateString("es-CO"),
+                            ).toLocaleDateString("es-PE"),
                           },
                         ]
                       : []),
@@ -252,7 +252,7 @@ function CreateIncapacityForm({
                         value: e.id,
                         label: e.reasonForVisit || "Sin motivo",
                         description: new Date(e.startedAt).toLocaleDateString(
-                          "es-CO"
+                          "es-PE"
                         ),
                       })),
                   ]}
@@ -561,17 +561,17 @@ function IncapacityCertificatesListPage() {
     {
       header: "Inicio",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.startDate).toLocaleDateString("es-CO"),
+        new Date(row.startDate).toLocaleDateString("es-PE"),
     },
     {
       header: "Fin",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.endDate).toLocaleDateString("es-CO"),
+        new Date(row.endDate).toLocaleDateString("es-PE"),
     },
     {
       header: "Firmado",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        new Date(row.signedAt).toLocaleString("es-CO"),
+        new Date(row.signedAt).toLocaleString("es-PE"),
     },
     {
       header: "Acciones",
@@ -670,7 +670,7 @@ function IncapacityCertificatesListPage() {
                   value: e.id,
                   label: e.reasonForVisit || "Sin motivo",
                   description: new Date(e.startedAt).toLocaleDateString(
-                    "es-CO"
+                    "es-PE"
                   ),
                 })) ?? []
               }

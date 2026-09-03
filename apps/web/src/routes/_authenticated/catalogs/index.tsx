@@ -125,7 +125,7 @@ function CatalogsPage() {
                     <span>
                       Sincronizado{" "}
                       {new Date(table.lastSyncedAt).toLocaleDateString(
-                        "es-CO",
+                        "es-PE",
                         {
                           day: "2-digit",
                           month: "short",

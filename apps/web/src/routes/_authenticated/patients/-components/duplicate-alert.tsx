@@ -136,7 +136,7 @@ function MatchCard({
         <div className="flex gap-2">
           <dt className="w-24 shrink-0 text-muted-foreground">Nacimiento</dt>
           <dd className="min-w-0 flex-1">
-            {match.birthDate.toLocaleDateString("es-CO", {
+            {match.birthDate.toLocaleDateString("es-PE", {
               day: "2-digit",
               month: "short",
               year: "numeric",
