@@ -47,7 +47,10 @@ import {
 } from "@ibt-his-platform/db/schema/scheduling";
 import { createRouterClient } from "@orpc/server";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
-import { listResidenceZones } from "./master-data/demographics";
+import {
+  listFinancingSchemes,
+  listResidenceZones,
+} from "./master-data/demographics";
 import { defaultPatientDocumentType } from "./master-data/document-types";
 import {
   demoOrganizationName,
@@ -407,31 +410,6 @@ async function getAnyEnabledCode(tableName: string): Promise<string> {
   return entry.code;
 }
 
-async function getFirstEnabledReferences(
-  tableName: string,
-  limit: number
-): Promise<Array<{ code: string; name: string }>> {
-  const entries = await db
-    .select({ code: ripsReferenceEntry.code, name: ripsReferenceEntry.name })
-    .from(ripsReferenceEntry)
-    .where(
-      and(
-        eq(ripsReferenceEntry.tableName, tableName),
-        eq(ripsReferenceEntry.enabled, true)
-      )
-    )
-    .orderBy(ripsReferenceEntry.name)
-    .limit(limit);
-
-  if (entries.length < limit) {
-    throw new Error(
-      `Expected at least ${limit} enabled codes in '${tableName}', found ${entries.length}.`
-    );
-  }
-
-  return entries;
-}
-
 async function hashText(input: string): Promise<string> {
   const data = new TextEncoder().encode(input);
   const hashBuffer = await crypto.subtle.digest("SHA-256", data);
@@ -581,7 +559,10 @@ async function createFacilities(): Promise<FacilityContext> {
       documentNumber: docNum,
       fullName: p.fullName,
       active: true,
-      rethusNumber: `RET-${docNum}`,
+      // Colegiatura peruana: los profesionales sembrados son medicos, asi que
+      // su colegio es el CMP. RETHUS es el registro colombiano.
+      professionalCollege: "CMP",
+      professionalRegistryNumber: String(30_000 + index),
     });
     practitioners.push({
       id: created.id,
@@ -610,15 +591,23 @@ async function createFacilities(): Promise<FacilityContext> {
     });
   }
 
-  const payerReferences = await getFirstEnabledReferences("CodigoEAPByNit", 3);
+  // Pagadores desde el catalogo de financiamiento peruano. `CodigoEAPByNit` es
+  // el catalogo colombiano de EAPB por NIT: sembraba EPS que no operan en Peru.
+  const payerReferences = listFinancingSchemes()
+    .filter((scheme) => scheme.kind !== "out_of_pocket")
+    .map((scheme) => ({
+      code: scheme.code,
+      name: scheme.display_name,
+      payerType: scheme.kind === "private_insurance" ? "prepaid" : "public",
+    }));
 
   const payers: Array<{ id: string; name: string; code: string }> = [];
-  for (const [index, payerReference] of payerReferences.entries()) {
+  for (const payerReference of payerReferences) {
     const [createdPayer] = await db
       .insert(payer)
       .values({
         id: crypto.randomUUID(),
-        payerType: index === 2 ? "prepaid" : "eps",
+        payerType: payerReference.payerType,
         name: payerReference.name,
         code: payerReference.code,
         status: "active",

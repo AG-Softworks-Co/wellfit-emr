@@ -1,0 +1,112 @@
+# IBT HIS Platform — colegios profesionales de salud (v0) — Peru
+#
+# Reemplaza a RETHUS (Registro Unico Nacional del Talento Humano en Salud),
+# que es el registro COLOMBIANO. En Peru el ejercicio profesional se habilita
+# por colegiatura en el colegio de cada profesion, no por un registro unico:
+# un medico tiene CMP, una obstetra tiene su propio colegio, y son numeros
+# distintos emitidos por entidades distintas.
+#
+# Por eso el modelo cambia de un campo a dos: QUE colegio y QUE numero. Un
+# unico `rethus_number` no puede representar esto sin perder cual es el emisor.
+#
+# REGLA DE PROCEDENCIA. Los nombres y siglas de los colegios son de uso
+# corriente. NO se declara aqui el formato del numero de colegiatura ni se
+# afirma que un numero concreto este vigente: la verificacion de habilitacion
+# se hace contra el colegio. Ver GAP-PRO-001 en
+# docs/regulatory/peru/legal-gaps.md.
+
+version: v0
+country: PE
+legal_validity_note: REVIEW_REQUIRED_FOR_LICENSE_VERIFICATION
+supersedes:
+  registry: RETHUS
+  authority: MinSalud Colombia
+
+registries:
+  - code: CMP
+    display_name: Colegio Médico del Perú
+    short_name: CMP
+    profession: Médico
+    active: true
+    number_label: CMP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio de la medicina.
+    notes: >-
+      La especialidad se acredita aparte, en el Registro Nacional de
+      Especialistas (RNE). Este catalogo registra la colegiatura, no la
+      especialidad.
+
+  - code: CEP
+    display_name: Colegio de Enfermeros del Perú
+    short_name: CEP
+    profession: Enfermera
+    active: true
+    number_label: CEP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio de la enfermeria.
+
+  - code: COP_OBSTETRAS
+    display_name: Colegio de Obstetras del Perú
+    short_name: Colegio de Obstetras
+    profession: Obstetra
+    active: true
+    number_label: COP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio de la obstetricia.
+    notes: >-
+      Distinto del Colegio Odontologico, que tambien usa la sigla COP. El codigo
+      interno los separa a proposito para que no se confundan al migrar datos.
+
+  - code: COP
+    display_name: Colegio Odontológico del Perú
+    short_name: COP
+    profession: Cirujano dentista
+    active: true
+    number_label: COP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio de la odontologia.
+
+  - code: CQFP
+    display_name: Colegio Químico Farmacéutico del Perú
+    short_name: CQFP
+    profession: Químico farmacéutico
+    active: true
+    number_label: CQFP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio quimico farmaceutico.
+
+  - code: CTMP
+    display_name: Colegio Tecnólogo Médico del Perú
+    short_name: CTMP
+    profession: Tecnólogo médico
+    active: true
+    number_label: CTMP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura para laboratorio, radiologia, terapia fisica y optometria.
+
+  - code: CNP
+    display_name: Colegio de Nutricionistas del Perú
+    short_name: CNP
+    profession: Nutricionista
+    active: true
+    number_label: CNP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio de la nutricion.
+
+  - code: CPsP
+    display_name: Colegio de Psicólogos del Perú
+    short_name: CPsP
+    profession: Psicóloga
+    active: true
+    number_label: CPsP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura obligatoria para el ejercicio de la psicologia.
+
+  - code: CTSP
+    display_name: Colegio de Trabajadores Sociales del Perú
+    short_name: CTSP
+    profession: Trabajador social
+    active: true
+    number_label: CTSP
+    verification: NOT_AUTOMATED
+    provenance: Colegiatura para el ejercicio del trabajo social.

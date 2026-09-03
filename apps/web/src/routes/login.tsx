@@ -97,7 +97,7 @@ function RouteComponent() {
             Solución diseñada para apoyar la atención, la gestión asistencial y
             la operación de instituciones de salud.
           </p>
-          <div className="flex items-center gap-2 text-sm text-blue-100/70">
+          <div className="flex items-center gap-2 text-blue-100/70 text-sm">
             <Shield size={16} />
             <span>
               Seguridad, trazabilidad y continuidad operativa para equipos de

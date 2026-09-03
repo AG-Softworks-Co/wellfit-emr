@@ -45,7 +45,8 @@ const practitionerRecord = {
   documentType: "CC",
   fullName: "Ada Lovelace",
   id: "practitioner-id",
-  rethusNumber: "RETHUS-1",
+  professionalCollege: "CMP",
+  professionalRegistryNumber: "30001",
   updatedAt: new Date("2026-04-23T00:00:00.000Z"),
 };
 
@@ -129,7 +130,8 @@ describe("facilitiesRouter", () => {
       documentNumber: "123456789",
       documentType: "CC",
       fullName: "Ada Lovelace",
-      rethusNumber: "RETHUS-1",
+      professionalCollege: "CMP",
+      professionalRegistryNumber: "30001",
     });
     const insertedValue = (values as MockWithCalls).mock.calls.at(0)?.at(0);
 
@@ -139,7 +141,8 @@ describe("facilitiesRouter", () => {
       documentNumber: "123456789",
       documentType: "CC",
       fullName: "Ada Lovelace",
-      rethusNumber: "RETHUS-1",
+      professionalCollege: "CMP",
+      professionalRegistryNumber: "30001",
     });
   });
 

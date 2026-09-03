@@ -6508,14 +6508,14 @@
           "name": "service_unit_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "specialty_code": {
           "name": "specialty_code",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "specialty_name": {
@@ -6784,14 +6784,14 @@
           "name": "service_unit_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "specialty_code": {
           "name": "specialty_code",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "specialty_name": {

@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import {
   defaultFinancingScheme,
+  isKnownProfessionalRegistry,
   isKnownResidenceZone,
   isKnownSex,
   isKnownUbigeo,
   listFinancingSchemes,
+  listProfessionalRegistries,
   listResidenceZones,
   listSexes,
   listUbigeoDepartments,
@@ -146,5 +148,43 @@ departments:
   - { code: "150", name: Lima }
 `;
     expect(() => parseUbigeoCatalog(yaml)).toThrow(INVALID_UBIGEO);
+  });
+});
+
+describe("colegios profesionales (reemplazan a RETHUS)", () => {
+  test("modela colegios peruanos, no el registro unico colombiano", () => {
+    const codes = listProfessionalRegistries().map((r) => r.code);
+    expect(codes).toContain("CMP");
+    expect(codes).toContain("CEP");
+    expect(codes).toContain("COP_OBSTETRAS");
+    expect(codes).toContain("CTMP");
+    expect(codes).not.toContain("RETHUS");
+  });
+
+  test("separa el Colegio de Obstetras del Odontologico pese a compartir sigla", () => {
+    const obstetras = listProfessionalRegistries().find(
+      (r) => r.code === "COP_OBSTETRAS"
+    );
+    const odontologos = listProfessionalRegistries().find(
+      (r) => r.code === "COP"
+    );
+    // Ambos usan «COP» de cara al usuario; el codigo interno los distingue para
+    // que una migracion no los mezcle.
+    expect(obstetras?.number_label).toBe("COP");
+    expect(odontologos?.number_label).toBe("COP");
+    expect(obstetras?.profession).toBe("Obstetra");
+    expect(odontologos?.profession).toBe("Cirujano dentista");
+  });
+
+  test("acepta la colegiatura heredada para no perder datos migrados", () => {
+    expect(isKnownProfessionalRegistry("CMP")).toBe(true);
+    expect(isKnownProfessionalRegistry("RETHUS_LEGACY")).toBe(true);
+    expect(isKnownProfessionalRegistry("INVENTADO")).toBe(false);
+  });
+
+  test("ninguna colegiatura se verifica automaticamente todavia", () => {
+    for (const registry of listProfessionalRegistries()) {
+      expect(registry.verification).toBe("NOT_AUTOMATED");
+    }
   });
 });

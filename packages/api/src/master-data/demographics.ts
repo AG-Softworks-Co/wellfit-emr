@@ -267,3 +267,87 @@ export function ubigeoIngestionStatus(): {
     resolvableLevel,
   };
 }
+
+export const professionalRegistrySchema = z.object({
+  active: z.boolean(),
+  code: nonEmpty,
+  display_name: nonEmpty,
+  notes: nonEmpty.nullish(),
+  number_label: nonEmpty,
+  profession: nonEmpty,
+  provenance: nonEmpty,
+  short_name: nonEmpty,
+  verification: z.enum(["NOT_AUTOMATED", "AUTOMATED"]),
+});
+
+export const professionalRegistriesCatalogSchema = z.object({
+  country: z.literal("PE"),
+  legal_validity_note: nonEmpty,
+  registries: z
+    .array(professionalRegistrySchema)
+    .min(1)
+    .superRefine((entries, ctx) => {
+      const seen = new Set<string>();
+      for (const [index, entry] of entries.entries()) {
+        if (seen.has(entry.code)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Codigo de colegio duplicado '${entry.code}'`,
+            path: [index, "code"],
+          });
+        }
+        seen.add(entry.code);
+      }
+    }),
+  version: nonEmpty,
+});
+
+export type ProfessionalRegistry = z.infer<typeof professionalRegistrySchema>;
+export type ProfessionalRegistriesCatalog = z.infer<
+  typeof professionalRegistriesCatalogSchema
+>;
+
+let registriesCache: ProfessionalRegistriesCatalog | null = null;
+
+export function parseProfessionalRegistriesCatalog(
+  text: string
+): ProfessionalRegistriesCatalog {
+  const result = professionalRegistriesCatalogSchema.safeParse(
+    YAML.parse(text)
+  );
+  if (!result.success) {
+    throw new Error(
+      `Catalogo de colegios profesionales invalido: ${z.prettifyError(result.error)}`
+    );
+  }
+  return result.data;
+}
+
+export function loadProfessionalRegistriesCatalog(): ProfessionalRegistriesCatalog {
+  if (registriesCache) {
+    return registriesCache;
+  }
+  registriesCache = parseProfessionalRegistriesCatalog(
+    readFileSync(join(CONFIG_DIR, "professional-registries.v0.yaml"), "utf8")
+  );
+  return registriesCache;
+}
+
+export function resetProfessionalRegistriesCache(): void {
+  registriesCache = null;
+}
+
+export function listProfessionalRegistries(): ProfessionalRegistry[] {
+  return loadProfessionalRegistriesCatalog().registries.filter((r) => r.active);
+}
+
+export function isKnownProfessionalRegistry(code: string): boolean {
+  // `RETHUS_LEGACY` marca colegiaturas migradas del registro colombiano: no es
+  // un colegio peruano, pero tampoco puede rechazarse o se perderia el dato de
+  // un profesional cargado antes de la canonizacion.
+  const value = code.trim();
+  return (
+    value === "RETHUS_LEGACY" ||
+    listProfessionalRegistries().some((r) => r.code === value)
+  );
+}

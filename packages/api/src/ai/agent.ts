@@ -2426,7 +2426,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           fullName: p.fullName,
           documentType: p.documentType,
           documentNumber: p.documentNumber,
-          rethusNumber: p.rethusNumber,
+          professionalRegistryNumber: p.professionalRegistryNumber,
           active: p.active,
         }));
       },

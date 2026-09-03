@@ -53,7 +53,8 @@ const practitionerSchema = z.object({
   documentType: z.string(),
   fullName: z.string(),
   id: z.string(),
-  rethusNumber: z.string().nullable(),
+  professionalCollege: z.string().nullable(),
+  professionalRegistryNumber: z.string().nullable(),
   updatedAt: z.date(),
 });
 
@@ -84,7 +85,8 @@ const createPractitionerSchema = z.object({
   documentNumber: nonEmptyStringSchema,
   documentType: nonEmptyStringSchema,
   fullName: nonEmptyStringSchema,
-  rethusNumber: optionalNullableStringSchema,
+  professionalCollege: optionalNullableStringSchema,
+  professionalRegistryNumber: optionalNullableStringSchema,
 });
 
 const updateOrganizationSchema = z.object({
@@ -118,7 +120,8 @@ const updatePractitionerSchema = z.object({
   documentNumber: nonEmptyStringSchema.optional(),
   documentType: nonEmptyStringSchema.optional(),
   fullName: nonEmptyStringSchema.optional(),
-  rethusNumber: optionalNullableStringSchema,
+  professionalCollege: optionalNullableStringSchema,
+  professionalRegistryNumber: optionalNullableStringSchema,
 });
 
 const listFacilitiesSchema = z.object({
@@ -361,7 +364,7 @@ const listPractitionersProcedure = permissionProcedure(
       ? or(
           like(practitioner.fullName, `%${input.search}%`),
           like(practitioner.documentNumber, `%${input.search}%`),
-          like(practitioner.rethusNumber, `%${input.search}%`)
+          like(practitioner.professionalRegistryNumber, `%${input.search}%`)
         )
       : undefined;
     const orderBy =

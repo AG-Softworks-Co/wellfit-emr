@@ -45,7 +45,7 @@ function PractitionersPage() {
   const [documentType, setDocumentType] = useState("CC");
   const [documentNumber, setDocumentNumber] = useState("");
   const [fullName, setFullName] = useState("");
-  const [rethusNumber, setRethusNumber] = useState("");
+  const [registryNumber, setRegistryNumber] = useState("");
   const [active, setActive] = useState(true);
 
   useEffect(() => {
@@ -80,7 +80,7 @@ function PractitionersPage() {
       setDocumentType("CC");
       setDocumentNumber("");
       setFullName("");
-      setRethusNumber("");
+      setRegistryNumber("");
       setActive(true);
       setShowForm(false);
       refetch();
@@ -111,7 +111,7 @@ function PractitionersPage() {
       setDocumentType("CC");
       setDocumentNumber("");
       setFullName("");
-      setRethusNumber("");
+      setRegistryNumber("");
       setActive(true);
       setShowForm(false);
       queryClient.invalidateQueries({
@@ -128,7 +128,7 @@ function PractitionersPage() {
     setDocumentType("CC");
     setDocumentNumber("");
     setFullName("");
-    setRethusNumber("");
+    setRegistryNumber("");
     setActive(true);
   }
 
@@ -137,7 +137,7 @@ function PractitionersPage() {
     setDocumentType(row.documentType);
     setDocumentNumber(row.documentNumber);
     setFullName(row.fullName);
-    setRethusNumber(row.rethusNumber ?? "");
+    setRegistryNumber(row.professionalRegistryNumber ?? "");
     setActive(row.active);
     setShowForm(true);
   }
@@ -153,7 +153,7 @@ function PractitionersPage() {
         documentType,
         documentNumber: documentNumber.trim(),
         fullName: fullName.trim(),
-        rethusNumber: rethusNumber.trim() || null,
+        professionalRegistryNumber: registryNumber.trim() || null,
         active,
       });
     } else {
@@ -161,7 +161,7 @@ function PractitionersPage() {
         documentType,
         documentNumber: documentNumber.trim(),
         fullName: fullName.trim(),
-        rethusNumber: rethusNumber.trim() || null,
+        professionalRegistryNumber: registryNumber.trim() || null,
         active,
       });
     }
@@ -257,12 +257,14 @@ function PractitionersPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="prac-rethus">Numero RETHUS</Label>
+                  <Label htmlFor="prac-colegiatura">
+                    Número de colegiatura
+                  </Label>
                   <Input
-                    id="prac-rethus"
-                    onChange={(e) => setRethusNumber(e.target.value)}
-                    placeholder="Numero RETHUS"
-                    value={rethusNumber}
+                    id="prac-colegiatura"
+                    onChange={(e) => setRegistryNumber(e.target.value)}
+                    placeholder="Número de colegiatura"
+                    value={registryNumber}
                   />
                 </div>
                 <div className="flex items-center gap-2 pt-5">
@@ -310,7 +312,7 @@ function PractitionersPage() {
           <Input
             className="max-w-xs"
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre, documento o RETHUS..."
+            placeholder="Buscar por nombre, documento o colegiatura..."
             value={search}
           />
         </div>
@@ -331,8 +333,9 @@ function PractitionersPage() {
               accessor: (row: Practitioner) => row.fullName,
             },
             {
-              header: "RETHUS",
-              accessor: (row: Practitioner) => row.rethusNumber ?? "—",
+              header: "Colegiatura",
+              accessor: (row: Practitioner) =>
+                row.professionalRegistryNumber ?? "—",
             },
             {
               header: "Estado",

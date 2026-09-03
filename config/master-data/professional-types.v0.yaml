@@ -12,7 +12,8 @@ professional_types:
     legacy_aliases: [Médico, med, physician]
     status: active
     ibt_web_profession: medicine
-
+    professional_college: CMP
+    college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: nurse
     canonical_name: nurse
     display_name: Enfermera
@@ -21,7 +22,8 @@ professional_types:
     legacy_aliases: [Enfermera, enf, nurse]
     status: active
     ibt_web_profession: nursing
-
+    professional_college: CEP
+    college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: psychologist
     canonical_name: psychologist
     display_name: Psicóloga
@@ -30,7 +32,8 @@ professional_types:
     legacy_aliases: [Psicóloga, psy, psychology]
     status: active
     ibt_web_profession: psychology
-
+    professional_college: CPsP
+    college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: nutritionist
     canonical_name: nutritionist
     display_name: Nutricionista
@@ -40,7 +43,8 @@ professional_types:
     status: active
     ibt_web_profession: nutrition
     notes: Demo username nutritionist uses psy auth envelope in ibt-his-web.
-
+    professional_college: CNP
+    college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: social_worker
     canonical_name: social_worker
     display_name: Trabajador social
@@ -49,7 +53,8 @@ professional_types:
     legacy_aliases: [Trabajo Social, socialworker]
     status: active
     ibt_web_profession: social-work
-
+    professional_college: CTSP
+    college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: pharmacist
     canonical_name: pharmacist
     display_name: Farmacéutico
@@ -58,7 +63,8 @@ professional_types:
     legacy_aliases: [Farmacia, pharmacist]
     status: review
     notes: No platform demo role yet — GAP-PHARM-001 regulatory gap.
-
+    professional_college: CQFP
+    college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: other_health_professional
     canonical_name: other_health_professional
     display_name: Otro profesional de salud
@@ -66,3 +72,45 @@ professional_types:
     requires_professional_registry: false
     legacy_aliases: []
     status: active
+    professional_college: null
+    college_code_status: NOT_APPLICABLE
+
+  - professional_type_id: obstetrician
+    canonical_name: obstetrician
+    display_name: Obstetra
+    clinical_scope: maternal_and_reproductive_health
+    requires_professional_registry: true
+    legacy_aliases: [Obstetra, Obstetriz, obstetrician]
+    status: active
+    ibt_web_profession: obstetrics
+    professional_college: COP_OBSTETRAS
+    college_code_status: PROVISIONAL_REVIEW
+    notes: >-
+      Profesion colegiada independiente en Peru. Conduce control prenatal,
+      planificacion familiar y atencion del parto de bajo riesgo: sin este tipo
+      no se puede agendar una parte grande de la consulta externa peruana.
+
+  - professional_type_id: dentist
+    canonical_name: dentist
+    display_name: Cirujano dentista
+    clinical_scope: oral_health
+    requires_professional_registry: true
+    legacy_aliases: [Odontologo, Odontóloga, Dentista, dentist]
+    status: active
+    ibt_web_profession: dentistry
+    professional_college: COP
+    college_code_status: PROVISIONAL_REVIEW
+
+  - professional_type_id: medical_technologist
+    canonical_name: medical_technologist
+    display_name: Tecnologo medico
+    clinical_scope: diagnostic_and_therapeutic_support
+    requires_professional_registry: true
+    legacy_aliases: [Tecnologo medico, Tecnóloga médica, medical_technologist]
+    status: active
+    ibt_web_profession: medical_technology
+    professional_college: CTMP
+    college_code_status: PROVISIONAL_REVIEW
+    notes: >-
+      Laboratorio clinico, radiologia, terapia fisica y optometria. Colegiatura
+      independiente del Colegio Medico.

@@ -1129,9 +1129,7 @@ function AssignAppointmentPage() {
               patientId,
               reason: reason.trim(),
               siteId,
-              ...(needsBookingPractitioner
-                ? { practitionerId }
-                : {}),
+              ...(needsBookingPractitioner ? { practitionerId } : {}),
             });
             return;
           }

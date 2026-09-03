@@ -4,6 +4,7 @@ import { z } from "zod";
 import { protectedProcedure } from "../index";
 import {
   listFinancingSchemes,
+  listProfessionalRegistries,
   listResidenceZones,
   listSexes,
   ubigeoIngestionStatus,
@@ -133,16 +134,47 @@ const geographyCoverageProcedure = protectedProcedure
   )
   .handler(() => ubigeoIngestionStatus());
 
+/**
+ * Colegios profesionales que habilitan el ejercicio. Reemplaza al campo unico
+ * RETHUS: en Peru el emisor es parte del dato, porque cada profesion colegia
+ * por separado.
+ */
+const listProfessionalRegistriesProcedure = protectedProcedure
+  .output(
+    z.object({
+      registries: z.array(
+        z.object({
+          code: z.string(),
+          displayName: z.string(),
+          numberLabel: z.string(),
+          profession: z.string(),
+          shortName: z.string(),
+        })
+      ),
+    })
+  )
+  .handler(() => ({
+    registries: listProfessionalRegistries().map((registry) => ({
+      code: registry.code,
+      displayName: registry.display_name,
+      numberLabel: registry.number_label,
+      profession: registry.profession,
+      shortName: registry.short_name,
+    })),
+  }));
+
 export interface MasterDataRouter extends Record<string, AnyRouter> {
   checkDocumentNumber: typeof checkDocumentNumberProcedure;
   geographyCoverage: typeof geographyCoverageProcedure;
   listDemographics: typeof listDemographicsProcedure;
   listDocumentTypes: typeof listDocumentTypesProcedure;
+  listProfessionalRegistries: typeof listProfessionalRegistriesProcedure;
 }
 
 export const masterDataRouter: MasterDataRouter = {
   checkDocumentNumber: checkDocumentNumberProcedure,
   geographyCoverage: geographyCoverageProcedure,
   listDemographics: listDemographicsProcedure,
+  listProfessionalRegistries: listProfessionalRegistriesProcedure,
   listDocumentTypes: listDocumentTypesProcedure,
 };

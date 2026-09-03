@@ -256,8 +256,8 @@ function PractitionerDetailPage() {
                   value: `${practitioner.documentType} ${practitioner.documentNumber}`,
                 },
                 {
-                  label: "Número RETHUS",
-                  value: practitioner.rethusNumber ?? "—",
+                  label: "Número de colegiatura",
+                  value: practitioner.professionalRegistryNumber ?? "—",
                 },
                 {
                   label: "Activo",

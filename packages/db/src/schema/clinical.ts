@@ -91,7 +91,14 @@ export const practitioner = sqliteTable(
     documentType: text("document_type").notNull(),
     documentNumber: text("document_number").notNull(),
     fullName: text("full_name").notNull(),
-    rethusNumber: text("rethus_number"),
+    /**
+     * Colegio profesional que habilita el ejercicio (`CMP`, `CEP`, `COP`…).
+     * En Peru no hay registro unico como el RETHUS colombiano: cada profesion
+     * colegia por separado, asi que el emisor es parte del dato.
+     */
+    professionalCollege: text("professional_college"),
+    /** Numero de colegiatura emitido por ese colegio. */
+    professionalRegistryNumber: text("professional_registry_number"),
     active: integer("active", { mode: "boolean" }).default(true).notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -101,7 +108,10 @@ export const practitioner = sqliteTable(
       table.documentType,
       table.documentNumber
     ),
-    index("practitioner_rethus_number_idx").on(table.rethusNumber),
+    index("practitioner_registry_number_idx").on(
+      table.professionalCollege,
+      table.professionalRegistryNumber
+    ),
   ]
 );
 
