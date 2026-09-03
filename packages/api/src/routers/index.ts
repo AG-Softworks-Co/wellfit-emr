@@ -28,6 +28,7 @@ import { patientIdentifiersRouter } from "./patient-identifiers";
 import { patientsRouter } from "./patients";
 import { payersRouter } from "./payers";
 import { practitionerRolesRouter } from "./practitioner-roles";
+import { referralsRouter } from "./referrals";
 import { retentionRecordsRouter } from "./retention-records";
 import { ripsExportsRouter } from "./rips-exports";
 import { ripsReferenceRouter } from "./rips-reference";
@@ -73,6 +74,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   payers: typeof payersRouter;
   practitionerRoles: typeof practitionerRolesRouter;
   privateData: typeof privateDataProcedure;
+  referrals: typeof referralsRouter;
   retentionRecords: typeof retentionRecordsRouter;
   ripsExports: typeof ripsExportsRouter;
   ripsReference: typeof ripsReferenceRouter;
@@ -112,6 +114,7 @@ export const appRouter: AppRouter = {
   payers: payersRouter,
   practitionerRoles: practitionerRolesRouter,
   privateData: privateDataProcedure,
+  referrals: referralsRouter,
   retentionRecords: retentionRecordsRouter,
   ripsExports: ripsExportsRouter,
   ripsReference: ripsReferenceRouter,

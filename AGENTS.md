@@ -200,6 +200,16 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-01 — Referencia y contrarreferencia entre sedes
+
+- **Módulo nuevo.** Hasta ahora las derivaciones vivían **dentro** de una atención (`interconsultation`): no había forma de mover un paciente de una sede a otra, que es justo lo que IBT necesita al operar dos clínicas con un mismo sistema. Tabla `referral`, migración `0007`.
+- **La contrarreferencia es lo que cierra el circuito.** Sin ella quien derivó nunca sabe qué pasó con su paciente, así que el ciclo llega hasta `contrarreferida` y exige resumen: una contrarreferencia vacía no informa a nadie, solo cambia un estado.
+- **Máquina de estados pura y probada** (`clinical/referral-lifecycle.ts`, 13 tests): `enviada → aceptada → atendida → contrarreferida`, con `rechazada`, `anulada` y `contrarreferida` terminales. No se puede atender lo que no se aceptó —el destino confirmaría pacientes que nunca dijo poder recibir— ni reabrir una rechazada, que borraría quién rechazó y por qué. `anulada` solo desde `enviada`/`aceptada`: anular algo ya atendido borraría que la atención ocurrió.
+- **Quién decide qué:** aceptar, rechazar, atender y contrarreferir exigen acceso a la sede **destino**; anular, a la de **origen**. Referir a la propia sede se rechaza y se explica la alternativa (interconsulta). Cada transición audita `clinical.referral.*` (PER-AUD-001).
+- **UI como bandeja operativa**, no listado: pestañas Recibidas/Enviadas, contador de abiertas, y el panel ofrece **solo las acciones válidas para el estado** — la máquina vive en el servidor y la UI no pinta botones que fallarían al pulsarlos.
+- **`SiteSelect` promovido a `components/site-select.tsx`.** Vivía en `agenda/-components`; se movió al necesitarlo referencias, en vez de duplicarlo o hacer que un módulo clínico dependa de la agenda. Los cuatro consumidores de agenda siguen importándolo desde donde estaba, vía reexport.
+- **Un vacío nunca miente:** si la consulta devuelve 403 la pantalla dice que no hay acceso a esa sede, y si no hay sede elegida lo dice también. Antes ambos casos mostraban «no hay referencias», que es distinto de no poder verlas.
+
 ### 2026-09-01 — La UI deja de consultar catálogos colombianos
 
 - **Selector geográfico → UBIGEO.** `facilities/sites`, `patients/index` y el detalle de paciente seguían consultando la tabla `Municipio` de SISPRO. Ahora usan `masterData.searchUbigeo`, que **sirve el nivel más fino ingerido**: departamentos hoy, distritos en cuanto entre GAP-GEO-001, sin volver a tocar la UI.

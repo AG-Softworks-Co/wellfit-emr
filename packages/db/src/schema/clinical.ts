@@ -115,6 +115,84 @@ export const practitioner = sqliteTable(
   ]
 );
 
+/**
+ * Referencia y contrarreferencia entre sedes.
+ *
+ * Distinta de `interconsultation`, que pide una opinion dentro de la MISMA
+ * atencion: aqui el paciente se mueve de una sede a otra. La contrarreferencia
+ * (`counter_referral_summary`) es lo que cierra el circuito — sin ella quien
+ * refirio nunca sabe que paso con su paciente.
+ */
+export const referral = sqliteTable(
+  "referral",
+  {
+    id: text("id").primaryKey(),
+    patientId: text("patient_id")
+      .notNull()
+      .references(() => patient.id),
+    originSiteId: text("origin_site_id")
+      .notNull()
+      .references(() => site.id),
+    destinationSiteId: text("destination_site_id")
+      .notNull()
+      .references(() => site.id),
+    /** Atencion de origen, si la referencia nace de una consulta. */
+    originEncounterId: text("origin_encounter_id").references(
+      () => encounter.id,
+      { onDelete: "set null" }
+    ),
+    destinationServiceUnitId: text("destination_service_unit_id").references(
+      () => serviceUnit.id
+    ),
+    requestedSpecialtyCode: text("requested_specialty_code"),
+    requestedBy: text("requested_by")
+      .notNull()
+      .references(() => practitioner.id),
+    requestedAt: requiredTimestamp("requested_at"),
+    /** `emergencia` | `urgente` | `programada`. */
+    priority: text("priority").notNull().default("programada"),
+    reasonText: text("reason_text").notNull(),
+    /** Resumen clinico que viaja con el paciente. Sin esto la sede destino
+     * recibe un nombre y nada mas. */
+    clinicalSummary: text("clinical_summary").notNull(),
+    status: text("status").notNull().default("enviada"),
+    decisionBy: text("decision_by").references(() => practitioner.id),
+    decisionAt: timestamp("decision_at"),
+    decisionNote: text("decision_note"),
+    /** Cita creada en la sede destino, cuando se agenda desde la referencia. */
+    resultingAppointmentId: text("resulting_appointment_id").references(
+      () => appointment.id,
+      { onDelete: "set null" }
+    ),
+    counterReferralSummary: text("counter_referral_summary"),
+    counterReferredAt: timestamp("counter_referred_at"),
+    counterReferredBy: text("counter_referred_by").references(
+      () => practitioner.id
+    ),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    // Bandeja de la sede destino: lo que tengo que responder.
+    index("referral_destination_status_idx").on(
+      table.destinationSiteId,
+      table.status,
+      table.requestedAt
+    ),
+    // Bandeja de origen: lo que envie y sigo esperando.
+    index("referral_origin_status_idx").on(
+      table.originSiteId,
+      table.status,
+      table.requestedAt
+    ),
+    index("referral_patient_idx").on(table.patientId, table.requestedAt),
+    index("referral_encounter_idx").on(table.originEncounterId),
+  ]
+);
+
 export const userPractitionerLink = sqliteTable(
   "user_practitioner_link",
   {

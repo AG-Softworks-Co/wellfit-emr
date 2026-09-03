@@ -32,6 +32,7 @@ import {
   practitioner,
   practitionerRole,
   procedureRecord,
+  referral,
   ripsExport,
   serviceRequest,
   serviceUnit,
@@ -2862,6 +2863,107 @@ function localDateValue(date: Date): string {
  * records exercise the clinical timeline; these records exercise the live
  * schedule -> admission -> waiting room -> encounter path visible today.
  */
+/**
+ * Referencias entre las dos sedes, en los tres estados que la bandeja necesita
+ * mostrar: una recien enviada esperando decision, una aceptada y atendida
+ * esperando contrarreferencia, y una ya cerrada.
+ */
+async function seedReferrals(facility: FacilityContext): Promise<number> {
+  log("REFERRALS", "Creating cross-site referrals...");
+  const [origin, destination] = facility.sites;
+  if (!(origin && destination)) {
+    return 0;
+  }
+
+  const patients = await db.select({ id: patient.id }).from(patient).limit(3);
+  const [prescriber] = await db
+    .select({ id: practitioner.id })
+    .from(practitioner)
+    .limit(1);
+
+  if (patients.length === 0 || !prescriber) {
+    return 0;
+  }
+
+  const now = Date.now();
+  const rows: Array<{
+    clinicalSummary: string;
+    counterReferralSummary?: string;
+    inbound?: boolean;
+    priority: string;
+    reasonText: string;
+    status: string;
+  }> = [
+    {
+      clinicalSummary:
+        "Paciente con hipertension arterial de dificil control pese a triple terapia. Se adjunta MAPA y perfil lipidico. Requiere valoracion por cardiologia.",
+      priority: "urgente",
+      reasonText: "Valoracion por cardiologia",
+      status: "enviada",
+    },
+    {
+      clinicalSummary:
+        "Gestante de 32 semanas con diabetes gestacional. Control metabolico irregular. Se deriva para manejo conjunto con nutricion.",
+      priority: "programada",
+      reasonText: "Manejo conjunto de diabetes gestacional",
+      status: "atendida",
+    },
+    {
+      clinicalSummary:
+        "Lesion cutanea pigmentada en region dorsal con cambios recientes de bordes. Se solicita dermatoscopia.",
+      counterReferralSummary:
+        "Dermatoscopia sin criterios de malignidad. Se indica control fotografico en 6 meses y fotoproteccion. No requiere biopsia.",
+      priority: "programada",
+      reasonText: "Dermatoscopia de lesion pigmentada",
+      status: "contrarreferida",
+    },
+  ];
+
+  // La cuarta va en sentido contrario: una red real deriva en ambas
+  // direcciones, y sin eso la bandeja «Recibidas» de la sede principal queda
+  // siempre vacia en la demo.
+  rows.push({
+    clinicalSummary:
+      "Varon de 68 anos con dolor toracico atipico. ECG sin cambios agudos y troponina negativa. Se deriva para prueba de esfuerzo, no disponible en este establecimiento.",
+    inbound: true,
+    priority: "urgente",
+    reasonText: "Prueba de esfuerzo",
+    status: "enviada",
+  });
+
+  let created = 0;
+  for (const [index, row] of rows.entries()) {
+    const target = patients[index % patients.length];
+    if (!target) {
+      continue;
+    }
+    const inbound = "inbound" in row && row.inbound === true;
+    const requestedAt = new Date(now - (index + 1) * 36 * 60 * 60 * 1000);
+    await db.insert(referral).values({
+      clinicalSummary: row.clinicalSummary,
+      counterReferralSummary: row.counterReferralSummary ?? null,
+      counterReferredAt:
+        row.status === "contrarreferida" ? new Date(now - 3_600_000) : null,
+      createdBy: SEED_USER.id,
+      decisionAt: row.status === "enviada" ? null : requestedAt,
+      decisionBy: row.status === "enviada" ? null : prescriber.id,
+      destinationSiteId: inbound ? origin.id : destination.id,
+      id: crypto.randomUUID(),
+      originSiteId: inbound ? destination.id : origin.id,
+      patientId: target.id,
+      priority: row.priority,
+      reasonText: row.reasonText,
+      requestedAt,
+      requestedBy: prescriber.id,
+      status: row.status,
+    });
+    created += 1;
+    log("REFERRALS", `${row.reasonText} (${row.status})`);
+  }
+
+  return created;
+}
+
 async function seedOperationalAmbulatoryDemo(
   facility: FacilityContext
 ): Promise<OperationalDemoStats> {
@@ -3247,6 +3349,7 @@ export async function runSeed(
   }
 
   const operationalDemo = await seedOperationalAmbulatoryDemo(facility);
+  await seedReferrals(facility);
   totals.appointmentsCreated += operationalDemo.appointments;
   totals.encountersCreated += operationalDemo.encounters;
 

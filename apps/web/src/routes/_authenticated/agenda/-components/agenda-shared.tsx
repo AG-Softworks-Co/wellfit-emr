@@ -3,7 +3,11 @@ import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { SiteSelect } from "@/components/site-select";
 import { orpc } from "@/utils/orpc";
+
+/** Reexportado: el componente vive en `components/site-select`. */
+export { SiteSelect };
 
 export const WEEKDAY_OPTIONS = [
   { value: 1, short: "L", label: "Lunes" },
@@ -139,45 +143,6 @@ export function weekdaysLabel(csv: string): string {
   return WEEKDAY_OPTIONS.filter((day) => active.has(day.value))
     .map((day) => day.short)
     .join(" · ");
-}
-
-/** Selector de sede reutilizable en todas las vistas del maestro de agenda. */
-export function SiteSelect({
-  value,
-  onChange,
-  id = "agenda-site-select",
-  className,
-}: {
-  value: string;
-  onChange: (siteId: string) => void;
-  id?: string;
-  className?: string;
-}) {
-  const [search, setSearch] = useState("");
-  const { data, isLoading } = useQuery(
-    orpc.facilities.listSites.queryOptions({
-      input: { limit: 25, offset: 0, search: search || undefined },
-    })
-  );
-
-  return (
-    <SearchSelect
-      className={className}
-      emptyMessage="No hay sedes disponibles"
-      id={id}
-      loading={isLoading}
-      onChange={onChange}
-      onSearchChange={setSearch}
-      options={(data?.sites ?? []).map((site) => ({
-        value: site.id,
-        label: site.name,
-        description: site.siteCode,
-      }))}
-      placeholder="Seleccionar sede..."
-      search={search}
-      value={value}
-    />
-  );
 }
 
 export function PractitionerSelect({

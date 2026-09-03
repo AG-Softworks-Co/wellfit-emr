@@ -18,6 +18,7 @@ import { Route as AuthenticatedServiceRequestsIndexRouteImport } from './routes/
 import { Route as AuthenticatedRipsExportsIndexRouteImport } from './routes/_authenticated/rips-exports/index'
 import { Route as AuthenticatedRetentionRecordsIndexRouteImport } from './routes/_authenticated/retention-records/index'
 import { Route as AuthenticatedRegulatoryTasksIndexRouteImport } from './routes/_authenticated/regulatory-tasks/index'
+import { Route as AuthenticatedReferralsIndexRouteImport } from './routes/_authenticated/referrals/index'
 import { Route as AuthenticatedPatientsIndexRouteImport } from './routes/_authenticated/patients/index'
 import { Route as AuthenticatedPatientRequestsIndexRouteImport } from './routes/_authenticated/patient-requests/index'
 import { Route as AuthenticatedMedicationOrdersIndexRouteImport } from './routes/_authenticated/medication-orders/index'
@@ -119,6 +120,12 @@ const AuthenticatedRegulatoryTasksIndexRoute =
   AuthenticatedRegulatoryTasksIndexRouteImport.update({
     id: '/regulatory-tasks/',
     path: '/regulatory-tasks/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedReferralsIndexRoute =
+  AuthenticatedReferralsIndexRouteImport.update({
+    id: '/referrals/',
+    path: '/referrals/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedPatientsIndexRoute =
@@ -495,6 +502,7 @@ export interface FileRoutesByFullPath {
   '/medication-orders/': typeof AuthenticatedMedicationOrdersIndexRoute
   '/patient-requests/': typeof AuthenticatedPatientRequestsIndexRoute
   '/patients/': typeof AuthenticatedPatientsIndexRoute
+  '/referrals/': typeof AuthenticatedReferralsIndexRoute
   '/regulatory-tasks/': typeof AuthenticatedRegulatoryTasksIndexRoute
   '/retention-records/': typeof AuthenticatedRetentionRecordsIndexRoute
   '/rips-exports/': typeof AuthenticatedRipsExportsIndexRoute
@@ -559,6 +567,7 @@ export interface FileRoutesByTo {
   '/medication-orders': typeof AuthenticatedMedicationOrdersIndexRoute
   '/patient-requests': typeof AuthenticatedPatientRequestsIndexRoute
   '/patients': typeof AuthenticatedPatientsIndexRoute
+  '/referrals': typeof AuthenticatedReferralsIndexRoute
   '/regulatory-tasks': typeof AuthenticatedRegulatoryTasksIndexRoute
   '/retention-records': typeof AuthenticatedRetentionRecordsIndexRoute
   '/rips-exports': typeof AuthenticatedRipsExportsIndexRoute
@@ -625,6 +634,7 @@ export interface FileRoutesById {
   '/_authenticated/medication-orders/': typeof AuthenticatedMedicationOrdersIndexRoute
   '/_authenticated/patient-requests/': typeof AuthenticatedPatientRequestsIndexRoute
   '/_authenticated/patients/': typeof AuthenticatedPatientsIndexRoute
+  '/_authenticated/referrals/': typeof AuthenticatedReferralsIndexRoute
   '/_authenticated/regulatory-tasks/': typeof AuthenticatedRegulatoryTasksIndexRoute
   '/_authenticated/retention-records/': typeof AuthenticatedRetentionRecordsIndexRoute
   '/_authenticated/rips-exports/': typeof AuthenticatedRipsExportsIndexRoute
@@ -691,6 +701,7 @@ export interface FileRouteTypes {
     | '/medication-orders/'
     | '/patient-requests/'
     | '/patients/'
+    | '/referrals/'
     | '/regulatory-tasks/'
     | '/retention-records/'
     | '/rips-exports/'
@@ -755,6 +766,7 @@ export interface FileRouteTypes {
     | '/medication-orders'
     | '/patient-requests'
     | '/patients'
+    | '/referrals'
     | '/regulatory-tasks'
     | '/retention-records'
     | '/rips-exports'
@@ -820,6 +832,7 @@ export interface FileRouteTypes {
     | '/_authenticated/medication-orders/'
     | '/_authenticated/patient-requests/'
     | '/_authenticated/patients/'
+    | '/_authenticated/referrals/'
     | '/_authenticated/regulatory-tasks/'
     | '/_authenticated/retention-records/'
     | '/_authenticated/rips-exports/'
@@ -903,6 +916,13 @@ declare module '@tanstack/react-router' {
       path: '/regulatory-tasks'
       fullPath: '/regulatory-tasks/'
       preLoaderRoute: typeof AuthenticatedRegulatoryTasksIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/referrals/': {
+      id: '/_authenticated/referrals/'
+      path: '/referrals'
+      fullPath: '/referrals/'
+      preLoaderRoute: typeof AuthenticatedReferralsIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/patients/': {
@@ -1410,6 +1430,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedMedicationOrdersIndexRoute: typeof AuthenticatedMedicationOrdersIndexRoute
   AuthenticatedPatientRequestsIndexRoute: typeof AuthenticatedPatientRequestsIndexRoute
   AuthenticatedPatientsIndexRoute: typeof AuthenticatedPatientsIndexRoute
+  AuthenticatedReferralsIndexRoute: typeof AuthenticatedReferralsIndexRoute
   AuthenticatedRegulatoryTasksIndexRoute: typeof AuthenticatedRegulatoryTasksIndexRoute
   AuthenticatedRetentionRecordsIndexRoute: typeof AuthenticatedRetentionRecordsIndexRoute
   AuthenticatedRipsExportsIndexRoute: typeof AuthenticatedRipsExportsIndexRoute
@@ -1492,6 +1513,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPatientRequestsIndexRoute:
     AuthenticatedPatientRequestsIndexRoute,
   AuthenticatedPatientsIndexRoute: AuthenticatedPatientsIndexRoute,
+  AuthenticatedReferralsIndexRoute: AuthenticatedReferralsIndexRoute,
   AuthenticatedRegulatoryTasksIndexRoute:
     AuthenticatedRegulatoryTasksIndexRoute,
   AuthenticatedRetentionRecordsIndexRoute:

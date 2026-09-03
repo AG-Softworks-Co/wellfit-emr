@@ -22,6 +22,7 @@ import {
   Gavel,
   Home,
   Landmark,
+  ArrowLeftRight,
   Mail,
   MapPin,
   MessageSquare,
@@ -78,6 +79,11 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         to: "/service-requests",
       },
       { icon: Mail, label: "Interconsultas", to: "/interconsultations" },
+      {
+        icon: ArrowLeftRight,
+        label: "Referencias",
+        to: "/referrals",
+      },
       {
         icon: ClipboardList,
         label: "Incapacidades",
