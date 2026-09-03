@@ -5,6 +5,15 @@
  * reserva si el usuario tiene `appointments.override` (Supervisor de Agenda).
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  CADENCE_LABELS,
+  RECURRENCE_CADENCES,
+  type RecurrenceCadence,
+} from "@wellfit-emr/api/scheduling/recurrence";
+import {
+  VISIT_TYPE_LABELS,
+  type VisitType,
+} from "@wellfit-emr/api/scheduling/visit-type";
 import { Button } from "@wellfit-emr/ui/components/button";
 import {
   Dialog,
@@ -63,8 +72,35 @@ interface AvailabilityResponse {
   durationMinutes: number;
 }
 
+type VisitTypeValue = VisitType;
+
+interface SeriesPreviewOccurrence {
+  available: boolean;
+  issues: Array<{ code: string; message: string }>;
+  scheduledAt: string | Date;
+  seriesIndex: number;
+}
+
+interface SeriesPreview {
+  durationMinutes: number;
+  matched: number;
+  occurrences: SeriesPreviewOccurrence[];
+  summary: string;
+  unmatched: number;
+}
+
+// Etiquetas de una sola fuente: los módulos puros del servidor.
+const CADENCE_OPTIONS: Array<{ label: string; value: RecurrenceCadence }> =
+  RECURRENCE_CADENCES.map((value) => ({ label: CADENCE_LABELS[value], value }));
+
+const VISIT_TYPE_OPTIONS: Array<{ label: string; value: VisitTypeValue }> = (
+  Object.keys(VISIT_TYPE_LABELS) as VisitTypeValue[]
+).map((value) => ({ label: VISIT_TYPE_LABELS[value], value }));
+
 export interface WizardDefaults {
   date?: Date;
+  /** Abrir con el override premarcado (flujo de sobrecupo desde el drawer). */
+  override?: boolean;
   patientId?: string;
   practitionerId?: string | null;
   siteId?: string;
@@ -144,6 +180,17 @@ export function AppointmentWizard({
   const [walkInTime, setWalkInTime] = useState("09:00");
   const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState("");
+  const [visitType, setVisitType] = useState<VisitTypeValue | "">("");
+  const [visitTypeTouched, setVisitTypeTouched] = useState(false);
+  const [seriesMode, setSeriesMode] = useState(false);
+  const [cadence, setCadence] = useState<RecurrenceCadence>("weekly");
+  const [occurrences, setOccurrences] = useState(3);
+  const [seriesTime, setSeriesTime] = useState("10:00");
+  const [seriesPreview, setSeriesPreview] = useState<SeriesPreview | null>(
+    null
+  );
+  const [previewKey, setPreviewKey] = useState("");
+  const [previewPending, setPreviewPending] = useState(false);
   const [searchPatient, setSearchPatient] = useState("");
   const [searchPractitioner, setSearchPractitioner] = useState("");
   const [searchServiceUnit, setSearchServiceUnit] = useState("");
@@ -158,8 +205,18 @@ export function AppointmentWizard({
     setReason("");
     setNotes("");
     setSelectedSlot(null);
-    setOverride(false);
+    setOverride(defaults?.override ?? false);
     setOverrideReason("");
+    setVisitType(
+      (appointment?.visitType as VisitTypeValue | null | undefined) ?? ""
+    );
+    setVisitTypeTouched(Boolean(appointment?.visitType));
+    setSeriesMode(false);
+    setCadence("weekly");
+    setOccurrences(3);
+    setSeriesTime("10:00");
+    setSeriesPreview(null);
+    setPreviewKey("");
     setWalkIn(defaults?.practitionerId === null);
     setDurationMinutes(30);
     if (appointment) {
@@ -282,6 +339,85 @@ export function AppointmentWizard({
     enabled: Boolean(patientId),
   });
 
+  // Sugerencia de primera vez / control desde el historial de 12 meses. Solo
+  // para citas nuevas: en reprogramación el tipo ya viene de la cita.
+  const { data: visitTypeSuggestion } = useQuery({
+    ...orpc.scheduling.suggestVisitType.queryOptions({
+      input: {
+        patientId: patientId || "none",
+        practitionerId: practitionerId || undefined,
+        siteId: siteId || undefined,
+        specialtyCode: specialtyCode ?? undefined,
+      },
+    }),
+    enabled: Boolean(
+      open &&
+        !isReschedule &&
+        patientId &&
+        siteId &&
+        (specialtyCode || practitionerId)
+    ),
+  });
+
+  useEffect(() => {
+    if (visitTypeSuggestion && !visitTypeTouched) {
+      setVisitType(visitTypeSuggestion.visitType);
+    }
+  }, [visitTypeSuggestion, visitTypeTouched]);
+
+  function seriesStartDate(): Date {
+    const [hours, minutes] = seriesTime
+      .split(":")
+      .map((part) => Number.parseInt(part, 10));
+    const date = new Date(selectedDate);
+    date.setHours(hours ?? 10, minutes ?? 0, 0, 0);
+    return date;
+  }
+
+  function seriesParamsKey(): string {
+    return JSON.stringify([
+      patientId,
+      siteId,
+      practitionerId,
+      typeId,
+      durationMinutes,
+      seriesStartDate().toISOString(),
+      cadence,
+      occurrences,
+    ]);
+  }
+
+  const seriesPreviewFresh =
+    seriesPreview !== null && previewKey === seriesParamsKey();
+
+  async function runSeriesPreview() {
+    setPreviewPending(true);
+    try {
+      const data = (await queryClient.fetchQuery(
+        orpc.scheduling.previewSeries.queryOptions({
+          input: {
+            cadence,
+            durationMinutes,
+            occurrences,
+            patientId,
+            practitionerId,
+            siteId,
+            startAt: seriesStartDate(),
+            typeId: typeId || undefined,
+          },
+        })
+      )) as SeriesPreview;
+      setSeriesPreview(data);
+      setPreviewKey(seriesParamsKey());
+    } catch (error) {
+      setSeriesPreview(null);
+      setPreviewKey("");
+      toast.error(describeConflict(error, "No se pudo previsualizar la serie"));
+    } finally {
+      setPreviewPending(false);
+    }
+  }
+
   // Agrupa los cupos del día por profesional (útil con "Cualquier profesional").
   const slotsByPractitioner = useMemo(() => {
     const grouped = new Map<
@@ -328,6 +464,9 @@ export function AppointmentWizard({
       return Boolean(patientId && siteId && reason.trim().length > 0);
     }
     if (step === 2) {
+      if (seriesMode) {
+        return Boolean(practitionerId && !walkIn);
+      }
       return walkIn || Boolean(selectedSlot);
     }
     return true;
@@ -383,13 +522,58 @@ export function AppointmentWizard({
     },
   });
 
+  const bookSeriesMutation = useMutation({
+    ...orpc.appointments.bookSeries.mutationOptions(),
+    onSuccess: (data) => {
+      toast.success(
+        `Serie agendada: ${data.createdCount} de ${data.createdCount + data.failedCount} citas`
+      );
+      if (data.failedCount > 0) {
+        toast.warning(
+          `${data.failedCount} fecha${data.failedCount === 1 ? "" : "s"} sin cupo: ${data.failed.map((row) => new Date(row.scheduledAt).toLocaleDateString("es-CO", { day: "numeric", month: "short" })).join(", ")}`
+        );
+      }
+      queryClient.invalidateQueries({
+        queryKey: orpc.appointments.list.key({ type: "query" }),
+      });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error(describeConflict(error, "No se pudo agendar la serie"));
+    },
+  });
+
   function submit() {
+    if (seriesMode && !isReschedule) {
+      if (!(seriesPreviewFresh && seriesPreview)) {
+        toast.warning("Primero ve la vista previa de la serie.");
+        return;
+      }
+      bookSeriesMutation.mutate({
+        cadence,
+        durationMinutes,
+        notes: notes || null,
+        occurrences,
+        override: override || undefined,
+        overrideReason: override ? overrideReason : undefined,
+        patientId,
+        practitionerId,
+        reason,
+        siteId,
+        startAt: seriesStartDate(),
+        typeId: typeId || null,
+        visitType: visitType || null,
+      });
+      return;
+    }
+
     const scheduledAt = scheduledAtDate();
     const common = {
       durationMinutes,
       notes: notes || null,
       override: override || undefined,
       overrideReason: override ? overrideReason : undefined,
+      visitType: visitType || null,
     };
 
     if (isReschedule && appointment) {
@@ -553,6 +737,42 @@ export function AppointmentWizard({
           />
         </div>
 
+        {!isReschedule && (
+          <div className="space-y-1.5">
+            <Label>Tipo de consulta</Label>
+            <Select
+              onValueChange={(value) => {
+                setVisitType(value as VisitTypeValue);
+                setVisitTypeTouched(true);
+              }}
+              value={visitType || undefined}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Selecciona...">
+                  {visitType ? VISIT_TYPE_LABELS[visitType] : undefined}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {VISIT_TYPE_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {visitTypeSuggestion && (
+              <p className="text-muted-foreground text-xs">
+                Sugerido: {VISIT_TYPE_LABELS[visitTypeSuggestion.visitType]}
+                {visitTypeSuggestion.specialtyName
+                  ? ` (${visitTypeSuggestion.specialtyName})`
+                  : ""}
+                {" — "}
+                {visitTypeSuggestion.reason}
+              </p>
+            )}
+          </div>
+        )}
+
         {historyData?.appointments && historyData.appointments.length > 0 && (
           <div className="sm:col-span-2">
             <p className="mb-1.5 font-medium text-muted-foreground text-xs">
@@ -593,6 +813,170 @@ export function AppointmentWizard({
   function renderStepTwo() {
     return (
       <div className="space-y-4">
+        {!isReschedule && (
+          <div className="rounded-sm border p-3.5">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                checked={seriesMode}
+                className="size-4 accent-primary"
+                disabled={walkIn || !practitionerId}
+                onChange={(event) => {
+                  setSeriesMode(event.target.checked);
+                  setSeriesPreview(null);
+                  setPreviewKey("");
+                  setSelectedSlot(null);
+                }}
+                type="checkbox"
+              />
+              <span className="font-medium text-sm">
+                Agendar como serie (controles repetidos)
+              </span>
+            </label>
+            <p className="mt-1 text-muted-foreground text-xs">
+              {walkIn || !practitionerId
+                ? "La serie necesita un profesional asignado."
+                : "Se reservan varias citas con la misma cadencia; cada fecha se valida contra la agenda."}
+            </p>
+
+            {seriesMode && (
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Cadencia</Label>
+                    <Select
+                      onValueChange={(value) => {
+                        setCadence(value as RecurrenceCadence);
+                        setSeriesPreview(null);
+                      }}
+                      value={cadence}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Cadencia">
+                          {
+                            CADENCE_OPTIONS.find(
+                              (option) => option.value === cadence
+                            )?.label
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CADENCE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wizard-occurrences">
+                      Ocurrencias (2–12)
+                    </Label>
+                    <Input
+                      id="wizard-occurrences"
+                      max={12}
+                      min={2}
+                      onChange={(event) => {
+                        setOccurrences(
+                          Math.min(
+                            12,
+                            Math.max(
+                              2,
+                              Number.parseInt(event.target.value, 10) || 2
+                            )
+                          )
+                        );
+                        setSeriesPreview(null);
+                      }}
+                      type="number"
+                      value={occurrences}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wizard-series-date">Primera cita</Label>
+                    <Input
+                      id="wizard-series-date"
+                      min={toDateInput(today)}
+                      onChange={(event) => {
+                        setSelectedDate(parseDateInput(event.target.value));
+                        setSeriesPreview(null);
+                      }}
+                      type="date"
+                      value={toDateInput(selectedDate)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wizard-series-time">Hora</Label>
+                    <Input
+                      id="wizard-series-time"
+                      onChange={(event) => {
+                        setSeriesTime(event.target.value);
+                        setSeriesPreview(null);
+                      }}
+                      type="time"
+                      value={seriesTime}
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  disabled={
+                    previewPending || !practitionerId || !siteId || !patientId
+                  }
+                  onClick={runSeriesPreview}
+                  type="button"
+                  variant="outline"
+                >
+                  <CalendarCheck2 size={14} />
+                  {previewPending
+                    ? "Consultando agenda..."
+                    : "Ver vista previa de la serie"}
+                </Button>
+
+                {seriesPreview && (
+                  <div className="rounded-sm border bg-muted/30 p-3">
+                    <p className="mb-2 text-xs">{seriesPreview.summary}</p>
+                    <ul className="max-h-44 space-y-1 overflow-y-auto">
+                      {seriesPreview.occurrences.map((row) => (
+                        <li
+                          className="flex items-start justify-between gap-2 text-xs"
+                          key={row.seriesIndex}
+                        >
+                          <span className="font-medium">
+                            {row.seriesIndex}.{" "}
+                            {new Date(row.scheduledAt).toLocaleDateString(
+                              "es-CO",
+                              {
+                                dateStyle: "medium",
+                                timeStyle: "short",
+                              }
+                            )}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 font-medium ${
+                              row.available
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            }`}
+                          >
+                            {row.available ? "Con cupo" : "Sin cupo"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {!seriesPreviewFresh && (
+                      <p className="mt-2 text-amber-700 text-xs dark:text-amber-300">
+                        Cambiaste los datos: vuelve a ver la vista previa antes
+                        de confirmar.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>Sede *</Label>
@@ -642,6 +1026,8 @@ export function AppointmentWizard({
                 onClick={() => {
                   setWalkIn(true);
                   setSelectedSlot(null);
+                  setSeriesMode(false);
+                  setSeriesPreview(null);
                 }}
                 type="button"
                 variant={walkIn ? "secondary" : "outline"}
@@ -914,58 +1300,84 @@ export function AppointmentWizard({
         : "";
     return (
       <div className="space-y-4">
-        <div className="rounded-sm border p-4">
-          <p className="mb-3 flex items-center gap-1.5 font-medium text-sm">
-            <Check className="text-emerald-500" size={15} />
-            Resumen de la cita
-          </p>
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Paciente</dt>
-              <dd className="font-medium">{patientName}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Tipo</dt>
-              <dd className="font-medium">
-                {selectedType?.name ?? "Consulta"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Fecha</dt>
-              <dd className="font-medium">
-                {scheduledAtDate().toLocaleDateString("es-CO", {
-                  dateStyle: "full",
-                })}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Hora</dt>
-              <dd className="font-medium">
-                {scheduledAtDate().toLocaleTimeString("es-CO", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Profesional</dt>
-              <dd className="font-medium">
-                {selectedSlot?.practitionerName ??
-                  (practitionerId
-                    ? practitionersData?.practitioners.find(
-                        (practitioner) => practitioner.id === practitionerId
-                      )?.fullName
-                    : walkIn
-                      ? "Sin profesional"
-                      : "Cualquiera disponible")}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Duración</dt>
-              <dd className="font-medium">{durationMinutes} min</dd>
-            </div>
-          </dl>
-        </div>
+        {seriesMode && !isReschedule && seriesPreview ? (
+          <div className="rounded-sm border p-4">
+            <p className="mb-3 flex items-center gap-1.5 font-medium text-sm">
+              <Check className="text-emerald-500" size={15} />
+              Resumen de la serie ({seriesPreview.matched} de{" "}
+              {seriesPreview.occurrences.length} con cupo)
+            </p>
+            <p className="mb-2 text-muted-foreground text-xs">
+              {seriesPreview.summary} Las fechas sin cupo no se agendan: quedan
+              por fuera de la serie.
+            </p>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Paciente</dt>
+                <dd className="font-medium">{patientName}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Tipo de consulta</dt>
+                <dd className="font-medium">
+                  {visitType ? VISIT_TYPE_LABELS[visitType] : "Sin definir"}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        ) : (
+          <div className="rounded-sm border p-4">
+            <p className="mb-3 flex items-center gap-1.5 font-medium text-sm">
+              <Check className="text-emerald-500" size={15} />
+              Resumen de la cita
+            </p>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Paciente</dt>
+                <dd className="font-medium">{patientName}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Tipo</dt>
+                <dd className="font-medium">
+                  {selectedType?.name ?? "Consulta"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Fecha</dt>
+                <dd className="font-medium">
+                  {scheduledAtDate().toLocaleDateString("es-CO", {
+                    dateStyle: "full",
+                  })}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Hora</dt>
+                <dd className="font-medium">
+                  {scheduledAtDate().toLocaleTimeString("es-CO", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Profesional</dt>
+                <dd className="font-medium">
+                  {selectedSlot?.practitionerName ??
+                    (practitionerId
+                      ? practitionersData?.practitioners.find(
+                          (practitioner) => practitioner.id === practitionerId
+                        )?.fullName
+                      : walkIn
+                        ? "Sin profesional"
+                        : "Cualquiera disponible")}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Duración</dt>
+                <dd className="font-medium">{durationMinutes} min</dd>
+              </div>
+            </dl>
+          </div>
+        )}
 
         {canOverride && (step === 3 || step === 2) && (
           <div className="rounded-sm border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/40">
@@ -1053,14 +1465,22 @@ export function AppointmentWizard({
               <Button
                 disabled={
                   !canGoNext() ||
+                  (seriesMode &&
+                    !isReschedule &&
+                    (!seriesPreviewFresh || previewPending)) ||
                   (override && overrideReason.trim().length === 0) ||
                   createMutation.isPending ||
-                  updateMutation.isPending
+                  updateMutation.isPending ||
+                  bookSeriesMutation.isPending
                 }
                 onClick={submit}
                 type="button"
               >
-                {isReschedule ? "Reprogramar cita" : "Confirmar cita"}
+                {isReschedule
+                  ? "Reprogramar cita"
+                  : seriesMode
+                    ? `Confirmar serie (${seriesPreview?.matched ?? 0} citas)`
+                    : "Confirmar cita"}
                 <CalendarCheck2 size={14} />
               </Button>
             )}

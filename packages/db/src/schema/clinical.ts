@@ -1015,6 +1015,29 @@ export const appointment = sqliteTable(
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id),
+    /**
+     * «primera vez» (`first_time`) o «control» (`follow_up`). En Colombia las
+     * dos se facturan con CUPS distintos, así que ponerla mal desvía el RIPS y
+     * la factura. Se sugiere a partir del historial del paciente
+     * (`scheduling/visit-type.ts`) y quien agenda puede corregirla.
+     */
+    visitType: text("visit_type"),
+    /**
+     * Citas de una misma serie (un ciclo de fisioterapia, controles mensuales)
+     * comparten este identificador. Permite verlas juntas; la gestión de la
+     * serie completa (cancelar/reprogramar en bloque) queda como follow-up.
+     */
+    seriesId: text("series_id"),
+    /** Posición dentro de la serie, empezando en 1. */
+    seriesIndex: integer("series_index"),
+    /**
+     * Sobrecupo (1) o cita normal (0). Solo lo escribe el servidor cuando la
+     * reserva consume el tope diario de la política de sobrecupo; nunca viene
+     * del cliente (no existe en ningún schema Zod de input) y el conteo del
+     * día filtra por esta columna — la marca en notas se eliminó porque era
+     * forjable desde cualquier campo de texto libre.
+     */
+    isOverbook: integer("is_overbook").notNull().default(0),
     cancelledAt: timestamp("cancelled_at"),
     cancelledReason: text("cancelled_reason"),
     createdAt: createdAt(),
@@ -1036,6 +1059,7 @@ export const appointment = sqliteTable(
     ),
     index("appointment_encounter_idx").on(table.encounterId),
     index("appointment_type_idx").on(table.typeId),
+    index("appointment_series_idx").on(table.seriesId),
   ]
 );
 
@@ -1079,6 +1103,15 @@ export const practitionerSchedule = sqliteTable(
     slotMinutes: integer("slot_minutes").notNull().default(30),
     /** Minutos de desinfección/preparación entre consultas de esta parrilla. */
     bufferMinutes: integer("buffer_minutes").notNull().default(0),
+    /**
+     * Tope de sobrecupos por día sobre esta parrilla (0 = sobrecupo cerrado).
+     * El `override` de `appointments.create` sigue siendo el mecanismo para
+     * exceder la capacidad, pero la política (`scheduling/overbooking-policy`)
+     * corta cuando el día ya lleva este número de sobrecupos.
+     */
+    overbookingLimitPerDay: integer("overbooking_limit_per_day")
+      .notNull()
+      .default(2),
     effectiveFrom: requiredTimestamp("effective_from"),
     effectiveTo: timestamp("effective_to"),
     createdBy: text("created_by")

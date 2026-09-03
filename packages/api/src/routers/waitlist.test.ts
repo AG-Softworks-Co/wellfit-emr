@@ -112,10 +112,14 @@ const appointmentRecord = {
   practitionerId: "practitioner-id",
   reason: "Consulta general",
   scheduledAt: new Date("2096-09-22T14:00:00.000Z"),
+  seriesId: null,
+  seriesIndex: null,
+  isOverbook: 0,
   serviceUnitId: null,
   siteId: "site-id",
   status: "scheduled",
   typeId: null,
+  visitType: null,
   updatedAt: new Date("2026-09-10T00:00:00.000Z"),
 };
 

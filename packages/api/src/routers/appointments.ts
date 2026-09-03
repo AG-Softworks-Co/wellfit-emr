@@ -32,10 +32,21 @@ import {
   enqueueNotificationSafe,
 } from "../notifications/enqueue";
 import {
+  DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+  evaluateOverbooking,
+} from "../scheduling/overbooking-policy";
+import {
+  MAX_OCCURRENCES,
+  RECURRENCE_CADENCES,
+  type RecurrenceCadence,
+  recurrenceDates,
+} from "../scheduling/recurrence";
+import {
   DEFAULT_CANCELLATION_LEAD_MINUTES,
   decideSlotRelease,
   type SlotReleaseDecision,
 } from "../scheduling/slot-release";
+import { type VisitType, visitTypeSchema } from "../scheduling/visit-type";
 import { candidatesForSlot, type WaitlistEntry } from "../scheduling/waitlist";
 import {
   loadWaitlistEntries,
@@ -72,7 +83,14 @@ import {
 } from "../services/schedule-engine";
 
 const nonEmptyStringSchema = z.string().min(1);
-const optionalNullableStringSchema = z.string().min(1).nullable().optional();
+
+/**
+ * Tope compartido de texto libre en la agenda: motivo y notas aceptan lo mismo
+ * en `create`, `update` y `bookSeries` (500 caracteres bastan para el
+ * mostrador y evitan notas kilométricas que rompen el comprobante).
+ */
+const appointmentReasonSchema = z.string().min(1).max(500);
+const appointmentNotesSchema = z.string().min(1).max(500).nullable().optional();
 
 const appointmentStatusSchema = z.enum([
   "scheduled",
@@ -105,6 +123,10 @@ const appointmentSchema = z.object({
   notes: z.string().nullable(),
   encounterId: z.string().nullable(),
   typeId: z.string().nullable(),
+  visitType: z.string().nullable(),
+  seriesId: z.string().nullable(),
+  seriesIndex: z.number().nullable(),
+  isOverbook: z.number(),
   checkedInAt: z.date().nullable(),
   createdBy: z.string(),
   cancelledAt: z.date().nullable(),
@@ -121,8 +143,9 @@ const createAppointmentSchema = z.object({
   typeId: nonEmptyStringSchema.nullable().optional(),
   scheduledAt: z.coerce.date(),
   durationMinutes: z.number().int().min(5).max(480).optional(),
-  reason: nonEmptyStringSchema,
-  notes: optionalNullableStringSchema,
+  reason: appointmentReasonSchema,
+  notes: appointmentNotesSchema,
+  visitType: visitTypeSchema.nullable().optional(),
   override: z.boolean().optional(),
   overrideReason: nonEmptyStringSchema.optional(),
 });
@@ -131,14 +154,15 @@ const updateAppointmentSchema = z
   .object({
     durationMinutes: z.number().int().min(5).max(480).optional(),
     encounterId: z.string().min(1).nullable().optional(),
-    notes: optionalNullableStringSchema,
+    notes: appointmentNotesSchema,
     patientId: nonEmptyStringSchema.optional(),
     practitionerId: z.string().min(1).nullable().optional(),
-    reason: nonEmptyStringSchema.optional(),
+    reason: appointmentReasonSchema.optional(),
     scheduledAt: z.coerce.date().optional(),
     serviceUnitId: z.string().min(1).nullable().optional(),
     siteId: nonEmptyStringSchema.optional(),
     typeId: nonEmptyStringSchema.nullable().optional(),
+    visitType: visitTypeSchema.nullable().optional(),
     override: z.boolean().optional(),
     overrideReason: z.string().min(1).optional(),
   })
@@ -250,6 +274,500 @@ interface BookingValidationParams {
   practitionerId: string | null;
   scheduledAt: Date;
   siteId: string;
+}
+
+/**
+ * Fechas objetivo de una serie + duración efectiva, compartido por
+ * `previewSeries` (dry-run) y `bookSeries` (reserva): la duración se resuelve
+ * igual, el gate de pasado es el mismo y las fechas salen del mismo
+ * `recurrenceDates` con su `seriesIndex` (1-based). Lo que difiere —validar
+ * cada fecha contra el motor o reservarla— lo hace cada endpoint.
+ */
+export interface SeriesTargetsInput {
+  cadence: RecurrenceCadence;
+  durationMinutes?: number;
+  occurrences: number;
+  startAt: Date;
+  typeId?: string | null;
+}
+
+export async function resolveSeriesTargets(
+  db: Pick<RbacDatabase, "select">,
+  input: SeriesTargetsInput
+): Promise<{
+  durationMinutes: number;
+  occurrences: Array<{ scheduledAt: Date; seriesIndex: number }>;
+}> {
+  const durationMinutes = await resolveAppointmentDuration(db, input);
+
+  if (input.startAt.getTime() < Date.now() - PAST_TOLERANCE_MS) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "La serie no puede empezar en el pasado.",
+    });
+  }
+
+  const targets = recurrenceDates(
+    input.startAt,
+    input.cadence,
+    input.occurrences
+  );
+  return {
+    durationMinutes,
+    occurrences: targets.map((scheduledAt, index) => ({
+      scheduledAt,
+      seriesIndex: index + 1,
+    })),
+  };
+}
+
+/**
+ * Mensajes genéricos por código para las superficies de serie (`previewSeries`
+ * y ocurrencias `failed` de `bookSeries`): los mensajes del motor incluyen la
+ * etiqueta del ocupante (`Solapa con la cita "…"`) y esa cita puede ser de OTRO
+ * paciente — mostrarla filtraría PHI a quien solo tiene acceso al paciente de
+ * la serie. Se sanitiza en esta frontera; `schedule-engine.ts` no se toca
+ * porque sus mensajes detallados los usan superficies preexistentes
+ * (`availability.search` no expone mensajes; `create`/`update` devuelven el
+ * detalle a quien ya pasó el hard-block de su propio paciente).
+ */
+const SERIES_SAFE_ISSUE_MESSAGES: Record<BookingIssue["code"], string> = {
+  blocked: "Esa franja está bloqueada.",
+  buffer: "Esa franja no respeta el tiempo de preparación.",
+  no_schedule: "El profesional no tiene horario ese día.",
+  outside_schedule: "Esa hora está fuera del horario de atención.",
+  overlap: "Esa franja ya está ocupada.",
+  patient_overlap: "El paciente ya tiene otra cita en ese horario.",
+};
+
+export function sanitizeIssueForSeriesDisplay(issue: {
+  code: string;
+  message: string;
+}): { code: string; message: string } {
+  const safe =
+    SERIES_SAFE_ISSUE_MESSAGES[
+      issue.code as keyof typeof SERIES_SAFE_ISSUE_MESSAGES
+    ];
+  return {
+    code: issue.code,
+    message: safe ?? "Esa fecha no tiene cupo disponible.",
+  };
+}
+
+/**
+ * Duración efectiva de la cita: la explícita, o el default del tipo.
+ */
+export async function resolveAppointmentDuration(
+  db: Pick<RbacDatabase, "select">,
+  input: { durationMinutes?: number; typeId?: string | null }
+): Promise<number> {
+  if (input.typeId) {
+    const [type] = (await db
+      .select()
+      .from(appointmentType)
+      .where(eq(appointmentType.id, input.typeId))
+      .limit(1)) as Array<{
+      active: boolean | null;
+      defaultDurationMinutes: number;
+    }>;
+    if (!type?.active) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Tipo de cita no válido.",
+      });
+    }
+    return input.durationMinutes ?? type.defaultDurationMinutes;
+  }
+  return input.durationMinutes ?? 30;
+}
+
+/**
+ * Sobrecupos activos del profesional en la sede para el día local de `day`:
+ * citas activas que consumieron el tope (`isOverbook = 1`, fijado solo por el
+ * servidor). Filtra por columna a propósito: la marca anterior en notas
+ * (`Sobrecupo: …`) era forjable desde cualquier campo de texto libre y
+ * desapareció — el motivo queda en la auditoría `appointment.override`.
+ */
+export async function countOverbookingsToday(
+  db: Pick<RbacDatabase, "select">,
+  practitionerId: string,
+  siteId: string,
+  day: Date,
+  excludeAppointmentId?: string
+): Promise<number> {
+  const { dayStart, dayEnd } = dayBounds(day);
+  const [row] = (await db
+    .select({ value: count() })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.practitionerId, practitionerId),
+        eq(appointment.siteId, siteId),
+        inArray(appointment.status, [...ACTIVE_APPOINTMENT_STATUSES]),
+        gte(appointment.scheduledAt, dayStart),
+        lt(appointment.scheduledAt, dayEnd),
+        eq(appointment.isOverbook, 1),
+        excludeAppointmentId
+          ? ne(appointment.id, excludeAppointmentId)
+          : undefined
+      )
+    )) as Array<{ value: number }>;
+  return row?.value ?? 0;
+}
+
+/**
+ * Tope diario de sobrecupo a nivel de DÍA (para el diálogo del drawer): si el
+ * profesional tiene parrilla ese weekday en la sede, el mínimo de sus topes;
+ * si no tiene, no hay jornada sobre la que abrir sobrecupos.
+ */
+export async function resolveDayOverbookingLimit(
+  db: Pick<RbacDatabase, "select">,
+  practitionerId: string,
+  siteId: string,
+  day: Date
+): Promise<{ maxPerDay: number; scheduleExists: boolean }> {
+  const rows = (await db
+    .select({
+      overbookingLimitPerDay: practitionerSchedule.overbookingLimitPerDay,
+    })
+    .from(practitionerSchedule)
+    .where(
+      and(
+        eq(practitionerSchedule.practitionerId, practitionerId),
+        eq(practitionerSchedule.siteId, siteId),
+        eq(practitionerSchedule.weekday, day.getDay()),
+        lte(practitionerSchedule.effectiveFrom, day),
+        or(
+          isNull(practitionerSchedule.effectiveTo),
+          gt(practitionerSchedule.effectiveTo, day)
+        )
+      )
+    )
+    .limit(50)) as Array<{ overbookingLimitPerDay: number | null }>;
+  if (rows.length === 0) {
+    return {
+      maxPerDay: DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+      scheduleExists: false,
+    };
+  }
+  const limits = rows
+    .map((row) => row.overbookingLimitPerDay)
+    .filter((limit): limit is number => typeof limit === "number");
+  return {
+    maxPerDay:
+      limits.length > 0
+        ? Math.min(...limits)
+        : DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+    scheduleExists: true,
+  };
+}
+
+function baseOverbookingContext() {
+  return {
+    existingOverbookingsToday: 0,
+    maxPerDay: DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
+    patientHasOverlap: false,
+    practitionerBlocked: false,
+    scheduleAllowsOverbooking: true,
+    scheduleExists: true,
+  };
+}
+
+/**
+ * Auditoría de las denegaciones de la política de sobrecupo: cada CONFLICT
+ * (cruce del paciente, bloqueo vigente o tope alcanzado) deja una fila
+ * `appointment.override` en `denied` con el `reason` de la política
+ * (`daily_cap_reached`, …). Wrapper safe: nunca tumba la reserva.
+ */
+function auditOverbookingDenied(
+  context: AuthenticatedContext,
+  input: { entityId?: string | null; patientId: string; reason: string }
+): void {
+  recordAuditEventSafe(context, {
+    actionCode: "appointment.override",
+    entityId: input.entityId ?? null,
+    entityType: "appointment",
+    patientId: input.patientId,
+    reasonCode: input.reason,
+    resultCode: "denied",
+  });
+}
+
+export interface OverbookingUsage {
+  /** La reserva consume un cupo del tope diario: el servidor fija `isOverbook`. */
+  consumesCap: boolean;
+  /** Tope vigente de la parrilla (`null` cuando no hay cap que vigilar). */
+  maxPerDay: number | null;
+}
+
+/**
+ * Política de sobrecupo en la ruta de `override` de `appointments.create` (y
+ * de la reprogramación con `override`: mismo núcleo, misma política).
+ *
+ * El `override` con `appointments.override` sigue siendo EL mecanismo para
+ * exceder la capacidad (sin permiso nuevo ni endpoint separado), pero ya no es
+ * un cheque en blanco: la política pura (`evaluateOverbooking`, mensajes
+ * accionables en español) decide con el conteo del día y el tope de la
+ * parrilla. Orden: nunca duplicar paciente, no sobre bloqueo, y solo entonces
+ * el tope. Dos vías quedan fuera de la política a propósito:
+ * - Sin profesional (walk-in): no hay jornada contra la que medir; solo mandan
+ *   el cruce del paciente y los cierres de sede.
+ * - Fuera de jornada (hora extendida con permiso): no es un sobrecupo sobre
+ *   una jornada existente, así que no consume el tope.
+ *
+ * Devuelve si la reserva consume tope (el servidor fija `isOverbook = 1`) o no
+ * (el override era por otro motivo: fecha pasada, hora extendida). Rechaza con
+ * `CONFLICT` y mensaje accionable cuando la política dice que no, auditando la
+ * denegación.
+ */
+async function resolveOverbookingUsage(
+  context: AuthenticatedContext,
+  tx: Pick<RbacDatabase, "select">,
+  params: BookingValidationParams,
+  issues: BookingIssue[],
+  options?: { entityId?: string | null; excludeOverbookId?: string }
+): Promise<OverbookingUsage> {
+  const deny = (
+    verdict: { message: string; reason: string },
+    extra?: Record<string, unknown>
+  ): never => {
+    auditOverbookingDenied(context, {
+      entityId: options?.entityId,
+      patientId: params.patientId,
+      reason: verdict.reason,
+    });
+    throw new ORPCError("CONFLICT", {
+      data: { issues, overbooking: { reason: verdict.reason, ...extra } },
+      message: verdict.message,
+    });
+  };
+
+  if (issues.some((issue) => issue.code === "patient_overlap")) {
+    deny(
+      evaluateOverbooking({
+        ...baseOverbookingContext(),
+        patientHasOverlap: true,
+      })
+    );
+  }
+
+  if (issues.some((issue) => issue.code === "blocked")) {
+    deny(
+      evaluateOverbooking({
+        ...baseOverbookingContext(),
+        practitionerBlocked: true,
+      })
+    );
+  }
+
+  const remaining = issues.filter(
+    (issue) => issue.code !== "patient_overlap" && issue.code !== "blocked"
+  );
+  if (remaining.length === 0 || !params.practitionerId) {
+    return { consumesCap: false, maxPerDay: null };
+  }
+
+  const covering = await resolveCoveringSchedule(tx, {
+    durationMinutes: params.durationMinutes,
+    practitionerId: params.practitionerId,
+    scheduledAt: params.scheduledAt,
+    siteId: params.siteId,
+  });
+  if (covering.overbookingLimitPerDay === null) {
+    // Hora extendida fuera de la parrilla: el override lo permite, pero no es
+    // un sobrecupo y no consume el tope del día.
+    return { consumesCap: false, maxPerDay: null };
+  }
+
+  const existing = await countOverbookingsToday(
+    tx,
+    params.practitionerId,
+    params.siteId,
+    params.scheduledAt,
+    options?.excludeOverbookId
+  );
+  const verdict = evaluateOverbooking({
+    existingOverbookingsToday: existing,
+    maxPerDay: covering.overbookingLimitPerDay,
+    patientHasOverlap: false,
+    practitionerBlocked: false,
+    scheduleAllowsOverbooking: covering.overbookingLimitPerDay > 0,
+    scheduleExists: true,
+  });
+  if (!verdict.allowed) {
+    deny(verdict, {
+      existingOverbookingsToday: existing,
+      maxPerDay: covering.overbookingLimitPerDay,
+    });
+  }
+  return {
+    consumesCap: true,
+    maxPerDay: covering.overbookingLimitPerDay,
+  };
+}
+
+/**
+ * Recuento del tope DESPUÉS de escribir, dentro de la misma tx que el
+ * insert/update: si otro mostrador consumió el último cupo entre el pre-conteo
+ * y nuestra escritura, el exceso se ve aquí y la tx aborta con CONFLICT.
+ *
+ * ponytail: el pre-conteo y la escritura no son atómicos entre mostradores, y
+ * un cap no se puede expresar como constraint de SQLite. Este recuento en la
+ * misma tx es lo mínimo: con el busy-timeout de SQLite, la segunda tx en
+ * escribir ve la fila de la primera y aborta en vez de dejar el día por encima
+ * del tope.
+ */
+async function assertOverbookingCapAfterWrite(
+  context: AuthenticatedContext,
+  tx: Pick<RbacDatabase, "select">,
+  usage: OverbookingUsage,
+  params: {
+    patientId: string;
+    practitionerId: string | null;
+    scheduledAt: Date;
+    siteId: string;
+  },
+  issues: BookingIssue[]
+): Promise<void> {
+  if (
+    !usage.consumesCap ||
+    usage.maxPerDay === null ||
+    !params.practitionerId
+  ) {
+    return;
+  }
+  const existing = await countOverbookingsToday(
+    tx,
+    params.practitionerId,
+    params.siteId,
+    params.scheduledAt
+  );
+  if (existing > usage.maxPerDay) {
+    auditOverbookingDenied(context, {
+      patientId: params.patientId,
+      reason: "daily_cap_reached",
+    });
+    throw new ORPCError("CONFLICT", {
+      data: {
+        issues,
+        overbooking: {
+          existingOverbookingsToday: existing,
+          maxPerDay: usage.maxPerDay,
+          reason: "daily_cap_reached",
+        },
+      },
+      message: `El profesional ya alcanzó el máximo de sobrecupos para ese día. Lleva ${existing} de ${usage.maxPerDay}.`,
+    });
+  }
+}
+
+export interface SingleBookingInput {
+  durationMinutes?: number;
+  notes?: string | null;
+  override?: boolean;
+  overrideReason?: string;
+  patientId: string;
+  practitionerId?: string | null;
+  reason: string;
+  scheduledAt: Date;
+  seriesId?: string | null;
+  seriesIndex?: number | null;
+  serviceUnitId?: string | null;
+  siteId: string;
+  typeId?: string | null;
+  visitType?: VisitType | null;
+}
+
+/**
+ * Núcleo de reserva de UNA cita: resuelve duración, valida pasado y aplica el
+ * hard-block (o la política de sobrecupo en vía `override`) dentro de una
+ * transacción. Lo comparten `appointments.create` y `bookSeries` — la serie
+ * llama una vez por ocurrencia en vez de duplicar esta lógica. La auditoría y
+ * los avisos los pone quien llama, no el núcleo.
+ *
+ * Solo el servidor escribe `isOverbook`: vale 1 cuando la reserva consumió el
+ * tope diario de la política; nunca viene del cliente.
+ */
+// TODO(lote-post): extraer este núcleo y sus ayudas a `services/` (P3-10 del
+// review): hoy vive en el router por cercanía con los handlers, pero
+// `waitlist` y las series ya lo reutilizan como si fuera servicio.
+async function bookSingleAppointment(
+  context: AuthenticatedContext,
+  input: SingleBookingInput
+) {
+  const durationMinutes = await resolveAppointmentDuration(context.db, input);
+
+  if (
+    !input.override &&
+    input.scheduledAt.getTime() < Date.now() - PAST_TOLERANCE_MS
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "No se puede agendar una cita en el pasado.",
+    });
+  }
+
+  const bookingParams: BookingValidationParams = {
+    durationMinutes,
+    patientId: input.patientId,
+    practitionerId: input.practitionerId ?? null,
+    scheduledAt: input.scheduledAt,
+    siteId: input.siteId,
+  };
+
+  const [created] = await context.db.transaction(async (tx) => {
+    // SAFETY: collectBookingIssues y la política solo leen vía db.select(); el
+    // handle de transacción de drizzle expone la misma forma de select.
+    const issues = await collectBookingIssues(tx, bookingParams);
+
+    let usage: OverbookingUsage = { consumesCap: false, maxPerDay: null };
+    if (input.override) {
+      usage = await resolveOverbookingUsage(context, tx, bookingParams, issues);
+    } else if (issues.length > 0) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "El horario solicitado no está disponible (hard-block de agenda).",
+        data: { issues },
+      });
+    }
+
+    const rows = await tx
+      .insert(appointment)
+      .values({
+        id: crypto.randomUUID(),
+        patientId: input.patientId,
+        practitionerId: input.practitionerId ?? null,
+        siteId: input.siteId,
+        serviceUnitId: input.serviceUnitId ?? null,
+        typeId: input.typeId ?? null,
+        scheduledAt: input.scheduledAt,
+        durationMinutes,
+        status: "scheduled",
+        reason: input.reason,
+        notes: input.notes ?? null,
+        seriesId: input.seriesId ?? null,
+        seriesIndex: input.seriesIndex ?? null,
+        visitType: input.visitType ?? null,
+        isOverbook: usage.consumesCap ? 1 : 0,
+        createdBy: context.session.user.id,
+      })
+      .returning();
+
+    await assertOverbookingCapAfterWrite(
+      context,
+      tx,
+      usage,
+      bookingParams,
+      issues
+    );
+
+    return rows;
+  });
+
+  if (!created) {
+    throw new ORPCError("INTERNAL_SERVER_ERROR", {
+      message: "Failed to create appointment.",
+    });
+  }
+
+  return created;
 }
 
 /**
@@ -503,77 +1021,20 @@ const createAppointmentProcedure = permissionProcedure(
   .handler(async ({ context, input }) => {
     await requireOverridePermission(context, input);
 
-    let durationMinutes = input.durationMinutes;
-    if (input.typeId) {
-      const [type] = await context.db
-        .select()
-        .from(appointmentType)
-        .where(eq(appointmentType.id, input.typeId))
-        .limit(1);
-      if (!type?.active) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Tipo de cita no válido.",
-        });
-      }
-      durationMinutes ??= type.defaultDurationMinutes;
-    }
-    durationMinutes ??= 30;
-
-    if (
-      !input.override &&
-      input.scheduledAt.getTime() < Date.now() - PAST_TOLERANCE_MS
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "No se puede agendar una cita en el pasado.",
-      });
-    }
-
-    const bookingParams = {
+    const created = await bookSingleAppointment(context, {
+      durationMinutes: input.durationMinutes,
+      notes: input.notes ?? null,
+      override: input.override,
+      overrideReason: input.overrideReason,
       patientId: input.patientId,
       practitionerId: input.practitionerId ?? null,
-      siteId: input.siteId,
+      reason: input.reason,
       scheduledAt: input.scheduledAt,
-      durationMinutes,
-    };
-
-    const [created] = await context.db.transaction(async (tx) => {
-      if (!input.override) {
-        // SAFETY: collectBookingIssues only reads via db.select(); the drizzle
-        // transaction handle exposes the same select shape as the full db.
-        const issues = await collectBookingIssues(tx, bookingParams);
-        if (issues.length > 0) {
-          throw new ORPCError("CONFLICT", {
-            message:
-              "El horario solicitado no está disponible (hard-block de agenda).",
-            data: { issues },
-          });
-        }
-      }
-
-      return tx
-        .insert(appointment)
-        .values({
-          id: crypto.randomUUID(),
-          patientId: input.patientId,
-          practitionerId: input.practitionerId ?? null,
-          siteId: input.siteId,
-          serviceUnitId: input.serviceUnitId ?? null,
-          typeId: input.typeId ?? null,
-          scheduledAt: input.scheduledAt,
-          durationMinutes,
-          status: "scheduled",
-          reason: input.reason,
-          notes: input.notes ?? null,
-          createdBy: context.session.user.id,
-        })
-        .returning();
+      serviceUnitId: input.serviceUnitId ?? null,
+      siteId: input.siteId,
+      typeId: input.typeId ?? null,
+      visitType: input.visitType ?? null,
     });
-
-    if (!created) {
-      throw new ORPCError("INTERNAL_SERVER_ERROR", {
-        message: "Failed to create appointment.",
-      });
-    }
 
     if (input.override) {
       recordAuditEventSafe(context, {
@@ -594,6 +1055,212 @@ const createAppointmentProcedure = permissionProcedure(
     });
 
     return created;
+  });
+
+const cadenceSchema = z.enum(
+  RECURRENCE_CADENCES as unknown as [RecurrenceCadence, ...RecurrenceCadence[]]
+);
+
+const bookSeriesSchema = z.object({
+  patientId: nonEmptyStringSchema,
+  siteId: nonEmptyStringSchema,
+  practitionerId: nonEmptyStringSchema,
+  typeId: nonEmptyStringSchema.nullable().optional(),
+  durationMinutes: z.number().int().min(5).max(480).optional(),
+  startAt: z.coerce.date(),
+  cadence: cadenceSchema,
+  occurrences: z.number().int().min(2).max(MAX_OCCURRENCES),
+  reason: appointmentReasonSchema,
+  notes: appointmentNotesSchema,
+  visitType: visitTypeSchema.nullable().optional(),
+  override: z.boolean().optional(),
+  overrideReason: z.string().min(1).max(500).optional(),
+});
+
+const bookedOccurrenceSchema = z.object({
+  appointmentId: z.string(),
+  scheduledAt: z.date(),
+  seriesIndex: z.number(),
+});
+
+const failedOccurrenceSchema = z.object({
+  issues: z.array(z.object({ code: z.string(), message: z.string() })),
+  message: z.string(),
+  scheduledAt: z.date(),
+  seriesIndex: z.number(),
+});
+
+const bookSeriesResponseSchema = z.object({
+  booked: z.array(bookedOccurrenceSchema),
+  createdCount: z.number(),
+  failed: z.array(failedOccurrenceSchema),
+  failedCount: z.number(),
+  seriesId: z.string(),
+  summary: z.string(),
+});
+
+/**
+ * Reserva UNA ocurrencia de la serie (el `CONFLICT` se devuelve, no se lanza:
+ * una fecha sin cupo no tumba la serie). Solo `CONFLICT` se absorbe; cualquier
+ * otro error aborta la serie (y lo ya reservado queda, ver `ponytail` abajo).
+ * Los issues se sanitizan a código + mensaje genérico: el detalle del motor
+ * puede nombrar citas de otros pacientes (ver `sanitizeIssueForSeriesDisplay`).
+ */
+// TODO(lote-post): incluir `seriesId` en el error cuando la serie queda a
+// medias (P3-6 del review): hoy el cliente lo tiene del 200 parcial, pero un
+// fallo total no devuelve el identificador para retomar.
+async function bookSeriesOccurrence(
+  context: AuthenticatedContext,
+  input: z.infer<typeof bookSeriesSchema> & { durationMinutes: number },
+  series: { scheduledAt: Date; seriesId: string; seriesIndex: number }
+): Promise<
+  | { appointmentId: string; kind: "booked" }
+  | {
+      issues: Array<{ code: string; message: string }>;
+      kind: "failed";
+      message: string;
+    }
+> {
+  try {
+    const created = await bookSingleAppointment(context, {
+      durationMinutes: input.durationMinutes,
+      notes: input.notes ?? null,
+      override: input.override,
+      overrideReason: input.overrideReason,
+      patientId: input.patientId,
+      practitionerId: input.practitionerId,
+      reason: input.reason,
+      scheduledAt: series.scheduledAt,
+      siteId: input.siteId,
+      typeId: input.typeId ?? null,
+      seriesId: series.seriesId,
+      seriesIndex: series.seriesIndex,
+      visitType: input.visitType ?? null,
+    });
+
+    if (input.override) {
+      recordAuditEventSafe(context, {
+        actionCode: "appointment.override",
+        entityId: created.id,
+        entityType: "appointment",
+        patientId: input.patientId,
+        reasonCode: input.overrideReason ?? null,
+        resultCode: "success",
+      });
+    }
+    await enqueueNotificationSafe(context, {
+      appointmentId: created.id,
+      kind: "appointment_reminder",
+    });
+    return { appointmentId: created.id, kind: "booked" };
+  } catch (error) {
+    if (error instanceof ORPCError && error.code === "CONFLICT") {
+      const data = error.data as
+        | { issues?: Array<{ code: string; message: string }> }
+        | undefined;
+      const issues = Array.isArray(data?.issues)
+        ? data.issues
+            .filter(
+              (issue) =>
+                typeof issue?.code === "string" &&
+                typeof issue?.message === "string"
+            )
+            .map(sanitizeIssueForSeriesDisplay)
+        : [];
+      return { issues, kind: "failed", message: error.message };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Reserva una serie (controles repetidos con cadencia): todas las citas
+ * comparten `seriesId` con su posición (`seriesIndex`). Cada ocurrencia pasa
+ * por el mismo núcleo que `appointments.create` — hard-block, política de
+ * sobrecupo en vía `override` y auditoría — y el `CONFLICT` de una ocurrencia
+ * NO tumba la serie: queda en `failed` con sus issues y se sigue con la
+ * siguiente (reporte por ocurrencia: creadas vs en conflicto).
+ */
+const bookSeriesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
+  .input(bookSeriesSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof bookSeriesSchema>).patientId
+    )
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_WRITE,
+      (input) => (input as z.infer<typeof bookSeriesSchema>).siteId
+    )
+  )
+  .output(bookSeriesResponseSchema)
+  .handler(async ({ context, input }) => {
+    // Antes de reservar nada: no revelar existencia parcial a quien ni siquiera
+    // puede forzar (igual que `waitlist.bookFromWaitlist`).
+    await requireOverridePermission(context, input);
+
+    const { durationMinutes, occurrences: targets } =
+      await resolveSeriesTargets(context.db, input);
+
+    const seriesId = crypto.randomUUID();
+
+    const booked: z.infer<typeof bookedOccurrenceSchema>[] = [];
+    const failed: z.infer<typeof failedOccurrenceSchema>[] = [];
+
+    // ponytail: la reserva de la serie NO es atómica entre ocurrencias: cada
+    // cita se inserta en su propia transacción (reutilizando
+    // `bookSingleAppointment`, el mismo núcleo de `appointments.create`) para
+    // que el CONFLICT de una fecha no tumbe las demás. Riesgo conocido: dos
+    // mostradores reservando la misma serie a la vez pueden intercalar
+    // ocurrencias; el reporte por ocurrencia lo hace visible y cada cita
+    // individual sigue protegida por el hard-block transaccional.
+    for (const { scheduledAt, seriesIndex } of targets) {
+      const outcome = await bookSeriesOccurrence(
+        context,
+        { ...input, durationMinutes },
+        { scheduledAt, seriesId, seriesIndex }
+      );
+      if (outcome.kind === "booked") {
+        booked.push({
+          appointmentId: outcome.appointmentId,
+          scheduledAt,
+          seriesIndex,
+        });
+      } else {
+        failed.push({
+          issues: outcome.issues,
+          message: outcome.message,
+          scheduledAt,
+          seriesIndex,
+        });
+      }
+    }
+
+    if (booked.length > 0) {
+      recordAuditEventSafe(context, {
+        actionCode: "appointment.book_series",
+        entityId: seriesId,
+        entityType: "appointment",
+        patientId: input.patientId,
+        reasonCode: input.overrideReason ?? null,
+        resultCode: "success",
+      });
+    }
+
+    const total = targets.length;
+    return {
+      booked,
+      createdCount: booked.length,
+      failed,
+      failedCount: failed.length,
+      seriesId,
+      summary:
+        failed.length === 0
+          ? `${booked.length} de ${total} citas de la serie quedaron agendadas.`
+          : `${booked.length} de ${total} citas quedaron agendadas; ${failed.length} sin cupo disponible (ver detalle por fecha).`,
+    };
   });
 
 const getAppointmentProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
@@ -687,6 +1354,153 @@ function scheduleActuallyChangedForNotifications(
   );
 }
 
+type UpdateAppointmentData = Omit<
+  z.infer<typeof updateAppointmentSchema>,
+  "id" | "override" | "overrideReason"
+>;
+
+/*
+ * El tipo de consulta se congela cuando la cita ya tiene atención vinculada o
+ * salió de `scheduled`/`confirmed`: cambiar primera-vez/control a posteriori
+ * desviaría el CUPS ya facturado. (Terminales las rechaza
+ * `requireAppointmentUpdatable`; aquí cubrimos `checked-in`/`in-progress`.)
+ */
+function assertVisitTypeMutable(
+  existing: typeof appointment.$inferSelect,
+  data: UpdateAppointmentData
+): void {
+  const frozen =
+    existing.encounterId !== null ||
+    !["scheduled", "confirmed"].includes(existing.status);
+  if (frozen && data.visitType !== undefined) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "El tipo de consulta ya no se puede cambiar en esta cita (tiene atención vinculada o ya avanzó de estado).",
+    });
+  }
+}
+
+/**
+ * Reprogramación sin `override`: gate de pasado + hard-block transaccional.
+ * Separada del handler para no desbordar su complejidad.
+ */
+async function rescheduleWithoutOverride(
+  context: AuthenticatedContext,
+  existing: typeof appointment.$inferSelect,
+  data: UpdateAppointmentData,
+  id: string,
+  notifyChange: boolean
+) {
+  if (
+    data.scheduledAt &&
+    data.scheduledAt.getTime() < Date.now() - PAST_TOLERANCE_MS
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "No se puede reprogramar una cita al pasado.",
+    });
+  }
+
+  const updatedRows = await rescheduleInTransaction(
+    context,
+    {
+      patientId: data.patientId ?? existing.patientId,
+      practitionerId:
+        data.practitionerId === undefined
+          ? existing.practitionerId
+          : data.practitionerId,
+      siteId: data.siteId ?? existing.siteId,
+      scheduledAt: data.scheduledAt ?? existing.scheduledAt,
+      durationMinutes: data.durationMinutes ?? existing.durationMinutes,
+      excludeAppointmentId: id,
+    },
+    data,
+    id
+  );
+
+  const [updated] = updatedRows;
+  if (!updated) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Appointment not found.",
+    });
+  }
+
+  /*
+   * Reprogramación: el recordatorio viejo ya no aplica (otra hora) y el
+   * paciente debe enterarse del cambio.
+   */
+  await syncNotificationsAfterScheduleChange(context, id, notifyChange);
+
+  return updated;
+}
+
+/**
+ * Reprogramación forzada (`update` + `override` con cambio de agenda): la misma
+ * política que en `create` (nunca duplicar paciente, no sobre bloqueo, tope
+ * con CONFLICT accionable) y el mismo flag `isOverbook` cuando consume tope,
+ * con recuento post-escritura en la misma tx. Separada del handler para no
+ * desbordar su complejidad.
+ */
+async function rescheduleWithOverride(
+  context: AuthenticatedContext,
+  existing: typeof appointment.$inferSelect,
+  data: UpdateAppointmentData,
+  id: string,
+  overrideReason: string | undefined,
+  notifyChange: boolean
+) {
+  const params: BookingValidationParams = {
+    patientId: data.patientId ?? existing.patientId,
+    practitionerId:
+      data.practitionerId === undefined
+        ? existing.practitionerId
+        : data.practitionerId,
+    siteId: data.siteId ?? existing.siteId,
+    scheduledAt: data.scheduledAt ?? existing.scheduledAt,
+    durationMinutes: data.durationMinutes ?? existing.durationMinutes,
+    excludeAppointmentId: id,
+  };
+
+  const updatedRows = await context.db.transaction(async (tx) => {
+    const found = await collectBookingIssues(tx, params);
+    const usage = await resolveOverbookingUsage(context, tx, params, found, {
+      entityId: id,
+      excludeOverbookId: id,
+    });
+    const rows = await tx
+      .update(appointment)
+      .set(usage.consumesCap ? { ...data, isOverbook: 1 } : { ...data })
+      .where(
+        and(
+          eq(appointment.id, id),
+          notInArray(appointment.status, ["cancelled", "completed", "no-show"])
+        )
+      )
+      .returning();
+    await assertOverbookingCapAfterWrite(context, tx, usage, params, found);
+    return rows;
+  });
+
+  const [updated] = updatedRows;
+  if (!updated) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Appointment not found.",
+    });
+  }
+
+  await syncNotificationsAfterScheduleChange(context, id, notifyChange);
+
+  recordAuditEventSafe(context, {
+    actionCode: "appointment.override",
+    entityId: updated.id,
+    entityType: "appointment",
+    patientId: updated.patientId,
+    reasonCode: overrideReason ?? null,
+    resultCode: "success",
+  });
+
+  return updated;
+}
+
 function rescheduleInTransaction(
   context: AuthenticatedContext,
   params: BookingValidationParams,
@@ -766,6 +1580,7 @@ const updateAppointmentProcedure = permissionProcedure(
     }
 
     await requireAppointmentUpdatable(context, existing, data);
+    assertVisitTypeMutable(existing, data);
 
     const schedulingChanged = [
       data.scheduledAt,
@@ -786,51 +1601,29 @@ const updateAppointmentProcedure = permissionProcedure(
       data
     );
 
-    if (schedulingChanged && !override) {
-      if (
-        data.scheduledAt &&
-        data.scheduledAt.getTime() < Date.now() - PAST_TOLERANCE_MS
-      ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "No se puede reprogramar una cita al pasado.",
-        });
-      }
-
-      const updatedRows = await rescheduleInTransaction(
+    if (schedulingChanged && override) {
+      // Reprogramación forzada: la misma política que en `create` (nunca
+      // duplicar paciente, no sobre bloqueo, tope con CONFLICT accionable) y el
+      // mismo flag `isOverbook` cuando consume tope. Sin cambio de agenda no
+      // hay política que aplicar (rama de abajo, como hoy).
+      return rescheduleWithOverride(
         context,
-        {
-          patientId: data.patientId ?? existing.patientId,
-          practitionerId:
-            data.practitionerId === undefined
-              ? existing.practitionerId
-              : data.practitionerId,
-          siteId: data.siteId ?? existing.siteId,
-          scheduledAt: data.scheduledAt ?? existing.scheduledAt,
-          durationMinutes: data.durationMinutes ?? existing.durationMinutes,
-          excludeAppointmentId: id,
-        },
+        existing,
         data,
-        id
+        id,
+        overrideReason,
+        scheduleActuallyChanged
       );
+    }
 
-      const [updated] = updatedRows;
-      if (!updated) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Appointment not found.",
-        });
-      }
-
-      /*
-       * Reprogramación: el recordatorio viejo ya no aplica (otra hora) y el
-       * paciente debe enterarse del cambio.
-       */
-      await syncNotificationsAfterScheduleChange(
+    if (schedulingChanged && !override) {
+      return rescheduleWithoutOverride(
         context,
+        existing,
+        data,
         id,
         scheduleActuallyChanged
       );
-
-      return updated;
     }
 
     const [updated] = await context.db
@@ -942,7 +1735,12 @@ async function resolveSlotReleaseForCancel(
     )
     .limit(1)) as unknown[];
 
-  const scheduleLookup = await resolveCoveringSchedule(context, cancelled);
+  const scheduleLookup = await resolveCoveringSchedule(context.db, {
+    durationMinutes: cancelled.durationMinutes,
+    practitionerId: cancelled.practitionerId,
+    scheduledAt: new Date(cancelled.scheduledAt),
+    siteId: cancelled.siteId,
+  });
   const releaseDecision = decideSlotRelease({
     leadMinutes: DEFAULT_CANCELLATION_LEAD_MINUTES,
     now,
@@ -1002,31 +1800,43 @@ async function resolveSlotReleaseForCancel(
 }
 
 /**
- * Parrilla v2 que cubre la franja cancelada: dice si sigue activa y de qué
- * modalidad/especialidad era el cupo (para matchear la lista de espera). Sin
- * profesional no hay parrilla que archivar, pero tampoco modalidad conocida.
+ * Parrilla v2 que cubre la franja: dice si sigue activa, de qué
+ * modalidad/especialidad era el cupo (para matchear la lista de espera) y con
+ * qué tope diario de sobrecupo (`null` si ninguna parrilla cubre la franja).
+ * Sin profesional no hay parrilla que archivar, pero tampoco modalidad conocida.
  */
-async function resolveCoveringSchedule(
-  context: AuthenticatedContext,
-  cancelled: typeof appointment.$inferSelect
+export async function resolveCoveringSchedule(
+  db: Pick<RbacDatabase, "select">,
+  ref: {
+    durationMinutes: number;
+    practitionerId: string | null;
+    scheduledAt: Date;
+    siteId: string;
+  }
 ): Promise<{
   active: boolean;
   modality: string | null;
+  overbookingLimitPerDay: number | null;
   specialtyCode: string | null;
 }> {
-  if (!cancelled.practitionerId) {
-    return { active: true, modality: null, specialtyCode: null };
+  if (!ref.practitionerId) {
+    return {
+      active: true,
+      modality: null,
+      overbookingLimitPerDay: null,
+      specialtyCode: null,
+    };
   }
 
-  const slotStartAt = new Date(cancelled.scheduledAt);
+  const slotStartAt = new Date(ref.scheduledAt);
   const { weekday, minute } = dateToWallClock(slotStartAt);
-  const scheduleRows = (await context.db
+  const scheduleRows = (await db
     .select()
     .from(practitionerSchedule)
     .where(
       and(
-        eq(practitionerSchedule.practitionerId, cancelled.practitionerId),
-        eq(practitionerSchedule.siteId, cancelled.siteId),
+        eq(practitionerSchedule.practitionerId, ref.practitionerId),
+        eq(practitionerSchedule.siteId, ref.siteId),
         eq(practitionerSchedule.weekday, weekday),
         lte(practitionerSchedule.effectiveFrom, slotStartAt),
         or(
@@ -1038,6 +1848,7 @@ async function resolveCoveringSchedule(
     .limit(50)) as Array<{
     endMinute: number;
     modality: string | null;
+    overbookingLimitPerDay: number | null;
     specialtyCode: string | null;
     startMinute: number;
   }>;
@@ -1047,15 +1858,28 @@ async function resolveCoveringSchedule(
       typeof row.startMinute === "number" &&
       typeof row.endMinute === "number" &&
       row.startMinute <= minute &&
-      minute + cancelled.durationMinutes <= row.endMinute
+      minute + ref.durationMinutes <= row.endMinute
   );
 
   if (covering.length === 0) {
-    return { active: false, modality: null, specialtyCode: null };
+    return {
+      active: false,
+      modality: null,
+      overbookingLimitPerDay: null,
+      specialtyCode: null,
+    };
   }
+  const limits = covering
+    .map((row) => row.overbookingLimitPerDay)
+    .filter((limit): limit is number => typeof limit === "number");
   return {
     active: true,
     modality: covering[0]?.modality ?? null,
+    // Ante varias parrillas solapadas manda la más restrictiva.
+    overbookingLimitPerDay:
+      limits.length > 0
+        ? Math.min(...limits)
+        : DEFAULT_MAX_OVERBOOKINGS_PER_DAY,
     specialtyCode: covering[0]?.specialtyCode ?? null,
   };
 }
@@ -1623,6 +2447,7 @@ const getAvailableSlotsProcedure = permissionProcedure(
   });
 
 export interface AppointmentsRouter extends Record<string, AnyRouter> {
+  bookSeries: typeof bookSeriesProcedure;
   cancel: typeof cancelAppointmentProcedure;
   checkIn: typeof checkInAppointmentProcedure;
   complete: typeof completeAppointmentProcedure;
@@ -1637,6 +2462,7 @@ export interface AppointmentsRouter extends Record<string, AnyRouter> {
 }
 
 export const appointmentsRouter: AppointmentsRouter = {
+  bookSeries: bookSeriesProcedure,
   cancel: cancelAppointmentProcedure,
   checkIn: checkInAppointmentProcedure,
   complete: completeAppointmentProcedure,

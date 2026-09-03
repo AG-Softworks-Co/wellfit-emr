@@ -1,0 +1,1 @@
+ALTER TABLE `appointment` ADD `is_overbook` integer DEFAULT 0 NOT NULL;

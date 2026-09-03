@@ -2930,7 +2930,7 @@ async function seedBillingItems(): Promise<number> {
 
 // ─── Appointment Engine Seed ────────────────────────────────────────────────
 
-/** Next Monday at `hour` local (Colombia), for the demo schedule block. */
+/** Next `weekday` (JS `getDay()` convention) at `hour` local (Colombia). */
 function nextWeekdayAt(weekday: number, hour: number): Date {
   const now = new Date();
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -3022,12 +3022,17 @@ async function createSchedulingData(facility: FacilityContext): Promise<void> {
 
   const demoPractitioner = facility.practitioners[0];
   if (demoPractitioner) {
-    const monday = nextWeekdayAt(1, 9); // próximo lunes 09:00
+    /*
+     * Domingo a propósito: entre semana colisionaría con las citas demo, y
+     * desde el Lote 4 el `override` ya no permite reservar sobre un bloqueo
+     * (política de sobrecupo: no sobre bloqueo).
+     */
+    const sunday = nextWeekdayAt(0, 9); // próximo domingo 09:00
     await client.scheduling.blocks.create({
       siteId: facility.siteId,
       practitionerId: demoPractitioner.id,
-      startsAt: monday,
-      endsAt: new Date(monday.getTime() + 90 * 60_000),
+      startsAt: sunday,
+      endsAt: new Date(sunday.getTime() + 90 * 60_000),
       reason: "Reunión clínica (demo)",
     });
     log("SCHEDULING", `Demo block for ${demoPractitioner.fullName}`);
@@ -3183,8 +3188,69 @@ async function createFutureDemoAppointments(
   // Demo de la lista de espera (nunca tumba el seed).
   await createDemoWaitlist(facility, patientIds);
 
+  // Demo de series: crea sus propias citas (nunca tumba el seed).
+  created += await createDemoSeries(facility, patientIds);
+
   log("SCHEDULING", `Future demo appointments: ${created}`);
   return created;
+}
+
+/**
+ * Demo de series (Lote 4): 3 controles de diabetes semanales para el paciente
+ * [0] (narrativa diabetes) con la primera profesional con parrilla. Martes
+ * 10:00, tres semanas fuera de la ventana de citas demo para no colisionar
+ * con nada. Vía `appointments.bookSeries` por la vía normal (sin override),
+ * con `visitType: follow_up`: ejercita preview + reserva secuencial en datos
+ * demo. try/catch propio: la demo nunca tumba el seed.
+ */
+async function createDemoSeries(
+  facility: FacilityContext,
+  patientIds: string[]
+): Promise<number> {
+  const patientId = patientIds[0];
+  const practitioner = facility.practitioners[0];
+  if (!(patientId && practitioner)) {
+    log("SCHEDULING", "Skipping demo series: missing patient/practitioner.");
+    return 0;
+  }
+  const client = getClient();
+
+  const start = new Date();
+  start.setDate(start.getDate() + 21);
+  while (start.getDay() !== 2) {
+    start.setDate(start.getDate() + 1);
+  }
+  start.setHours(10, 0, 0, 0);
+
+  const seriesInput = {
+    cadence: "weekly",
+    durationMinutes: 20,
+    occurrences: 3,
+    patientId,
+    practitionerId: practitioner.id,
+    reason: "Control de diabetes (serie demo)",
+    siteId: facility.siteId,
+    startAt: start,
+  } as const;
+
+  try {
+    const preview = (await client.scheduling.previewSeries(seriesInput)) as {
+      summary: string;
+    };
+    log("SCHEDULING", `Demo series preview: ${preview.summary}`);
+    const booked = (await client.appointments.bookSeries({
+      ...seriesInput,
+      visitType: "follow_up",
+    })) as { createdCount: number; summary: string };
+    log("SCHEDULING", `Demo series booked: ${booked.summary}`);
+    return booked.createdCount;
+  } catch (error) {
+    log(
+      "SCHEDULING",
+      `Skipping demo series: ${error instanceof Error ? error.message : error}`
+    );
+    return 0;
+  }
 }
 /**
  * Demo de la lista de espera: 3 solicitudes coherentes con las narrativas

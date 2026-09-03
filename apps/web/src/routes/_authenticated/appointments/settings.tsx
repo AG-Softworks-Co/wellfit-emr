@@ -489,6 +489,10 @@ function SchedulingSettingsPage() {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-[10px]">Buffer (min)</Label>
+                  {/* TODO(lote-post): campo de tope diario de sobrecupo
+                      (`overbookingLimitPerDay`, P3-8 del review): el backend ya
+                      lo acepta en schedules.create/update, falta el input aquí
+                      y su columna en el listado. */}
                   <Input
                     max={120}
                     min={0}

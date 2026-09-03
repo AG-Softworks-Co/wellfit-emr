@@ -70,10 +70,14 @@ const appointmentRecord = {
   practitionerId: "practitioner-id",
   reason: "Consulta general",
   scheduledAt: new Date("2026-04-25T10:00:00.000Z"),
+  seriesId: null,
+  seriesIndex: null,
+  isOverbook: 0,
   serviceUnitId: null,
   siteId: "site-id",
   status: "scheduled",
   typeId: null,
+  visitType: null,
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
 };
 
@@ -169,6 +173,17 @@ function chainResult(rows: unknown[]): Promise<unknown[]> & {
   return Object.assign(promise, { limit: () => promise });
 }
 
+/**
+ * Totas las lecturas de negocio devuelven []: sin citas, parrillas ni
+ * bloqueos. La vía `override` ahora consulta el motor y la política incluso
+ * forzando, así que los tests de override necesitan cadenas reales.
+ */
+function createEmptyBusinessSelect() {
+  return mock(() => ({
+    from: mock(() => ({ where: mock(() => chainResult([])) })),
+  }));
+}
+
 describe("appointmentsRouter", () => {
   /*
    * Los hooks de la bandeja de avisos son efectos del router; con la DB
@@ -198,7 +213,7 @@ describe("appointmentsRouter", () => {
     const returning = mock(async () => [appointmentRecord]);
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
-    const select = mock();
+    const select = createEmptyBusinessSelect();
     const db = withTransaction(
       withAuthorizationLookups({
         insert: createAuditAwareInsert(insert),
@@ -535,7 +550,7 @@ describe("appointmentsRouter", () => {
     const returning = mock(async () => [appointmentRecord]);
     const values = mock(() => ({ returning }));
     const insert = mock(() => ({ values }));
-    const select = mock();
+    const select = createEmptyBusinessSelect();
     const db = withTransaction(
       withAuthorizationLookups({
         insert: createAuditAwareInsert(insert),

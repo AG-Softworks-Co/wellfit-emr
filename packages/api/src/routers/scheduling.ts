@@ -9,6 +9,7 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   gte,
@@ -16,22 +17,45 @@ import {
   isNull,
   lt,
   lte,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
+import {
+  describeSeries,
+  MAX_OCCURRENCES,
+  RECURRENCE_CADENCES,
+  type RecurrenceCadence,
+} from "../scheduling/recurrence";
+import {
+  DEFAULT_FIRST_TIME_WINDOW_MONTHS,
+  type PriorEncounterRef,
+  suggestVisitType,
+  visitTypeSchema,
+} from "../scheduling/visit-type";
 import { recordAuditEventSafe } from "../security/audit";
 import { requireSiteAccess } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
 import {
+  patientScopedProcedure,
   permissionProcedure,
   siteScopedProcedure,
 } from "../security/procedures";
+import type { RbacDatabase } from "../security/rbac-sync";
 import {
   ACTIVE_APPOINTMENT_STATUSES,
   computeAvailabilityForRange,
   loadAvailabilityFilters,
 } from "../services/availability";
+import {
+  collectBookingIssues,
+  countOverbookingsToday,
+  resolveCoveringSchedule,
+  resolveDayOverbookingLimit,
+  resolveSeriesTargets,
+  sanitizeIssueForSeriesDisplay,
+} from "./appointments";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -55,6 +79,7 @@ const scheduleSchema = z.object({
   endMinute: minuteSchema,
   slotMinutes: z.number().int().min(5).max(240),
   bufferMinutes: z.number().int().min(0).max(120),
+  overbookingLimitPerDay: z.number(),
   effectiveFrom: z.date(),
   effectiveTo: z.date().nullable(),
   createdBy: z.string(),
@@ -74,6 +99,7 @@ const createScheduleSchema = z.object({
   endMinute: minuteSchema,
   slotMinutes: z.number().int().min(5).max(240).default(30),
   bufferMinutes: z.number().int().min(0).max(120).default(0),
+  overbookingLimitPerDay: z.number().int().min(0).max(20).default(2),
   effectiveFrom: z.coerce.date().default(() => new Date()),
   effectiveTo: z.coerce.date().nullable().optional(),
 });
@@ -89,6 +115,7 @@ const updateScheduleSchema = z.object({
   endMinute: minuteSchema.optional(),
   slotMinutes: z.number().int().min(5).max(240).optional(),
   bufferMinutes: z.number().int().min(0).max(120).optional(),
+  overbookingLimitPerDay: z.number().int().min(0).max(20).optional(),
   effectiveFrom: z.coerce.date().optional(),
   effectiveTo: z.coerce.date().nullable().optional(),
 });
@@ -188,6 +215,7 @@ const createScheduleProcedure = permissionProcedure(
         endMinute: input.endMinute,
         slotMinutes: input.slotMinutes,
         bufferMinutes: input.bufferMinutes,
+        overbookingLimitPerDay: input.overbookingLimitPerDay,
         effectiveFrom: input.effectiveFrom,
         effectiveTo: input.effectiveTo ?? null,
         createdBy: context.session.user.id,
@@ -700,6 +728,370 @@ const previewBlockImpactProcedure = permissionProcedure(
     };
   });
 
+// ─── Series, tipo de consulta y sobrecupo (Lote 4) ───────────────────────────
+
+const visitTypeInputSchema = z.object({
+  patientId: nonEmptyStringSchema,
+  specialtyCode: nonEmptyStringSchema.nullable().optional(),
+  practitionerId: nonEmptyStringSchema.nullable().optional(),
+  siteId: nonEmptyStringSchema.nullable().optional(),
+});
+
+const suggestVisitTypeResponseSchema = z.object({
+  lastVisitAt: z.date().nullable(),
+  monthsSinceLastVisit: z.number().nullable(),
+  reason: z.string(),
+  specialtyCode: z.string().nullable(),
+  specialtyName: z.string().nullable(),
+  visitType: visitTypeSchema,
+});
+
+/**
+ * Especialidad objetivo de la sugerencia. En la Agenda v2 la especialidad no
+ * vive en la cita sino en la parrilla: se toma la explícita del wizard (filtro
+ * de especialidad) o, si se agenda con un profesional concreto, la única
+ * especialidad de sus parrillas en la sede. Con varias especialidades no se
+ * adivina: se devuelve `null` y el módulo puro sugiere primera vez.
+ */
+async function resolveVisitTypeSpecialty(
+  db: Pick<RbacDatabase, "select">,
+  input: z.infer<typeof visitTypeInputSchema>
+): Promise<{ specialtyCode: string | null; specialtyName: string | null }> {
+  if (input.specialtyCode) {
+    // Con sede a la vista se acota a ella: el mismo código puede tener otro
+    // nombre en otra sede y el lookup es solo para rotular la sugerencia.
+    const [row] = (await db
+      .select({ specialtyName: practitionerSchedule.specialtyName })
+      .from(practitionerSchedule)
+      .where(
+        and(
+          eq(practitionerSchedule.specialtyCode, input.specialtyCode),
+          input.siteId
+            ? eq(practitionerSchedule.siteId, input.siteId)
+            : undefined
+        )
+      )
+      .limit(1)) as Array<{ specialtyName: string | null }>;
+    return {
+      specialtyCode: input.specialtyCode,
+      specialtyName: row?.specialtyName ?? null,
+    };
+  }
+
+  if (input.practitionerId && input.siteId) {
+    const rows = (await db
+      .select({
+        specialtyCode: practitionerSchedule.specialtyCode,
+        specialtyName: practitionerSchedule.specialtyName,
+      })
+      .from(practitionerSchedule)
+      .where(
+        and(
+          eq(practitionerSchedule.practitionerId, input.practitionerId),
+          eq(practitionerSchedule.siteId, input.siteId)
+        )
+      )
+      .limit(50)) as Array<{
+      specialtyCode: string | null;
+      specialtyName: string | null;
+    }>;
+    const distinct = new Map<string, string | null>();
+    for (const row of rows) {
+      if (row.specialtyCode && !distinct.has(row.specialtyCode)) {
+        distinct.set(row.specialtyCode, row.specialtyName ?? null);
+      }
+    }
+    if (distinct.size === 1) {
+      const [code, name] = [...distinct.entries()].at(0) as [
+        string,
+        string | null,
+      ];
+      return { specialtyCode: code, specialtyName: name };
+    }
+  }
+
+  return { specialtyCode: null, specialtyName: null };
+}
+
+/**
+ * Tope del N+1: la especialidad de cada cita pasada exige un lookup a la
+ * parrilla que la cubría, así que el historial se acota a las 50 más recientes
+ * (ordenadas) en vez de traer 200. Sin `try/catch`: si la DB falla, el error
+ * sube en vez de degradarse a una sugerencia silenciosa de primera vez que
+ * pondría un CUPS equivocado.
+ *
+ * Limitaciones conocidas (no se adivina): entran citas `scheduled` pasadas
+ * aunque el paciente nunca llegara (sin `completed` no hay forma barata de
+ * distinguirlas), y la especialidad es la de la parrilla vigente al consultar,
+ * no necesariamente la de la fecha de la cita.
+ */
+const VISIT_TYPE_HISTORY_LIMIT = 50;
+
+/**
+ * Historial de 12 meses del paciente para el módulo puro: citas pasadas no
+ * canceladas (ni no-show) con la especialidad resuelta desde la parrilla que
+ * cubría cada una. Las atenciones sin profesional vinculado quedan con
+ * especialidad `null` y el módulo puro las ignora en vez de adivinar.
+ */
+async function loadPriorVisitHistory(
+  db: Pick<RbacDatabase, "select">,
+  patientId: string,
+  now: Date
+): Promise<PriorEncounterRef[]> {
+  const since = new Date(now);
+  since.setMonth(since.getMonth() - DEFAULT_FIRST_TIME_WINDOW_MONTHS);
+
+  const rows = (await db
+    .select({
+      durationMinutes: appointment.durationMinutes,
+      practitionerId: appointment.practitionerId,
+      scheduledAt: appointment.scheduledAt,
+      siteId: appointment.siteId,
+    })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.patientId, patientId),
+        gte(appointment.scheduledAt, since),
+        lte(appointment.scheduledAt, now),
+        notInArray(appointment.status, ["cancelled", "no-show"])
+      )
+    )
+    .orderBy(desc(appointment.scheduledAt))
+    .limit(VISIT_TYPE_HISTORY_LIMIT)) as Array<{
+    durationMinutes: number;
+    practitionerId: string | null;
+    scheduledAt: Date;
+    siteId: string;
+  }>;
+
+  const refs: PriorEncounterRef[] = [];
+  for (const row of rows) {
+    let specialtyCode: string | null = null;
+    if (row.practitionerId) {
+      const covering = await resolveCoveringSchedule(db, {
+        durationMinutes: row.durationMinutes,
+        practitionerId: row.practitionerId,
+        scheduledAt: new Date(row.scheduledAt),
+        siteId: row.siteId,
+      });
+      specialtyCode = covering.specialtyCode;
+    }
+    refs.push({ specialtyCode, startedAt: new Date(row.scheduledAt) });
+  }
+  return refs;
+}
+
+/**
+ * Sugiere si la cita es de primera vez o de control mirando el historial de
+ * 12 meses del paciente en la especialidad. Es una sugerencia con motivo: el
+ * wizard la muestra y quien agenda la confirma o la corrige (una remisión por
+ * motivo nuevo es primera vez aunque el paciente viniera el mes pasado).
+ */
+const suggestVisitTypeProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(visitTypeInputSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof visitTypeInputSchema>).patientId
+    )
+  )
+  .output(suggestVisitTypeResponseSchema)
+  .handler(async ({ context, input }) => {
+    if (input.siteId) {
+      await requireSiteAccess(context, input.siteId, PERMISSIONS.PATIENTS_READ);
+    }
+    const now = new Date();
+    const resolved = await resolveVisitTypeSpecialty(context.db, input);
+    const history = await loadPriorVisitHistory(
+      context.db,
+      input.patientId,
+      now
+    );
+    const suggestion = suggestVisitType(history, {
+      now,
+      specialtyCode: resolved.specialtyCode,
+    });
+    return {
+      ...suggestion,
+      specialtyCode: resolved.specialtyCode,
+      specialtyName: resolved.specialtyName,
+    };
+  });
+
+const previewSeriesSchema = z.object({
+  patientId: nonEmptyStringSchema,
+  siteId: nonEmptyStringSchema,
+  practitionerId: nonEmptyStringSchema,
+  typeId: nonEmptyStringSchema.optional(),
+  durationMinutes: z.number().int().min(5).max(480).optional(),
+  startAt: z.coerce.date(),
+  cadence: z.enum(
+    RECURRENCE_CADENCES as unknown as [
+      RecurrenceCadence,
+      ...RecurrenceCadence[],
+    ]
+  ),
+  occurrences: z.number().int().min(2).max(MAX_OCCURRENCES),
+});
+
+const previewSeriesResponseSchema = z.object({
+  durationMinutes: z.number(),
+  matched: z.number(),
+  occurrences: z.array(
+    z.object({
+      available: z.boolean(),
+      issues: z.array(z.object({ code: z.string(), message: z.string() })),
+      scheduledAt: z.date(),
+      seriesIndex: z.number(),
+    })
+  ),
+  summary: z.string(),
+  unmatched: z.number(),
+});
+
+/**
+ * Muestra la serie propuesta ANTES de tocar la agenda: dry-run por ocurrencia
+ * contra el motor (`collectBookingIssues`), con respuesta verde/ámbar por
+ * fecha. El wizard la exige antes de confirmar; `appointments.bookSeries`
+ * reserva después con el mismo núcleo de `appointments.create`. Los issues se
+ * devuelven sanitizados (código + mensaje genérico): el detalle del motor
+ * puede nombrar citas de otros pacientes.
+ */
+// TODO(lote-post): preview con `override` (P3-7 del review): hoy el dry-run no
+// sabe si quien agenda forzará, así que una fecha ámbar no dice si el tope la
+// dejaría pasar; el wizard lo resuelve mostrando el estado del tope aparte.
+const previewSeriesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
+  .input(previewSeriesSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof previewSeriesSchema>).patientId
+    )
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.PATIENTS_READ,
+      (input) => (input as z.infer<typeof previewSeriesSchema>).siteId
+    )
+  )
+  .output(previewSeriesResponseSchema)
+  .handler(async ({ context, input }) => {
+    const { durationMinutes, occurrences: targets } =
+      await resolveSeriesTargets(context.db, input);
+
+    const occurrences: z.infer<
+      typeof previewSeriesResponseSchema
+    >["occurrences"] = [];
+    for (const { scheduledAt, seriesIndex } of targets) {
+      const issues = (
+        await collectBookingIssues(context.db, {
+          durationMinutes,
+          patientId: input.patientId,
+          practitionerId: input.practitionerId,
+          scheduledAt,
+          siteId: input.siteId,
+        })
+      ).map(sanitizeIssueForSeriesDisplay);
+      occurrences.push({
+        available: issues.length === 0,
+        issues,
+        scheduledAt,
+        seriesIndex,
+      });
+    }
+
+    const matched = occurrences.filter((row) => row.available).length;
+    return {
+      durationMinutes,
+      matched,
+      occurrences,
+      summary: describeSeries(matched, occurrences.length),
+      unmatched: occurrences.length - matched,
+    };
+  });
+
+const overbookingStatusResponseSchema = z.object({
+  allowsOverbooking: z.boolean(),
+  existingOverbookingsToday: z.number(),
+  maxPerDay: z.number().nullable(),
+  message: z.string(),
+  remaining: z.number().nullable(),
+  scheduleExists: z.boolean(),
+});
+
+/**
+ * Tope y conteo del día para el diálogo de sobrecupo del drawer (solo
+ * informativa: la decisión real la toma la política en `appointments.create`
+ * vía `override`). Sin PHI: solo conteos.
+ */
+const overbookingStatusProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(
+    z.object({
+      date: z.coerce.date(),
+      practitionerId: nonEmptyStringSchema,
+      siteId: nonEmptyStringSchema,
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(overbookingStatusResponseSchema)
+  .handler(async ({ context, input }) => {
+    // Sonda al mediodía local: lo que importa es el weekday y la vigencia,
+    // no una franja concreta (la decisión por franja la toma la política).
+    const probe = new Date(input.date);
+    probe.setHours(12, 0, 0, 0);
+
+    const { maxPerDay, scheduleExists } = await resolveDayOverbookingLimit(
+      context.db,
+      input.practitionerId,
+      input.siteId,
+      probe
+    );
+    if (!scheduleExists) {
+      return {
+        allowsOverbooking: false,
+        existingOverbookingsToday: 0,
+        maxPerDay: null,
+        message:
+          "El profesional no tiene jornada ese día en esta sede: no hay sobrecupo que abrir.",
+        remaining: null,
+        scheduleExists: false,
+      };
+    }
+
+    const existing = await countOverbookingsToday(
+      context.db,
+      input.practitionerId,
+      input.siteId,
+      probe
+    );
+    if (maxPerDay <= 0) {
+      return {
+        allowsOverbooking: false,
+        existingOverbookingsToday: existing,
+        maxPerDay,
+        message: "Esta parrilla tiene el sobrecupo cerrado (tope 0).",
+        remaining: 0,
+        scheduleExists: true,
+      };
+    }
+    return {
+      allowsOverbooking: true,
+      existingOverbookingsToday: existing,
+      maxPerDay,
+      message: `Sobrecupos del día: ${existing} de ${maxPerDay}.`,
+      remaining: Math.max(0, maxPerDay - existing),
+      scheduleExists: true,
+    };
+  });
+
 export interface SchedulingRouter extends Record<string, AnyRouter> {
   availability: {
     filters: typeof listFiltersProcedure;
@@ -711,12 +1103,15 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
     list: typeof listBlocksProcedure;
     previewImpact: typeof previewBlockImpactProcedure;
   };
+  overbookingStatus: typeof overbookingStatusProcedure;
+  previewSeries: typeof previewSeriesProcedure;
   schedules: {
     create: typeof createScheduleProcedure;
     delete: typeof deleteScheduleProcedure;
     list: typeof listSchedulesProcedure;
     update: typeof updateScheduleProcedure;
   };
+  suggestVisitType: typeof suggestVisitTypeProcedure;
   types: {
     create: typeof createTypeProcedure;
     list: typeof listTypesProcedure;
@@ -725,6 +1120,9 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
 }
 
 export const schedulingRouter: SchedulingRouter = {
+  overbookingStatus: overbookingStatusProcedure,
+  previewSeries: previewSeriesProcedure,
+  suggestVisitType: suggestVisitTypeProcedure,
   availability: {
     filters: listFiltersProcedure,
     search: searchAvailabilityProcedure,

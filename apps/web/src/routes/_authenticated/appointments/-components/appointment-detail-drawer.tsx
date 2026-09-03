@@ -24,6 +24,7 @@ import {
   FileText,
   LogIn,
   Printer,
+  ShieldAlert,
   Stethoscope,
   UserRound,
   X,
@@ -37,10 +38,17 @@ import { printAppointmentReceipt } from "./receipt";
 import type { AppointmentRecord } from "./status-meta";
 import { statusMeta } from "./status-meta";
 
+export interface OverbookPrefill {
+  date: Date;
+  practitionerId: string;
+  siteId: string;
+}
+
 interface AppointmentDetailDrawerProps {
   appointment: AppointmentRecord | null;
   onChanged: () => void;
   onClose: () => void;
+  onOverbook: (prefill: OverbookPrefill) => void;
   onReschedule: (appointment: AppointmentRecord) => void;
 }
 
@@ -53,10 +61,27 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+function toDateInputValue(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function parseDateInputValue(value: string): Date | null {
+  const [year, month, day] = value
+    .split("-")
+    .map((part) => Number.parseInt(part, 10));
+  if (!(year && month && day)) {
+    return null;
+  }
+  return new Date(year, month - 1, day, 12, 0, 0, 0);
+}
+
 export function AppointmentDetailDrawer({
   appointment,
   onChanged,
   onClose,
+  onOverbook,
   onReschedule,
 }: AppointmentDetailDrawerProps) {
   const { hasPermission } = useMyAccess();
@@ -74,9 +99,15 @@ export function AppointmentDetailDrawer({
     }>;
     message: string;
   } | null>(null);
+  // Día cuyo tope se consulta: por defecto el de la cita; el usuario puede
+  // cambiarlo y el conteo se reconsulta (el tope real lo decide la política
+  // por franja al confirmar, esto es solo un estimado del día).
+  const [overbookDay, setOverbookDay] = useState("");
+  const appointmentId = appointment?.id ?? null;
+  const resetScheduledAt = appointment?.scheduledAt ?? null;
 
   useEffect(() => {
-    const resetForAppointment = appointment?.id ?? null;
+    const resetForAppointment = appointmentId;
     if (!resetForAppointment) {
       return;
     }
@@ -85,7 +116,10 @@ export function AppointmentDetailDrawer({
     setNoShowStep(false);
     setNoShowReason("");
     setReleaseInfo(null);
-  }, [appointment?.id]);
+    if (resetScheduledAt) {
+      setOverbookDay(toDateInputValue(new Date(resetScheduledAt)));
+    }
+  }, [appointmentId, resetScheduledAt]);
 
   const status = appointment?.status ?? "";
   const meta = statusMeta(status);
@@ -121,6 +155,36 @@ export function AppointmentDetailDrawer({
     }),
     enabled: Boolean(appointment?.serviceUnitId),
   });
+
+  const canOverride = hasPermission(PERMISSIONS.APPOINTMENTS_OVERRIDE);
+  const showOverbook =
+    canOverride && Boolean(appointment?.practitionerId) && open;
+
+  const overbookProbe =
+    parseDateInputValue(overbookDay) ??
+    (appointment ? new Date(appointment.scheduledAt) : new Date());
+
+  const { data: overbookStatus } = useQuery({
+    ...orpc.scheduling.overbookingStatus.queryOptions({
+      input: {
+        date: overbookProbe,
+        practitionerId: appointment?.practitionerId ?? "",
+        siteId: appointment?.siteId ?? "",
+      },
+    }),
+    enabled: showOverbook,
+  });
+
+  function openOverbookWizard() {
+    if (!(appointment?.practitionerId && appointment)) {
+      return;
+    }
+    onOverbook({
+      date: overbookProbe,
+      practitionerId: appointment.practitionerId,
+      siteId: appointment.siteId,
+    });
+  }
 
   function invalidate() {
     queryClient.invalidateQueries({
@@ -288,6 +352,16 @@ export function AppointmentDetailDrawer({
                 <InfoRow label="Unidad" value={serviceUnit.name} />
               )}
               <InfoRow label="Motivo" value={appointment.reason} />
+              {appointment.seriesId && (
+                <InfoRow
+                  label="Serie"
+                  value={
+                    appointment.seriesIndex
+                      ? `Cita ${appointment.seriesIndex} de la serie`
+                      : "Parte de una serie"
+                  }
+                />
+              )}
               {appointment.notes && (
                 <InfoRow label="Notas" value={appointment.notes} />
               )}
@@ -300,12 +374,49 @@ export function AppointmentDetailDrawer({
             </div>
           </div>
 
+          {showOverbook && (
+            <div className="rounded-sm border border-amber-300 bg-amber-50 p-3.5 dark:border-amber-800 dark:bg-amber-950/40">
+              <p className="mb-1 flex items-center gap-1.5 font-semibold text-xs">
+                <ShieldAlert className="text-amber-600" size={13} />
+                Sobrecupo (solo supervisores y médicos)
+              </p>
+              <p className="mb-1 text-muted-foreground text-xs">
+                {overbookStatus
+                  ? overbookStatus.scheduleExists
+                    ? `Estimado del día: ${overbookStatus.existingOverbookingsToday} de ${overbookStatus.maxPerDay} sobrecupos.`
+                    : overbookStatus.message
+                  : "Consultando el tope del día..."}
+              </p>
+              <p className="mb-2 text-muted-foreground text-xs">
+                El tope real se decide por franja al confirmar en el wizard.
+              </p>
+              <div className="mb-2 space-y-1.5">
+                <Label htmlFor="overbook-day">Día del sobrecupo</Label>
+                <Input
+                  id="overbook-day"
+                  onChange={(event) => setOverbookDay(event.target.value)}
+                  type="date"
+                  value={overbookDay}
+                />
+              </div>
+              <Button
+                className="w-full"
+                onClick={openOverbookWizard}
+                size="sm"
+                variant="outline"
+              >
+                <ShieldAlert size={14} />
+                Agendar sobrecupo este día
+              </Button>
+            </div>
+          )}
+
           {appointment.encounterId && (
             <div className="rounded-sm border border-indigo-200 bg-indigo-50 p-3.5 dark:border-indigo-900 dark:bg-indigo-950/40">
               <p className="mb-1 flex items-center gap-1.5 font-semibold text-xs">
                 <Stethoscope size={13} />
                 Vinculada a una atención clínica
-              </p>
+              </p>{" "}
               <Link
                 className="font-medium text-primary text-sm hover:underline"
                 onClick={onClose}

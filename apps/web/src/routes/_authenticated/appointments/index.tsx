@@ -685,6 +685,29 @@ function AppointmentsPage() {
     setWizard({ appointment, open: true });
   }
 
+  function overbookFromDrawer(prefill: {
+    date: Date;
+    practitionerId: string;
+    siteId: string;
+  }) {
+    // El drawer muestra el estimado del día; el wizard reserva con override
+    // premarcado (patrón deep-link: pre-rellenado, confirmación en el wizard).
+    if (!hasPermission(PERMISSIONS.APPOINTMENTS_OVERRIDE)) {
+      toast.error("No tienes permiso para forzar la agenda.");
+      return;
+    }
+    setSelectedAppointment(null);
+    setWizard({
+      defaults: {
+        date: prefill.date,
+        override: true,
+        practitionerId: prefill.practitionerId,
+        siteId: prefill.siteId || filterSiteId,
+      },
+      open: true,
+    });
+  }
+
   const viewTitle = useMemo(() => {
     if (search.view === "month") {
       return `${MONTH_NAMES[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
@@ -895,6 +918,7 @@ function AppointmentsPage() {
         appointment={selectedAppointment}
         onChanged={() => setSelectedAppointment(null)}
         onClose={() => setSelectedAppointment(null)}
+        onOverbook={overbookFromDrawer}
         onReschedule={rescheduleAppointment}
       />
 

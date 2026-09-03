@@ -78,10 +78,15 @@ export interface AppointmentRecord {
   practitionerId: string | null;
   reason: string;
   scheduledAt: string | Date;
+  /** Serie a la que pertenece la cita, si es parte de una (Lote 4). */
+  seriesId?: string | null;
+  seriesIndex?: number | null;
   serviceUnitId: string | null;
   siteId: string;
   status: string;
   typeId: string | null;
+  /** Primera vez (`first_time`) o control (`follow_up`), si quedó registrado. */
+  visitType?: string | null;
 }
 
 /** Estatus que ocupan un cupo de la agenda (se pintan en el calendario). */

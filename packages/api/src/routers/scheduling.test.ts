@@ -93,6 +93,7 @@ const scheduleRecord = {
   endMinute: 720,
   id: "schedule-id",
   modality: "presencial",
+  overbookingLimitPerDay: 2,
   practitionerId: "practitioner-id",
   serviceUnitId: null,
   siteId: "site-id",
