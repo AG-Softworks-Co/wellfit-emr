@@ -148,7 +148,7 @@ function AppointmentDetailPage() {
                   value: appointment.reason,
                 },
                 {
-                  label: "Notas",
+                  label: "Nota administrativa",
                   value: appointment.notes ?? "—",
                 },
                 {

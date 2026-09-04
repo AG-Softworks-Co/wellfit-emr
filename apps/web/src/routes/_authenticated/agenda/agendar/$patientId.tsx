@@ -8,7 +8,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ibt-his-platform/ui/components/select";
-import { Textarea } from "@ibt-his-platform/ui/components/textarea";
 import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -34,6 +33,7 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { AppointmentNoteField } from "@/components/appointment-note-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { useMyAccess } from "@/hooks/use-my-access";
@@ -645,7 +645,7 @@ function AssignAppointmentPage() {
             >
               <MessageSquare className="text-muted-foreground" size={15} />
               <span className="flex-1 font-medium text-sm">
-                Observaciones de la cita
+                Datos administrativos de la cita
               </span>
               {reason.trim() && (
                 <span className="rounded-sm bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
@@ -679,16 +679,11 @@ function AssignAppointmentPage() {
                   specialtyCode={specialtyCode}
                   value={visitType}
                 />
-                <div className="space-y-1">
-                  <Label htmlFor="booking-notes">Notas (opcional)</Label>
-                  <Textarea
-                    id="booking-notes"
-                    onChange={(event) => setNotes(event.target.value)}
-                    placeholder="Información adicional para el profesional..."
-                    rows={2}
-                    value={notes}
-                  />
-                </div>
+                <AppointmentNoteField
+                  id="booking-notes"
+                  onChange={setNotes}
+                  value={notes}
+                />
                 <SeriesField
                   onChange={setSeries}
                   patientId={patientId}

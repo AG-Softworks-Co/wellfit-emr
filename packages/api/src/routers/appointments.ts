@@ -20,6 +20,7 @@ import {
   cancelPendingNotificationsSafe,
   enqueueNotificationSafe,
 } from "../notifications/enqueue";
+import { appointmentNoteWarning } from "../scheduling/appointment-boundary";
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import { recordAuditEventSafe } from "../security/audit";
 import {
@@ -171,6 +172,63 @@ function buildListWhere(input: z.infer<typeof listAppointmentsSchema>) {
   return conditions.length > 0 ? and(...conditions) : undefined;
 }
 
+/**
+ * Deja constancia cuando una nota de cita parece llevar datos clinicos (R—01).
+ *
+ * No impide guardar. Sirve para que la frontera sea medible: si se cruza a
+ * menudo, el problema no es quien escribe sino que la atencion no esta a mano
+ * cuando hace falta, y eso solo se ve contando.
+ */
+function auditNoteBoundary(
+  context: Parameters<typeof recordAuditEventSafe>[0],
+  options: { appointmentId: string; notes: string | null; patientId: string }
+): void {
+  const warning = appointmentNoteWarning(options.notes ?? null);
+  if (!warning) {
+    return;
+  }
+  recordAuditEventSafe(context, {
+    actionCode: "scheduling.appointment.clinical_note_detected",
+    entityId: options.appointmentId,
+    entityType: "appointment",
+    patientId: options.patientId,
+    reasonCode: warning.signals.map((signal) => signal.code).join(","),
+    // La cita se guarda: el evento registra que la frontera se cruzo, no que la
+    // operacion fallara.
+    resultCode: "success",
+  });
+}
+
+/**
+ * Revisa una nota antes de guardarla.
+ *
+ * La UI la consulta para avisar en el sitio donde se escribe. Es una lectura:
+ * no cambia el contrato de escritura de la cita ni obliga a nada.
+ */
+const checkNoteBoundaryProcedure = permissionProcedure(
+  PERMISSIONS.PATIENTS_READ
+)
+  .input(z.object({ notes: z.string().nullish() }))
+  .output(
+    z.object({
+      signals: z.array(
+        z.object({
+          belongsTo: z.string(),
+          code: z.string(),
+          match: z.string(),
+        })
+      ),
+      warning: z.string().nullable(),
+    })
+  )
+  .handler(({ input }) => {
+    const result = appointmentNoteWarning(input.notes ?? null);
+    return {
+      signals: result?.signals ?? [],
+      warning: result?.message ?? null,
+    };
+  });
+
 const createAppointmentProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_WRITE
 )
@@ -204,6 +262,12 @@ const createAppointmentProcedure = permissionProcedure(
         message: "Failed to create appointment.",
       });
     }
+
+    auditNoteBoundary(context, {
+      appointmentId: created.id,
+      notes: created.notes,
+      patientId: created.patientId,
+    });
 
     return created;
   });
@@ -316,6 +380,14 @@ const updateAppointmentProcedure = permissionProcedure(
     if (!updated) {
       throw new ORPCError("NOT_FOUND", {
         message: "Appointment not found.",
+      });
+    }
+
+    if (data.notes !== undefined) {
+      auditNoteBoundary(context, {
+        appointmentId: updated.id,
+        notes: updated.notes,
+        patientId: updated.patientId,
       });
     }
 
@@ -502,6 +574,7 @@ const checkConflictsProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
 export interface AppointmentsRouter extends Record<string, AnyRouter> {
   cancel: typeof cancelAppointmentProcedure;
   checkConflicts: typeof checkConflictsProcedure;
+  checkNoteBoundary: typeof checkNoteBoundaryProcedure;
   create: typeof createAppointmentProcedure;
   get: typeof getAppointmentProcedure;
   list: typeof listAppointmentsProcedure;
@@ -511,6 +584,7 @@ export interface AppointmentsRouter extends Record<string, AnyRouter> {
 export const appointmentsRouter: AppointmentsRouter = {
   cancel: cancelAppointmentProcedure,
   checkConflicts: checkConflictsProcedure,
+  checkNoteBoundary: checkNoteBoundaryProcedure,
   create: createAppointmentProcedure,
   get: getAppointmentProcedure,
   list: listAppointmentsProcedure,

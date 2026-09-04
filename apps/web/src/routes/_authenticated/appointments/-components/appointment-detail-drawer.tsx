@@ -214,7 +214,9 @@ export function AppointmentDetailDrawer({
           value={modalityLabel(item.modality) ?? "—"}
         />
         <DetailRow label="Motivo" value={item.reason} />
-        {item.notes && <DetailRow label="Observación" value={item.notes} />}
+        {item.notes && (
+          <DetailRow label="Nota administrativa" value={item.notes} />
+        )}
       </dl>
 
       {/* Acciones según estado y permisos */}
