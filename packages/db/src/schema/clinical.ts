@@ -639,6 +639,14 @@ export const encounter = sqliteTable(
     startedAt: requiredTimestamp("started_at"),
     endedAt: timestamp("ended_at"),
     status: text("status").notNull(),
+    /**
+     * Egreso. Se guardan como columnas del episodio porque el alta ocurre una
+     * sola vez y es terminal; el traslado, que puede repetirse, vive en
+     * `encounter_location`. Confundirlos seria romper R—02.
+     */
+    dischargeDestination: text("discharge_destination"),
+    dischargeNote: text("discharge_note"),
+    dischargedBy: text("discharged_by"),
     vidaCode: text("vida_code"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

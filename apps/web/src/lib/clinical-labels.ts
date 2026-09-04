@@ -17,10 +17,17 @@ export const CARE_MODALITY_LABELS: Record<string, string> = {
 };
 
 /** Sexo al nacer (códigos RIPS: `H` hombre, `M` mujer, `I` indeterminado). */
+/**
+ * Sexo al nacer segun el catalogo peruano (`config/master-data`): M/F/I.
+ *
+ * No es la convencion colombiana H/M: con esa tabla, un paciente registrado
+ * como `M` (masculino) se mostraba como «Mujer». La fuente de verdad es el
+ * catalogo, y estas etiquetas deben coincidir con el.
+ */
 export const SEX_AT_BIRTH_LABELS: Record<string, string> = {
-  H: "Hombre",
-  M: "Mujer",
-  I: "Indeterminado",
+  M: "Masculino",
+  F: "Femenino",
+  I: "Intersexual",
 };
 
 export function encounterClassLabel(code: string): string {

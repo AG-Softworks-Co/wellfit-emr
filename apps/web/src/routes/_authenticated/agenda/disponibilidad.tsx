@@ -29,16 +29,15 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
+import { PractitionerSelect } from "@/components/practitioner-select";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 import {
   MODALITY_LABELS,
-  PractitionerSelect,
   SelectSiteNotice,
   ServiceUnitSelect,
   SiteSelect,

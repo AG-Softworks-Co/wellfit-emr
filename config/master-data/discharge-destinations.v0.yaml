@@ -1,0 +1,77 @@
+# IBT HIS Platform — destinos de egreso (v0) — Peru
+#
+# El alta cierra el episodio. Es lo contrario del traslado (R—02): un traslado
+# nunca cierra, un alta siempre lo hace. Confundirlos es exactamente el
+# workaround del legacy que este modelo elimina, asi que ambas operaciones son
+# distintas y ninguna puede hacer el trabajo de la otra.
+#
+# REGLA DE PROCEDENCIA. Los nombres son de uso corriente en la practica
+# asistencial peruana. Los codigos oficiales de condicion de egreso de MINSA no
+# se inventan: `official_code` queda nulo con `PROVISIONAL_REVIEW`. Ver
+# GAP-EGR-001 en docs/regulatory/peru/legal-gaps.md.
+
+version: v0
+country: PE
+legal_validity_note: REVIEW_REQUIRED_FOR_MINSA_DISCHARGE_CODES
+
+destinations:
+  - code: DOMICILIO
+    display_name: Domicilio
+    description: El paciente egresa a su domicilio con indicaciones.
+    requires_note: false
+    requires_referral: false
+    is_death: false
+    default_for_ambulatory: true
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    active: true
+
+  - code: REFERENCIA
+    display_name: Referencia a otro establecimiento
+    description: >-
+      El paciente se deriva a otra IPRESS. Exige registrar la referencia para
+      que el circuito quede trazado y la contrarreferencia pueda volver.
+    requires_note: true
+    requires_referral: true
+    is_death: false
+    default_for_ambulatory: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    active: true
+
+  - code: ALTA_VOLUNTARIA
+    display_name: Alta voluntaria
+    description: >-
+      El paciente decide retirarse contra indicacion medica. Exige nota que
+      deje constancia de la informacion brindada.
+    requires_note: true
+    requires_referral: false
+    is_death: false
+    default_for_ambulatory: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    active: true
+
+  - code: ABANDONO
+    display_name: Abandono del establecimiento
+    description: El paciente se retira sin comunicarlo ni firmar alta.
+    requires_note: true
+    requires_referral: false
+    is_death: false
+    default_for_ambulatory: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    active: true
+
+  - code: FALLECIMIENTO
+    display_name: Fallecimiento
+    description: >-
+      El episodio cierra por deceso. Exige nota y bloquea cualquier registro
+      clinico posterior sobre el episodio.
+    requires_note: true
+    requires_referral: false
+    is_death: true
+    default_for_ambulatory: false
+    official_code: null
+    code_status: PROVISIONAL_REVIEW
+    active: true

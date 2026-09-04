@@ -370,9 +370,67 @@ const censusProcedure = permissionProcedure(PERMISSIONS.CLINICAL_RECORDS_READ)
     };
   });
 
+/**
+ * Historial de clasificaciones de un episodio.
+ *
+ * Devuelve la secuencia completa, no solo la vigente: reclasificar inserta una
+ * nueva evaluacion, y esa progresion (III → I en un deterioro) es lo que hay
+ * que poder leer despues.
+ */
+const triageHistoryProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .input(z.object({ encounterId: idSchema }))
+  .output(
+    z.object({
+      assessments: z.array(
+        z.object({
+          assessedAt: z.date(),
+          assessedByName: z.string().nullable(),
+          id: z.string(),
+          priority: z.string(),
+          priorityLabel: z.string(),
+          reasonText: z.string(),
+          startedCareAt: z.date().nullable(),
+          targetMinutes: z.number().nullable(),
+          vitalsNote: z.string().nullable(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requireEncounterAccess(context, input.encounterId, "read");
+
+    const rows = await context.db
+      .select({
+        assessedAt: triageAssessment.assessedAt,
+        assessedByName: practitioner.fullName,
+        id: triageAssessment.id,
+        priority: triageAssessment.priority,
+        reasonText: triageAssessment.reasonText,
+        startedCareAt: triageAssessment.startedCareAt,
+        vitalsNote: triageAssessment.vitalsNote,
+      })
+      .from(triageAssessment)
+      .leftJoin(practitioner, eq(triageAssessment.assessedBy, practitioner.id))
+      .where(eq(triageAssessment.encounterId, input.encounterId))
+      .orderBy(desc(triageAssessment.assessedAt));
+
+    return {
+      assessments: rows.map((row) => ({
+        ...row,
+        priorityLabel: triageLabel(row.priority),
+        targetMinutes:
+          TRIAGE_LEVELS[row.priority as keyof typeof TRIAGE_LEVELS]
+            ?.targetMinutes ?? null,
+      })),
+    };
+  });
+
 export interface EmergencyRouter extends Record<string, AnyRouter> {
   assessTriage: typeof assessTriageProcedure;
   census: typeof censusProcedure;
+  history: typeof triageHistoryProcedure;
   queue: typeof emergencyQueueProcedure;
   startCare: typeof startCareProcedure;
 }
@@ -380,6 +438,7 @@ export interface EmergencyRouter extends Record<string, AnyRouter> {
 export const emergencyRouter: EmergencyRouter = {
   assessTriage: assessTriageProcedure,
   census: censusProcedure,
+  history: triageHistoryProcedure,
   queue: emergencyQueueProcedure,
   startCare: startCareProcedure,
 };

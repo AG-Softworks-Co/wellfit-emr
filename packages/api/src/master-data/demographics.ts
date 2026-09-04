@@ -493,3 +493,63 @@ export function resetReturnReasonsCache(): void {
 export function listReturnReasons(): ReturnReasonEntry[] {
   return loadReturnReasonsCatalog().reasons.filter((reason) => reason.active);
 }
+
+export const dischargeDestinationSchema = z.object({
+  active: z.boolean(),
+  code: nonEmpty,
+  code_status: nonEmpty,
+  default_for_ambulatory: z.boolean(),
+  description: nonEmpty,
+  display_name: nonEmpty,
+  is_death: z.boolean(),
+  official_code: nonEmpty.nullish(),
+  requires_note: z.boolean(),
+  requires_referral: z.boolean(),
+});
+
+export const dischargeDestinationsCatalogSchema = z.object({
+  country: z.literal("PE"),
+  destinations: z
+    .array(dischargeDestinationSchema)
+    .min(1)
+    .superRefine((items, ctx) => {
+      const defaults = items.filter((item) => item.default_for_ambulatory);
+      if (defaults.length !== 1) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Debe haber exactamente un default_for_ambulatory; hay ${defaults.length}`,
+          path: [],
+        });
+      }
+    }),
+  legal_validity_note: nonEmpty,
+  version: nonEmpty,
+});
+
+export type DischargeDestinationEntry = z.infer<
+  typeof dischargeDestinationSchema
+>;
+
+let dischargeCache: z.infer<typeof dischargeDestinationsCatalogSchema> | null =
+  null;
+
+export function parseDischargeDestinationsCatalog(text: string) {
+  const result = dischargeDestinationsCatalogSchema.safeParse(YAML.parse(text));
+  if (!result.success) {
+    throw new Error(
+      `Catalogo de destinos de egreso invalido: ${z.prettifyError(result.error)}`
+    );
+  }
+  return result.data;
+}
+
+export function resetDischargeDestinationsCache(): void {
+  dischargeCache = null;
+}
+
+export function listDischargeDestinations(): DischargeDestinationEntry[] {
+  dischargeCache ??= parseDischargeDestinationsCatalog(
+    readFileSync(join(CONFIG_DIR, "discharge-destinations.v0.yaml"), "utf8")
+  );
+  return dischargeCache.destinations.filter((item) => item.active);
+}

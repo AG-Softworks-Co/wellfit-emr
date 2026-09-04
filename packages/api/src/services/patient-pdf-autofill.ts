@@ -868,7 +868,7 @@ Reglas críticas:
 
 Catálogos de referencia disponibles:
 - Tipos de documento: ${params.documentTypeCatalog.join("; ") || "CC, CE, PA, RC, TI, PEP, PPT, NIT"}
-- Sexo: ${params.sexCatalog.join("; ") || "H: Hombre; M: Mujer; I: Indeterminado"}
+- Sexo: ${params.sexCatalog.join("; ") || "M: Masculino; F: Femenino; I: Intersexual"}
 - Zona: ${params.zoneCatalog.join("; ") || "01: Rural; 02: Urbano"}
 
 Archivo: ${params.fileName || "documento.pdf"}

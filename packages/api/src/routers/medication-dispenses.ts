@@ -1,4 +1,5 @@
 import {
+  encounter,
   medicationDispense,
   medicationOrder,
   medicationReturn,
@@ -97,10 +98,12 @@ const dispenseProcedure = permissionProcedure(
     const [order] = await context.db
       .select({
         encounterId: medicationOrder.encounterId,
+        encounterStatus: encounter.status,
         id: medicationOrder.id,
         patientId: medicationOrder.patientId,
       })
       .from(medicationOrder)
+      .innerJoin(encounter, eq(medicationOrder.encounterId, encounter.id))
       .where(eq(medicationOrder.id, input.medicationOrderId))
       .limit(1);
 
@@ -111,6 +114,17 @@ const dispenseProcedure = permissionProcedure(
     }
 
     await requireEncounterAccess(context, order.encounterId, "write");
+
+    // Dispensar sobre un episodio ya cerrado dataria la entrega fuera de la
+    // atencion que la justifica. La devolucion si se permite despues del alta:
+    // el paciente devuelve lo que no usara, y prohibirlo empujaria a no
+    // registrarla.
+    if (order.encounterStatus === "finished") {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "El episodio ya fue cerrado: no se puede dispensar sobre un alta registrada.",
+      });
+    }
 
     const [dispenser] = await context.db
       .select({ id: practitioner.id })

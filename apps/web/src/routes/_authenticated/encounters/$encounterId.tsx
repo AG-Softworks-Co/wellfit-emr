@@ -28,17 +28,19 @@ import {
   FileCheck,
   FileText,
   FlaskConical,
+  LogOut,
   Mail,
+  PackageCheck,
   Paperclip,
   Pill,
   ReceiptText,
   RefreshCw,
   Scissors,
+  Siren,
   Stethoscope,
   Syringe,
   Trash2,
   Users,
-  XCircle,
 } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -60,6 +62,7 @@ import { ClinicalDocumentsTab } from "./-components/clinical-documents-tab";
 import { ConsentsTab } from "./-components/consents-tab";
 import { DiagnosesTab } from "./-components/diagnoses-tab";
 import { DiagnosticReportsTab } from "./-components/diagnostic-reports-tab";
+import { DischargeTab } from "./-components/discharge-tab";
 import { EncounterParticipantsTab } from "./-components/encounter-participants-tab";
 import { EvolutionTab } from "./-components/evolution-tab";
 import { IncapacityCertificatesTab } from "./-components/incapacity-certificates-tab";
@@ -68,8 +71,10 @@ import { LocationTimelineTab } from "./-components/location-timeline-tab";
 import { MedicationAdministrationsTab } from "./-components/medication-administrations-tab";
 import { MedicationOrdersTab } from "./-components/medication-orders-tab";
 import { ObservationsTab } from "./-components/observations-tab";
+import { PharmacyTab } from "./-components/pharmacy-tab";
 import { ProceduresTab } from "./-components/procedures-tab";
 import { ServiceRequestsTab } from "./-components/service-requests-tab";
+import { TriageTab } from "./-components/triage-tab";
 
 const TABS = [
   { id: "diagnoses", label: "Diagnósticos", icon: Activity },
@@ -78,10 +83,13 @@ const TABS = [
   { id: "procedures", label: "Procedimientos", icon: Scissors },
   { id: "evolution", label: "Evolución", icon: FileText },
   { id: "participants", label: "Participantes", icon: Users },
+  { id: "triage", label: "Triaje", icon: Siren },
   { id: "locations", label: "Recorrido", icon: BedDouble },
+  { id: "discharge", label: "Alta", icon: LogOut },
   { id: "billingItems", label: "Facturación", icon: ReceiptText },
   { id: "medicationOrders", label: "Medicamentos", icon: Pill },
   { id: "medicationAdministrations", label: "Administraciones", icon: Syringe },
+  { id: "pharmacy", label: "Farmacia", icon: PackageCheck },
   { id: "serviceRequests", label: "Órdenes", icon: FlaskConical },
   { id: "diagnosticReports", label: "Informes", icon: ClipboardList },
   { id: "clinicalDocuments", label: "Documentos", icon: FileText },
@@ -153,16 +161,6 @@ function EncounterDetailPage() {
     enabled: !!encounter?.patientId,
   });
 
-  const closeMutation = useMutation({
-    ...orpc.encounters.close.mutationOptions(),
-    onSuccess: () => {
-      toast.success("Atención cerrada correctamente");
-    },
-    onError: (error: Error) => {
-      toast.error(`Error al cerrar: ${error.message}`);
-    },
-  });
-
   const deleteMutation = useMutation({
     ...orpc.encounters.delete.mutationOptions(),
     onSuccess: () => {
@@ -176,14 +174,6 @@ function EncounterDetailPage() {
       toast.error(error.message || "Error al eliminar atención");
     },
   });
-
-  function handleClose() {
-    closeMutation.mutate({
-      id: encounterId,
-      endedAt: new Date(),
-      status: "finished",
-    });
-  }
 
   function setTab(tabId: string) {
     navigate({ search: (prev) => ({ ...prev, tab: tabId }) });
@@ -221,13 +211,12 @@ function EncounterDetailPage() {
             <div className="flex items-center gap-2">
               {encounter.status === "in-progress" && (
                 <Button
-                  disabled={closeMutation.isPending}
-                  onClick={handleClose}
+                  onClick={() => setTab("discharge")}
                   size="sm"
                   variant="destructive"
                 >
-                  <XCircle size={14} />
-                  {closeMutation.isPending ? "Cerrando..." : "Cerrar atención"}
+                  <LogOut size={14} />
+                  <span className="ml-1.5">Dar de alta</span>
                 </Button>
               )}
               <Button
@@ -498,6 +487,22 @@ function EncounterDetailPage() {
             <EvolutionTab
               encounterId={encounterId}
               patientId={encounter?.patientId ?? ""}
+            />
+          </TabsPanel>
+          <TabsPanel value="triage">
+            <TriageTab encounterId={encounterId} />
+          </TabsPanel>
+          <TabsPanel value="pharmacy">
+            <PharmacyTab
+              encounterId={encounterId}
+              encounterStatus={encounter?.status ?? ""}
+            />
+          </TabsPanel>
+          <TabsPanel value="discharge">
+            <DischargeTab
+              encounterId={encounterId}
+              endedAt={encounter?.endedAt ?? null}
+              status={encounter?.status ?? ""}
             />
           </TabsPanel>
           <TabsPanel value="locations">

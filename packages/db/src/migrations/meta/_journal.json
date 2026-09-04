@@ -78,6 +78,13 @@
       "when": 1788553268800,
       "tag": "0010_military_bug",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1788554444957,
+      "tag": "0011_amazing_frank_castle",
+      "breakpoints": true
     }
   ]
 }

@@ -632,9 +632,9 @@ function PatientForm({
                       <SelectValue placeholder="Seleccione..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="H">Hombre</SelectItem>
-                      <SelectItem value="M">Mujer</SelectItem>
-                      <SelectItem value="I">Indeterminado</SelectItem>
+                      <SelectItem value="M">Masculino</SelectItem>
+                      <SelectItem value="F">Femenino</SelectItem>
+                      <SelectItem value="I">Intersexual</SelectItem>
                     </SelectContent>
                   </Select>
                   {field.state.meta.errors.map((error) => (

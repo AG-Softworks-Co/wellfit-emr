@@ -113,9 +113,9 @@ const DOC_TYPE_LABELS: Record<string, string> = {
 };
 
 const SEX_AT_BIRTH_LABELS: Record<string, string> = {
-  H: "Hombre",
-  M: "Mujer",
-  I: "Indeterminado",
+  M: "Masculino",
+  F: "Femenino",
+  I: "Intersexual",
 };
 
 function isPatientTabId(value: unknown): value is PatientTabId {
@@ -464,9 +464,9 @@ function EditPatientForm({
                       <SelectValue placeholder="Seleccione..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="H">Hombre</SelectItem>
-                      <SelectItem value="M">Mujer</SelectItem>
-                      <SelectItem value="I">Indeterminado</SelectItem>
+                      <SelectItem value="M">Masculino</SelectItem>
+                      <SelectItem value="F">Femenino</SelectItem>
+                      <SelectItem value="I">Intersexual</SelectItem>
                     </SelectContent>
                   </Select>
                   {field.state.meta.errors.map((error) => (

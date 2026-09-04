@@ -24,6 +24,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { PageHeader } from "@/components/page-header";
+import { PractitionerSelect } from "@/components/practitioner-select";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
@@ -34,7 +35,6 @@ import {
   formatDateShort,
   formatTime,
   MODALITY_LABELS,
-  PractitionerSelect,
   SelectSiteNotice,
   ServiceUnitSelect,
   SiteSelect,

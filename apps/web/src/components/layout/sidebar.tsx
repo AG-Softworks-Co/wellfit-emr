@@ -3,6 +3,8 @@ import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   Archive,
+  ArrowLeftRight,
+  BedDouble,
   BellRing,
   Calendar,
   CalendarCheck2,
@@ -22,13 +24,11 @@ import {
   Gavel,
   Home,
   Landmark,
-  ArrowLeftRight,
-  BedDouble,
   Mail,
-  PackageX,
   MapPin,
   MessageSquare,
   Network,
+  PackageX,
   Paperclip,
   Pill,
   ScrollText,
