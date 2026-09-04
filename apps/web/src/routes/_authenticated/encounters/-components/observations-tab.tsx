@@ -10,12 +10,14 @@ import {
 } from "@ibt-his-platform/ui/components/select";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, X } from "lucide-react";
+import { History, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { CorrectionReasonField } from "@/components/correction-reason-field";
 import { DataTable } from "@/components/data-table";
+import { RecordHistoryDialog } from "@/components/record-history-dialog";
 import { orpc } from "@/utils/orpc";
 
 const observationSchema = z.object({
@@ -39,6 +41,8 @@ export function ObservationsTab({
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [changeReason, setChangeReason] = useState("");
+  const [historyId, setHistoryId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     ...orpc.clinicalRecords.listObservations.queryOptions({
@@ -66,6 +70,7 @@ export function ObservationsTab({
   const update = useMutation({
     ...orpc.clinicalRecords.updateObservation.mutationOptions(),
     onSuccess: () => {
+      setChangeReason("");
       toast.success("Observación actualizada");
       setShowForm(false);
       setEditingId(null);
@@ -93,6 +98,7 @@ export function ObservationsTab({
     onSubmit: async ({ value }) => {
       if (editingId) {
         await update.mutateAsync({
+          changeReason,
           id: editingId,
           observationType: value.observationType,
           code: value.code || null,
@@ -170,16 +176,26 @@ export function ObservationsTab({
     {
       header: "",
       accessor: (row: NonNullable<typeof data>[0]) => (
-        <Button
-          aria-label="Editar observación"
-          onClick={() => startEdit(row)}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Pencil size={12} />
-        </Button>
+        <div className="flex gap-0.5">
+          <Button
+            aria-label="Editar observación"
+            onClick={() => startEdit(row)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Pencil size={12} />
+          </Button>
+          <Button
+            aria-label="Ver historial"
+            onClick={() => setHistoryId(row.id)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <History size={12} />
+          </Button>
+        </div>
       ),
-      className: "w-16",
+      className: "w-24",
     },
   ];
 
@@ -366,6 +382,13 @@ export function ObservationsTab({
             )}
           </form.Field>
 
+          {editingId ? (
+            <CorrectionReasonField
+              onChange={setChangeReason}
+              value={changeReason}
+            />
+          ) : null}
+
           <div className="flex items-end gap-2">
             <form.Subscribe
               selector={(state) => ({
@@ -412,6 +435,18 @@ export function ObservationsTab({
         emptyTitle="Sin observaciones"
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
+      />
+
+      <RecordHistoryDialog
+        entityId={historyId}
+        entityType="observation"
+        onOpenChange={(open) => {
+          if (!open) {
+            setHistoryId(null);
+          }
+        }}
+        open={historyId !== null}
+        title="Historial de la observación"
       />
     </div>
   );

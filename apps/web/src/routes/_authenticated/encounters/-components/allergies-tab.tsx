@@ -11,12 +11,14 @@ import {
 } from "@ibt-his-platform/ui/components/select";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, X } from "lucide-react";
+import { History, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { CorrectionReasonField } from "@/components/correction-reason-field";
 import { DataTable } from "@/components/data-table";
+import { RecordHistoryDialog } from "@/components/record-history-dialog";
 import { orpc } from "@/utils/orpc";
 
 const allergySchema = z.object({
@@ -32,6 +34,8 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [changeReason, setChangeReason] = useState("");
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const [practitionerSearch, setPractitionerSearch] = useState("");
 
   const { data, isLoading } = useQuery({
@@ -70,6 +74,7 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
   const update = useMutation({
     ...orpc.clinicalRecords.updateAllergy.mutationOptions(),
     onSuccess: () => {
+      setChangeReason("");
       toast.success("Alergia actualizada");
       setShowForm(false);
       setEditingId(null);
@@ -95,6 +100,7 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
     onSubmit: async ({ value }) => {
       if (editingId) {
         await update.mutateAsync({
+          changeReason,
           id: editingId,
           substanceCode: value.substanceCode,
           codeSystem: value.codeSystem,
@@ -158,16 +164,26 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
     {
       header: "",
       accessor: (row: NonNullable<typeof data>[0]) => (
-        <Button
-          aria-label="Editar alergia"
-          onClick={() => startEdit(row)}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Pencil size={12} />
-        </Button>
+        <div className="flex gap-0.5">
+          <Button
+            aria-label="Editar alergia"
+            onClick={() => startEdit(row)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Pencil size={12} />
+          </Button>
+          <Button
+            aria-label="Ver historial"
+            onClick={() => setHistoryId(row.id)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <History size={12} />
+          </Button>
+        </div>
       ),
-      className: "w-16",
+      className: "w-24",
     },
   ];
 
@@ -333,6 +349,13 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
             )}
           </form.Field>
 
+          {editingId ? (
+            <CorrectionReasonField
+              onChange={setChangeReason}
+              value={changeReason}
+            />
+          ) : null}
+
           <div className="flex items-end gap-2">
             <form.Subscribe
               selector={(state) => ({
@@ -379,6 +402,18 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
         emptyTitle="Sin alergias"
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
+      />
+
+      <RecordHistoryDialog
+        entityId={historyId}
+        entityType="allergy_intolerance"
+        onOpenChange={(open) => {
+          if (!open) {
+            setHistoryId(null);
+          }
+        }}
+        open={historyId !== null}
+        title="Historial de la alergia"
       />
     </div>
   );

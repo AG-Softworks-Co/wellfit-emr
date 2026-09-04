@@ -45,7 +45,8 @@ export function isAuditChainProjection(projection: unknown): boolean {
 
 function createLimitSelect<T>(rows: T[]) {
   const limit = mock(async () => rows);
-  const where = mock(() => ({ limit }));
+  const orderBy = mock(() => ({ limit }));
+  const where = mock(() => ({ limit, orderBy }));
   const innerJoin = mock(() => ({ where }));
   const from = mock(() => ({ innerJoin, where }));
   return { from };
@@ -147,6 +148,12 @@ function resolveSelectMock(
     });
   }
 
+  // Cadena de revisiones de un registro clinico: sin revisiones previas, la
+  // siguiente es la numero 1. Es el estado que ve un `create`.
+  if (projectionHasKeys(projection, ["hashSha256", "revisionNo"])) {
+    return createLimitSelect([]);
+  }
+
   if (projectionHasKeys(projection, ["organizationId"])) {
     return createSiteOrganizationSelect(options.siteOrganizationId);
   }
@@ -235,9 +242,20 @@ export function createAuthorizationAwareDb<T extends object>(
 
   const insert = createAuditAwareInsert(originalInsert);
 
-  return {
+  const result = {
     ...db,
     insert,
+    /**
+     * Ejecuta la devolucion de llamada con el mismo doble.
+     *
+     * Los routers escriben la fila y su revision dentro de una transaccion. Aqui
+     * no se simula el rollback — eso lo cubren las pruebas de integracion contra
+     * SQLite real; lo que este doble necesita es que `tx` sea utilizable.
+     */
+    transaction:
+      (db as { transaction?: Context["db"]["transaction"] }).transaction ??
+      ((<R>(callback: (tx: unknown) => Promise<R>): Promise<R> =>
+        callback(result)) as unknown as Context["db"]["transaction"]),
     select,
     selectDistinct:
       ((db as { selectDistinct?: Context["db"]["selectDistinct"] })
@@ -245,7 +263,9 @@ export function createAuthorizationAwareDb<T extends object>(
       createPatientCareSiteLinksSelectDistinct(
         options?.careLinks ?? [{ organizationId: siteOrganizationId, siteId }]
       ),
-  } as T & Pick<Context["db"], "select" | "selectDistinct">;
+  } as T & Pick<Context["db"], "select" | "selectDistinct" | "transaction">;
+
+  return result;
 }
 
 /** Patient row lookup + horizontal-scope `selectDistinct` (default: no care sites). */

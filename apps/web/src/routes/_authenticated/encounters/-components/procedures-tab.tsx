@@ -11,12 +11,14 @@ import {
 } from "@ibt-his-platform/ui/components/select";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, X } from "lucide-react";
+import { History, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { CorrectionReasonField } from "@/components/correction-reason-field";
 import { DataTable } from "@/components/data-table";
+import { RecordHistoryDialog } from "@/components/record-history-dialog";
 import { orpc } from "@/utils/orpc";
 
 const procedureSchema = z.object({
@@ -37,6 +39,8 @@ export function ProceduresTab({
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [changeReason, setChangeReason] = useState("");
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const [cupsSearch, setCupsSearch] = useState("");
   const [performerSearch, setPerformerSearch] = useState("");
 
@@ -86,6 +90,7 @@ export function ProceduresTab({
   const update = useMutation({
     ...orpc.clinicalRecords.updateProcedure.mutationOptions(),
     onSuccess: () => {
+      setChangeReason("");
       toast.success("Procedimiento actualizado");
       setShowForm(false);
       setEditingId(null);
@@ -110,6 +115,7 @@ export function ProceduresTab({
     onSubmit: async ({ value }) => {
       if (editingId) {
         await update.mutateAsync({
+          changeReason,
           id: editingId,
           cupsCode: value.cupsCode,
           description: value.description,
@@ -175,16 +181,26 @@ export function ProceduresTab({
     {
       header: "",
       accessor: (row: NonNullable<typeof data>[0]) => (
-        <Button
-          aria-label="Editar procedimiento"
-          onClick={() => startEdit(row)}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Pencil size={12} />
-        </Button>
+        <div className="flex gap-0.5">
+          <Button
+            aria-label="Editar procedimiento"
+            onClick={() => startEdit(row)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Pencil size={12} />
+          </Button>
+          <Button
+            aria-label="Ver historial"
+            onClick={() => setHistoryId(row.id)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <History size={12} />
+          </Button>
+        </div>
       ),
-      className: "w-16",
+      className: "w-24",
     },
   ];
 
@@ -342,6 +358,13 @@ export function ProceduresTab({
             )}
           </form.Field>
 
+          {editingId ? (
+            <CorrectionReasonField
+              onChange={setChangeReason}
+              value={changeReason}
+            />
+          ) : null}
+
           <div className="flex items-end gap-2">
             <form.Subscribe
               selector={(state) => ({
@@ -389,6 +412,18 @@ export function ProceduresTab({
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
         rowIdExtractor={(row) => `rips-procedure-${row.id}`}
+      />
+
+      <RecordHistoryDialog
+        entityId={historyId}
+        entityType="procedure_record"
+        onOpenChange={(open) => {
+          if (!open) {
+            setHistoryId(null);
+          }
+        }}
+        open={historyId !== null}
+        title="Historial del procedimiento"
       />
     </div>
   );

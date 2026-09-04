@@ -879,6 +879,71 @@ export const procedureRecord = sqliteTable(
   ]
 );
 
+/**
+ * Historial inmutable de los registros clinicos estructurados (R—07).
+ *
+ * Un diagnostico se corregia con UPDATE y el valor anterior desaparecia. Aqui
+ * cada estado queda guardado con su motivo, su autor y un hash que enlaza con
+ * la revision anterior: se puede reconstruir que decia la historia en cualquier
+ * momento, y una edicion retroactiva rompe la cadena de forma detectable.
+ *
+ * La fila viva (`diagnosis`, `observation`, `procedure_record`) sigue siendo la
+ * proyeccion actual y conserva su `id`, para no invalidar las referencias que
+ * ya apuntan a ella desde prescripciones y facturacion.
+ */
+export const clinicalRecordRevision = sqliteTable(
+  "clinical_record_revision",
+  {
+    id: text("id").primaryKey(),
+    entityType: text("entity_type", {
+      enum: [
+        "diagnosis",
+        "observation",
+        "procedure_record",
+        "allergy_intolerance",
+      ],
+    }).notNull(),
+    entityId: text("entity_id").notNull(),
+    /** Episodio al que pertenece, para leer la historia por atencion. */
+    encounterId: text("encounter_id").references(() => encounter.id, {
+      onDelete: "cascade",
+    }),
+    patientId: text("patient_id")
+      .notNull()
+      .references(() => patient.id, { onDelete: "cascade" }),
+    revisionNo: integer("revision_no").notNull(),
+    /** Campos que cambiaron respecto de la revision anterior, separados por coma. */
+    changedFields: text("changed_fields"),
+    /** Obligatorio a partir de la segunda revision: por que se corrige. */
+    changeReason: text("change_reason"),
+    payloadJson: jsonText<JsonRecord>("payload_json").notNull(),
+    hashSha256: text("hash_sha256").notNull(),
+    previousHashSha256: text("previous_hash_sha256"),
+    authorUserId: text("author_user_id")
+      .notNull()
+      .references(() => user.id),
+    authorPractitionerId: text("author_practitioner_id").references(
+      () => practitioner.id
+    ),
+    occurredAt: requiredTimestamp("occurred_at"),
+  },
+  (table) => [
+    uniqueIndex("clinical_record_revision_unique_idx").on(
+      table.entityType,
+      table.entityId,
+      table.revisionNo
+    ),
+    index("clinical_record_revision_entity_idx").on(
+      table.entityType,
+      table.entityId
+    ),
+    index("clinical_record_revision_encounter_idx").on(
+      table.encounterId,
+      table.occurredAt
+    ),
+  ]
+);
+
 export const medicationOrder = sqliteTable(
   "medication_order",
   {
