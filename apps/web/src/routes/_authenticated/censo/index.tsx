@@ -8,7 +8,7 @@ import {
 } from "@ibt-his-platform/ui/components/card";
 import { Label } from "@ibt-his-platform/ui/components/label";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, BedDouble, Stethoscope } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -37,6 +37,7 @@ export const Route = createFileRoute("/_authenticated/censo/")({
 
 function CensusPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [siteId, setSiteId] = useState("");
 
   const { data: sites } = useQuery(
@@ -57,16 +58,27 @@ function CensusPage() {
   const startCare = useMutation({
     ...orpc.emergency.startCare.mutationOptions(),
     onError: (error: Error) => toast.error(error.message),
-    onSuccess: () => {
-      toast.success("Atención iniciada");
+    onSuccess: (_result, variables) => {
       queryClient.invalidateQueries();
+      toast.success("Atención iniciada");
+      // Iniciar la atención lleva al episodio. Quedarse en la cola obliga a
+      // buscar al paciente otra vez, que es justo lo que la pantalla evita.
+      navigate({
+        params: { encounterId: variables.encounterId },
+        search: { tab: "summary" },
+        to: "/encounters/$encounterId",
+      });
     },
   });
 
   const units = census.data?.units ?? [];
   const occupiedTotal = units.reduce((sum, unit) => sum + unit.occupied, 0);
   const capacityTotal = units.reduce((sum, unit) => sum + unit.capacity, 0);
-  const entries = queue.data?.entries ?? [];
+  const allEntries = queue.data?.entries ?? [];
+  // Dos listas, no una con distintivos: quien espera y quien ya está siendo
+  // atendido son dos problemas distintos para quien mira la pantalla.
+  const entries = allEntries.filter((entry) => entry.startedCareAt === null);
+  const inCare = allEntries.filter((entry) => entry.startedCareAt !== null);
   const breached = queue.data?.breachedCount ?? 0;
 
   return (
@@ -200,8 +212,8 @@ function CensusPage() {
                     </Badge>
                   ) : null}
                 </div>
-                {entry.startedCareAt ? null : (
-                  <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex gap-2">
+                  {entry.startedCareAt ? null : (
                     <Button
                       disabled={startCare.isPending}
                       onClick={() =>
@@ -211,18 +223,59 @@ function CensusPage() {
                     >
                       Iniciar atención
                     </Button>
+                  )}
+                  <Link
+                    className="inline-flex h-7 items-center rounded-sm border px-2.5 font-medium text-xs hover:bg-muted"
+                    params={{ encounterId: entry.encounterId }}
+                    search={{ tab: "summary" }}
+                    to="/encounters/$encounterId"
+                  >
+                    Abrir episodio
+                  </Link>
+                </div>
+              </div>
+            ))}
+            {inCare.length > 0 ? (
+              <div className="space-y-2 border-t pt-3">
+                <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+                  En atención · {inCare.length}
+                </p>
+                {inCare.map((entry) => (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-emerald-200 bg-emerald-50/40 px-3 py-2 dark:border-emerald-900 dark:bg-emerald-950/20"
+                    key={entry.id}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-sm">
+                          {entry.patientName ?? "Paciente"}
+                        </span>
+                        <TriageBadge
+                          priority={entry.priority}
+                          showLabel={false}
+                        />
+                      </div>
+                      <p className="mt-0.5 text-muted-foreground text-xs tabular-nums">
+                        Esperó {formatStay(entry.waitedMinutes)} · atendido
+                        desde{" "}
+                        {new Date(entry.startedCareAt ?? "").toLocaleTimeString(
+                          "es-PE",
+                          { hour: "2-digit", minute: "2-digit" }
+                        )}
+                      </p>
+                    </div>
                     <Link
-                      className="inline-flex h-7 items-center rounded-sm border px-2.5 font-medium text-xs hover:bg-muted"
+                      className="inline-flex h-7 shrink-0 items-center rounded-sm border px-2.5 font-medium text-xs hover:bg-muted"
                       params={{ encounterId: entry.encounterId }}
-                      search={{ tab: "locations" }}
+                      search={{ tab: "summary" }}
                       to="/encounters/$encounterId"
                     >
                       Abrir episodio
                     </Link>
                   </div>
-                )}
+                ))}
               </div>
-            ))}
+            ) : null}
           </CardContent>
         </Card>
 
