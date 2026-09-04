@@ -1,0 +1,88 @@
+# IBT HIS Platform — motivos de devolucion de medicamento (v0)
+#
+# Regla R—03 del contrato de integridad: **la devolucion exige causa clinica**.
+#
+# Este catalogo es donde esa regla vive como dato, no como politica. No existe
+# —y no debe existir— una causal de naturaleza administrativa: ni
+# «reagendamiento», ni «cambio de cita», ni «cierre de episodio». Si alguien
+# pide agregarla, el requerimiento va al comite de modelo (G—01): lo que hay
+# detras es casi siempre un traslado mal modelado, y la solucion es arreglar el
+# traslado, no abrir la puerta.
+#
+# `wasteful: true` marca los motivos que terminan en destruccion y por tanto
+# cuentan como desperdicio medible. Es el numerador del KPI principal del
+# proyecto.
+
+version: v0
+country: PE
+rule_ref: R-03
+policy: NO_ADMINISTRATIVE_CAUSE
+
+reasons:
+  - code: SUSPENSION_MEDICA
+    display_name: Suspensión médica
+    description: El prescriptor suspende el tratamiento.
+    requires_note: true
+    default_destination: restock
+    wasteful: false
+    active: true
+
+  - code: CAMBIO_DOSIS
+    display_name: Cambio de dosis o esquema
+    description: Se reemplaza por una presentación o dosis distinta.
+    requires_note: true
+    default_destination: restock
+    wasteful: false
+    active: true
+
+  - code: REACCION_ADVERSA
+    display_name: Reacción adversa
+    description: Suspensión por evento adverso atribuido al medicamento.
+    requires_note: true
+    default_destination: destroy
+    wasteful: true
+    active: true
+
+  - code: ALTA_PACIENTE
+    display_name: Alta del paciente
+    description: El paciente egresa antes de consumir lo dispensado.
+    requires_note: false
+    default_destination: restock
+    wasteful: false
+    active: true
+
+  - code: FALLECIMIENTO
+    display_name: Fallecimiento del paciente
+    description: Cese de la indicación por deceso.
+    requires_note: false
+    default_destination: restock
+    wasteful: false
+    active: true
+
+  - code: RECHAZO_PACIENTE
+    display_name: Rechazo del paciente
+    description: El paciente no acepta la administración.
+    requires_note: true
+    default_destination: restock
+    wasteful: false
+    active: true
+
+  - code: ERROR_DISPENSACION
+    display_name: Error de dispensación
+    description: >-
+      Se dispensó un producto, dosis o paciente equivocado. Se devuelve y se
+      registra como incidente de seguridad.
+    requires_note: true
+    default_destination: restock
+    wasteful: false
+    active: true
+
+  - code: DETERIORO_O_VENCIMIENTO
+    display_name: Deterioro o vencimiento
+    description: >-
+      El producto perdió condiciones de uso: cadena de frío rota, envase
+      dañado o fecha de vencimiento superada.
+    requires_note: true
+    default_destination: destroy
+    wasteful: true
+    active: true

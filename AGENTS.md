@@ -200,6 +200,17 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-01 — Ciclo de medicamento: dispensación y devolución tipificada
+
+- **Cierra el hueco más caro de la auditoría.** El modelo tenía prescripción y administración, pero **no existía la dispensación**, así que tampoco la devolución, ni el lote, ni motivo tipificado. El KPI principal del proyecto —«−90 % de medicamento desechado»— no tenía de dónde salir.
+- **`medication_dispense` cuelga de la orden y del episodio**, nunca de la cita: por eso sobrevive al traslado y desaparece la devolución administrativa del legacy. El episodio se toma de la orden, **no del input**, para que nadie pueda anclar una dispensación a un episodio distinto del que la prescribió.
+- **R—03 vive en el dato, no en la política.** `config/master-data/medication-return-reasons.v0.yaml` declara ocho causas, **todas clínicas**. Y el esquema Zod **rechaza el catálogo entero** si alguien añade una causal con «reagendamiento», «cambio de cita», «cierre de episodio» o «administrativ» en el código o el nombre — probado en ambos campos.
+- **Devolver no es desperdiciar.** `destination` separa lo que vuelve a stock de lo que se destruye, y solo lo segundo cuenta como pérdida. Contar un reintegro intacto inflaría el KPI y ocultaría el problema real. El destino por defecto lo fija el catálogo: destruir o reintegrar no es preferencia de quien registra.
+- **Costos en céntimos** (`unit_cost_cents`, entero) para no arrastrar decimales; se presentan en soles. Sin el costo unitario el KPI se expresaría en unidades y el argumento económico se perdería.
+- **Pantalla `/desperdicio`**: desechado en soles, reintegrado en unidades, desglose por causa ordenado por costo, y un contador de «por causa administrativa» fijo en **0** con la explicación de por qué — el catálogo no admite esa causal.
+- Lógica pura con 16 tests, incluido el que fija la regla: una devolución por `REAGENDAMIENTO` se rechaza con el mensaje que dice que solo se admiten causas clínicas.
+- Verificado sembrando el ciclo: **S/ 158,00 desechados, 12 unidades reintegradas, 0 por causa administrativa.**
+
 ### 2026-09-01 — Censo hospitalario y triaje de emergencia
 
 - **Consola operativa `/censo`**: ocupación por servicio y cola de emergencia en una pantalla. Se apoya en el historial de ubicación —los tramos abiertos dicen quién está ingresado y en qué cama—, así que existe gracias a la migración `0008` y no habría sido posible antes.

@@ -21,6 +21,7 @@ import { ihceBundlesRouter } from "./ihce-bundles";
 import { incapacityCertificatesRouter } from "./incapacity-certificates";
 import { interconsultationsRouter } from "./interconsultations";
 import { masterDataRouter } from "./master-data";
+import { medicationDispensesRouter } from "./medication-dispenses";
 import { medicationOrdersRouter } from "./medication-orders";
 import { notificationsRouter } from "./notifications";
 import { patientContactsRouter } from "./patient-contacts";
@@ -68,6 +69,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   incapacityCertificates: typeof incapacityCertificatesRouter;
   interconsultations: typeof interconsultationsRouter;
   masterData: typeof masterDataRouter;
+  medicationDispenses: typeof medicationDispensesRouter;
   medicationOrders: typeof medicationOrdersRouter;
   notifications: typeof notificationsRouter;
   patientContacts: typeof patientContactsRouter;
@@ -110,6 +112,7 @@ export const appRouter: AppRouter = {
   incapacityCertificates: incapacityCertificatesRouter,
   interconsultations: interconsultationsRouter,
   masterData: masterDataRouter,
+  medicationDispenses: medicationDispensesRouter,
   medicationOrders: medicationOrdersRouter,
   patientContacts: patientContactsRouter,
   patientCopyRequests: patientCopyRequestsRouter,

@@ -24,7 +24,9 @@ import {
   interconsultation,
   location,
   medicationAdministration,
+  medicationDispense,
   medicationOrder,
+  medicationReturn,
   observation,
   organization,
   patient,
@@ -2883,6 +2885,118 @@ function localDateValue(date: Date): string {
  * La pantalla solo demuestra su valor si hay algo que este excedido: un tablero
  * todo en verde no ensena la decision que ayuda a tomar.
  */
+/**
+ * Ciclo de medicamento: dispensaciones y devoluciones con causa clinica.
+ *
+ * Incluye un reintegro y dos desechos, para que el reporte de desperdicio
+ * muestre la distincion que existe para hacer: devolver no es desperdiciar.
+ */
+async function seedMedicationDispenses(): Promise<number> {
+  log("PHARMACY", "Creating dispenses and clinical returns...");
+  const [pharmacist] = await db
+    .select({ id: practitioner.id })
+    .from(practitioner)
+    .limit(1);
+  const orders = await db
+    .select({
+      encounterId: medicationOrder.encounterId,
+      id: medicationOrder.id,
+    })
+    .from(medicationOrder)
+    .limit(4);
+
+  if (!pharmacist || orders.length === 0) {
+    return 0;
+  }
+
+  const plan = [
+    { cost: 250, lot: "L-2026-0431", qty: 30, unit: "tableta" },
+    { cost: 1850, lot: "L-2026-0512", qty: 10, unit: "ampolla" },
+    { cost: 640, lot: "L-2026-0288", qty: 20, unit: "capsula" },
+    { cost: 4200, lot: "L-2026-0177", qty: 6, unit: "vial" },
+  ];
+
+  const devoluciones = [
+    // Vuelve a stock: no es desperdicio.
+    { destination: "restock", index: 0, qty: 12, reason: "ALTA_PACIENTE" },
+    // Se destruye: si lo es.
+    {
+      destination: "destroy",
+      index: 1,
+      note: "Rash cutaneo generalizado tras la segunda dosis",
+      qty: 4,
+      reason: "REACCION_ADVERSA",
+    },
+    {
+      destination: "destroy",
+      index: 3,
+      note: "Cadena de frio interrumpida durante el traslado",
+      qty: 2,
+      reason: "DETERIORO_O_VENCIMIENTO",
+    },
+  ];
+
+  const dispenseIds: string[] = [];
+  for (const [index, item] of plan.entries()) {
+    const order = orders[index % orders.length];
+    if (!order) {
+      continue;
+    }
+    const id = crypto.randomUUID();
+    await db.insert(medicationDispense).values({
+      createdBy: SEED_USER.id,
+      dispensedAt: new Date(Date.now() - (index + 1) * 6 * 60 * 60 * 1000),
+      dispensedBy: pharmacist.id,
+      encounterId: order.encounterId,
+      id,
+      lotNumber: item.lot,
+      medicationOrderId: order.id,
+      quantity: item.qty,
+      returnedQuantity: 0,
+      status: "dispensed",
+      unit: item.unit,
+      unitCostCents: item.cost,
+    });
+    dispenseIds.push(id);
+  }
+
+  let returns = 0;
+  for (const item of devoluciones) {
+    const dispenseId = dispenseIds[item.index];
+    const source = plan[item.index];
+    if (!(dispenseId && source)) {
+      continue;
+    }
+    const wasted = item.destination === "destroy" ? item.qty * source.cost : 0;
+    await db.insert(medicationReturn).values({
+      createdBy: SEED_USER.id,
+      destination: item.destination,
+      dispenseId,
+      id: crypto.randomUUID(),
+      quantity: item.qty,
+      reasonCode: item.reason,
+      reasonNote: "note" in item ? item.note : null,
+      returnedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      returnedBy: pharmacist.id,
+      wastedCents: wasted,
+    });
+    await db
+      .update(medicationDispense)
+      .set({
+        returnedQuantity: item.qty,
+        status: item.qty >= source.qty ? "returned" : "partially_returned",
+      })
+      .where(eq(medicationDispense.id, dispenseId));
+    returns += 1;
+  }
+
+  log(
+    "PHARMACY",
+    `${dispenseIds.length} dispensaciones, ${returns} devoluciones`
+  );
+  return dispenseIds.length;
+}
+
 async function seedTriage(facility: FacilityContext): Promise<number> {
   log("TRIAGE", "Creating emergency queue...");
   const [prescriber] = await db
@@ -3548,6 +3662,7 @@ export async function runSeed(
   await seedReferrals(facility);
   await seedLocationsAndStay(facility);
   await seedTriage(facility);
+  await seedMedicationDispenses();
   totals.appointmentsCreated += operationalDemo.appointments;
   totals.encountersCreated += operationalDemo.encounters;
 

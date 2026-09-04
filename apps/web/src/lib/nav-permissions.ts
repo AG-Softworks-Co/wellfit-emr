@@ -36,6 +36,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/service-requests": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/interconsultations": PERMISSIONS.ENCOUNTERS_READ,
   "/censo": PERMISSIONS.CLINICAL_RECORDS_READ,
+  "/desperdicio": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/referrals": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/incapacity-certificates": PERMISSIONS.CLINICAL_RECORDS_WRITE,
   "/attachments": PERMISSIONS.ATTACHMENTS_READ,

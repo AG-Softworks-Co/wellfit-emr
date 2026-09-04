@@ -1,0 +1,402 @@
+import {
+  medicationDispense,
+  medicationOrder,
+  medicationReturn,
+  practitioner,
+} from "@ibt-his-platform/db/schema/clinical";
+import type { AnyRouter } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
+import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { z } from "zod";
+
+import {
+  nextDispenseStatus,
+  RETURN_DESTINATIONS,
+  returnableQuantity,
+  returnEffect,
+  summarizeWaste,
+  validateReturn,
+} from "../clinical/medication-dispense";
+import type { Context } from "../context";
+import { listReturnReasons } from "../master-data/demographics";
+import { recordAuditEventSafe } from "../security/audit";
+import {
+  requireEncounterAccess,
+  requireSiteAccess,
+} from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
+import { permissionProcedure } from "../security/procedures";
+
+const idSchema = z.string().min(1);
+
+async function loadDispenseOrThrow(context: Context, id: string) {
+  const [row] = await context.db
+    .select()
+    .from(medicationDispense)
+    .where(eq(medicationDispense.id, id))
+    .limit(1);
+  if (!row) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Dispensación no encontrada.",
+    });
+  }
+  return row;
+}
+
+/** Motivos de devolución que la UI puede ofrecer. */
+const listReturnReasonsProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .output(
+    z.object({
+      reasons: z.array(
+        z.object({
+          code: z.string(),
+          defaultDestination: z.enum(RETURN_DESTINATIONS),
+          description: z.string(),
+          displayName: z.string(),
+          requiresNote: z.boolean(),
+          wasteful: z.boolean(),
+        })
+      ),
+    })
+  )
+  .handler(() => ({
+    reasons: listReturnReasons().map((reason) => ({
+      code: reason.code,
+      defaultDestination: reason.default_destination,
+      description: reason.description,
+      displayName: reason.display_name,
+      requiresNote: reason.requires_note,
+      wasteful: reason.wasteful,
+    })),
+  }));
+
+/**
+ * Registra una dispensacion contra la orden y el episodio.
+ *
+ * El episodio se toma de la orden, no del input: anclar la dispensacion a otro
+ * episodio del que la prescribio abriria justo la puerta que R—03 cierra.
+ */
+const dispenseProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
+  .input(
+    z.object({
+      dispensedBy: idSchema,
+      expiresAt: z.coerce.date().nullish(),
+      lotNumber: z.string().nullish(),
+      medicationOrderId: idSchema,
+      quantity: z.number().int().positive(),
+      unit: z.string().min(1),
+      unitCostCents: z.number().int().min(0).default(0),
+    })
+  )
+  .output(z.object({ encounterId: z.string(), id: z.string() }))
+  .handler(async ({ context, input }) => {
+    const [order] = await context.db
+      .select({
+        encounterId: medicationOrder.encounterId,
+        id: medicationOrder.id,
+        patientId: medicationOrder.patientId,
+      })
+      .from(medicationOrder)
+      .where(eq(medicationOrder.id, input.medicationOrderId))
+      .limit(1);
+
+    if (!order) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Prescripción no encontrada.",
+      });
+    }
+
+    await requireEncounterAccess(context, order.encounterId, "write");
+
+    const [dispenser] = await context.db
+      .select({ id: practitioner.id })
+      .from(practitioner)
+      .where(eq(practitioner.id, input.dispensedBy))
+      .limit(1);
+    if (!dispenser) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El profesional que dispensa no existe.",
+      });
+    }
+
+    const id = crypto.randomUUID();
+    await context.db.insert(medicationDispense).values({
+      createdBy: context.session.user.id,
+      dispensedAt: new Date(),
+      dispensedBy: input.dispensedBy,
+      encounterId: order.encounterId,
+      expiresAt: input.expiresAt ?? null,
+      id,
+      lotNumber: input.lotNumber ?? null,
+      medicationOrderId: order.id,
+      quantity: input.quantity,
+      returnedQuantity: 0,
+      status: "dispensed",
+      unit: input.unit,
+      unitCostCents: input.unitCostCents,
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "clinical.medication.dispense",
+      encounterId: order.encounterId,
+      entityId: id,
+      entityType: "medication_dispense",
+      patientId: order.patientId,
+      resultCode: "success",
+    });
+
+    return { encounterId: order.encounterId, id };
+  });
+
+/**
+ * Devuelve medicamento dispensado.
+ *
+ * Toda la regla R—03 se aplica antes de escribir: el motivo debe existir en el
+ * catalogo —que no admite causal administrativa—, la nota es obligatoria donde
+ * el motivo la exige, y la cantidad no puede superar lo que queda por devolver.
+ */
+const returnDispenseProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_WRITE
+)
+  .input(
+    z.object({
+      destination: z.enum(RETURN_DESTINATIONS).nullish(),
+      dispenseId: idSchema,
+      note: z.string().nullish(),
+      quantity: z.number().int().positive(),
+      reasonCode: idSchema,
+      returnedBy: idSchema,
+    })
+  )
+  .output(
+    z.object({
+      id: z.string(),
+      status: z.string(),
+      wastedCents: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const dispense = await loadDispenseOrThrow(context, input.dispenseId);
+    await requireEncounterAccess(context, dispense.encounterId, "write");
+
+    const reasons = listReturnReasons();
+    const reason = reasons.find((item) => item.code === input.reasonCode);
+    // El destino por defecto lo fija el catálogo: destruir o reintegrar no es
+    // una preferencia de quien registra.
+    const destination =
+      input.destination ?? reason?.default_destination ?? "restock";
+
+    const state = {
+      dispensedQuantity: dispense.quantity,
+      returnedQuantity: dispense.returnedQuantity,
+      unitCostCents: dispense.unitCostCents,
+    };
+
+    const error = validateReturn(
+      {
+        destination,
+        note: input.note ?? null,
+        quantity: input.quantity,
+        reasonCode: input.reasonCode,
+      },
+      state,
+      reasons
+    );
+    if (error) {
+      throw new ORPCError("BAD_REQUEST", { message: error.message });
+    }
+
+    const [returner] = await context.db
+      .select({ id: practitioner.id })
+      .from(practitioner)
+      .where(eq(practitioner.id, input.returnedBy))
+      .limit(1);
+    if (!returner) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "El profesional que devuelve no existe.",
+      });
+    }
+
+    const effect = returnEffect(
+      {
+        destination,
+        note: input.note ?? null,
+        quantity: input.quantity,
+        reasonCode: input.reasonCode,
+      },
+      state
+    );
+    const status = nextDispenseStatus(state, input.quantity);
+    const id = crypto.randomUUID();
+
+    await context.db.transaction(async (tx) => {
+      await tx.insert(medicationReturn).values({
+        createdBy: context.session.user.id,
+        destination,
+        dispenseId: dispense.id,
+        id,
+        quantity: input.quantity,
+        reasonCode: input.reasonCode,
+        reasonNote: input.note ?? null,
+        returnedAt: new Date(),
+        returnedBy: input.returnedBy,
+        wastedCents: effect.wastedCents,
+      });
+
+      await tx
+        .update(medicationDispense)
+        .set({
+          returnedQuantity: dispense.returnedQuantity + input.quantity,
+          status,
+        })
+        .where(eq(medicationDispense.id, dispense.id));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "clinical.medication.return",
+      encounterId: dispense.encounterId,
+      entityId: id,
+      entityType: "medication_return",
+      reasonCode: input.reasonCode,
+      resultCode: "success",
+    });
+
+    return { id, status, wastedCents: effect.wastedCents };
+  });
+
+/** Dispensaciones de un episodio, con lo que queda por devolver. */
+const listByEncounterProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .input(z.object({ encounterId: idSchema }))
+  .output(
+    z.object({
+      dispenses: z.array(
+        z.object({
+          dispensedAt: z.date(),
+          id: z.string(),
+          lotNumber: z.string().nullable(),
+          quantity: z.number(),
+          returnableQuantity: z.number(),
+          returnedQuantity: z.number(),
+          status: z.string(),
+          unit: z.string(),
+          unitCostCents: z.number(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requireEncounterAccess(context, input.encounterId, "read");
+
+    const rows = await context.db
+      .select()
+      .from(medicationDispense)
+      .where(eq(medicationDispense.encounterId, input.encounterId))
+      .orderBy(desc(medicationDispense.dispensedAt));
+
+    return {
+      dispenses: rows.map((row) => ({
+        dispensedAt: row.dispensedAt,
+        id: row.id,
+        lotNumber: row.lotNumber,
+        quantity: row.quantity,
+        returnableQuantity: returnableQuantity({
+          dispensedQuantity: row.quantity,
+          returnedQuantity: row.returnedQuantity,
+          unitCostCents: row.unitCostCents,
+        }),
+        returnedQuantity: row.returnedQuantity,
+        status: row.status,
+        unit: row.unit,
+        unitCostCents: row.unitCostCents,
+      })),
+    };
+  });
+
+/**
+ * Reporte de desperdicio del periodo.
+ *
+ * Es el KPI principal del proyecto expresado en soles. Separa lo reintegrado de
+ * lo destruido porque contar un reintegro como perdida inflaria la cifra y
+ * ocultaria el problema real.
+ */
+const wasteReportProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .input(
+    z.object({
+      from: z.coerce.date(),
+      siteId: idSchema,
+      to: z.coerce.date(),
+    })
+  )
+  .output(
+    z.object({
+      byReason: z.array(
+        z.object({
+          cents: z.number(),
+          reasonCode: z.string(),
+          units: z.number(),
+        })
+      ),
+      restockedUnits: z.number(),
+      totalWastedCents: z.number(),
+      totalWastedUnits: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requireSiteAccess(
+      context,
+      input.siteId,
+      PERMISSIONS.CLINICAL_RECORDS_READ
+    );
+
+    const rows = await context.db
+      .select({
+        destination: medicationReturn.destination,
+        quantity: medicationReturn.quantity,
+        reasonCode: medicationReturn.reasonCode,
+        unitCostCents: medicationDispense.unitCostCents,
+      })
+      .from(medicationReturn)
+      .innerJoin(
+        medicationDispense,
+        eq(medicationReturn.dispenseId, medicationDispense.id)
+      )
+      .where(
+        and(
+          gte(medicationReturn.returnedAt, input.from),
+          lte(medicationReturn.returnedAt, input.to)
+        )
+      );
+
+    return summarizeWaste(
+      rows.map((row) => ({
+        destination: row.destination === "destroy" ? "destroy" : "restock",
+        reasonCode: row.reasonCode,
+        unitCostCents: row.unitCostCents,
+        units: row.quantity,
+      }))
+    );
+  });
+
+export interface MedicationDispensesRouter extends Record<string, AnyRouter> {
+  dispense: typeof dispenseProcedure;
+  listByEncounter: typeof listByEncounterProcedure;
+  listReturnReasons: typeof listReturnReasonsProcedure;
+  returnDispense: typeof returnDispenseProcedure;
+  wasteReport: typeof wasteReportProcedure;
+}
+
+export const medicationDispensesRouter: MedicationDispensesRouter = {
+  dispense: dispenseProcedure,
+  listByEncounter: listByEncounterProcedure,
+  listReturnReasons: listReturnReasonsProcedure,
+  returnDispense: returnDispenseProcedure,
+  wasteReport: wasteReportProcedure,
+};

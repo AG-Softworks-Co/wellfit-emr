@@ -9,9 +9,11 @@ import {
   listFinancingSchemes,
   listProfessionalRegistries,
   listResidenceZones,
+  listReturnReasons,
   listSexes,
   listUbigeoDepartments,
   parseDemographicsCatalog,
+  parseReturnReasonsCatalog,
   parseUbigeoCatalog,
   resetDemographicsCatalogCache,
   ubigeoIngestionStatus,
@@ -20,6 +22,7 @@ import {
 const INVALID_DEMOGRAPHICS = /Catalogo demografico invalido/;
 const INVALID_UBIGEO = /Catalogo UBIGEO invalido/;
 const TWO_DIGITS = /^\d{2}$/;
+const FORBIDDEN_CAUSE = /Causal administrativa prohibida/;
 
 describe("financiamiento peruano", () => {
   test("modela el sistema peruano, no el regimen colombiano", () => {
@@ -186,5 +189,50 @@ describe("colegios profesionales (reemplazan a RETHUS)", () => {
     for (const registry of listProfessionalRegistries()) {
       expect(registry.verification).toBe("NOT_AUTOMATED");
     }
+  });
+});
+
+describe("motivos de devolución (R—03)", () => {
+  test("el catálogo real no contiene causal administrativa", () => {
+    const codes = listReturnReasons().map((r) => r.code);
+    expect(codes).toContain("SUSPENSION_MEDICA");
+    expect(codes).toContain("REACCION_ADVERSA");
+    expect(codes).not.toContain("REAGENDAMIENTO");
+    expect(codes).not.toContain("CAMBIO_DE_CITA");
+  });
+
+  test("el esquema rechaza el catálogo si alguien añade «reagendamiento»", () => {
+    // La regla vive en el dato: no basta con el comentario del YAML.
+    const yaml = `
+version: v0
+country: PE
+rule_ref: R-03
+policy: NO_ADMINISTRATIVE_CAUSE
+reasons:
+  - { code: REAGENDAMIENTO, display_name: Reagendamiento, description: x,
+      requires_note: false, default_destination: restock, wasteful: false, active: true }
+`;
+    expect(() => parseReturnReasonsCatalog(yaml)).toThrow(FORBIDDEN_CAUSE);
+  });
+
+  test("también lo rechaza si el código es limpio pero el nombre no", () => {
+    const yaml = `
+version: v0
+country: PE
+rule_ref: R-03
+policy: NO_ADMINISTRATIVE_CAUSE
+reasons:
+  - { code: OTRO_MOTIVO, display_name: "Cambio de cita del paciente", description: x,
+      requires_note: false, default_destination: restock, wasteful: false, active: true }
+`;
+    expect(() => parseReturnReasonsCatalog(yaml)).toThrow(FORBIDDEN_CAUSE);
+  });
+
+  test("solo tres motivos terminan en destrucción", () => {
+    const wasteful = listReturnReasons().filter((r) => r.wasteful);
+    expect(wasteful.map((r) => r.code).sort()).toEqual([
+      "DETERIORO_O_VENCIMIENTO",
+      "REACCION_ADVERSA",
+    ]);
   });
 });

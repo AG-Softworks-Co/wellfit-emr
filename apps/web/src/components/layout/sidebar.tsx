@@ -25,6 +25,7 @@ import {
   ArrowLeftRight,
   BedDouble,
   Mail,
+  PackageX,
   MapPin,
   MessageSquare,
   Network,
@@ -86,6 +87,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         to: "/referrals",
       },
       { icon: BedDouble, label: "Censo y emergencia", to: "/censo" },
+      { icon: PackageX, label: "Desperdicio", to: "/desperdicio" },
       {
         icon: ClipboardList,
         label: "Incapacidades",

@@ -17,6 +17,10 @@ import { z } from "zod";
 
 const nonEmpty = z.string().min(1);
 
+/** Izada a modulo: crear la expresion por entrada es trabajo repetido. */
+const FORBIDDEN_ADMIN_CAUSE =
+  /reagend|cambio.?de.?cita|cierre.?de.?episodio|administrativ/i;
+
 const codedEntrySchema = z.object({
   active: z.boolean(),
   code: nonEmpty,
@@ -418,4 +422,74 @@ export function searchUbigeo(query: string, limit = 20): UbigeoSearchResult[] {
 
 export function getUbigeoLabel(code: string): string | undefined {
   return searchUbigeo(code, 1).find((entry) => entry.code === code)?.path;
+}
+
+export const returnReasonSchema = z.object({
+  active: z.boolean(),
+  code: nonEmpty,
+  default_destination: z.enum(["restock", "destroy"]),
+  description: nonEmpty,
+  display_name: nonEmpty,
+  requires_note: z.boolean(),
+  wasteful: z.boolean(),
+});
+
+export const returnReasonsCatalogSchema = z.object({
+  country: z.literal("PE"),
+  /** Declara en el dato que no hay causal administrativa (R—03). */
+  policy: z.literal("NO_ADMINISTRATIVE_CAUSE"),
+  reasons: z
+    .array(returnReasonSchema)
+    .min(1)
+    .superRefine((reasons, ctx) => {
+      // La regla vive aquí, no solo en el comentario del YAML: si alguien
+      // añade «reagendamiento» o «cambio de cita», el catálogo no carga.
+      for (const [index, reason] of reasons.entries()) {
+        if (
+          FORBIDDEN_ADMIN_CAUSE.test(reason.code) ||
+          FORBIDDEN_ADMIN_CAUSE.test(reason.display_name)
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Causal administrativa prohibida por R—03: '${reason.code}'`,
+            path: [index, "code"],
+          });
+        }
+      }
+    }),
+  rule_ref: nonEmpty,
+  version: nonEmpty,
+});
+
+export type ReturnReasonEntry = z.infer<typeof returnReasonSchema>;
+export type ReturnReasonsCatalog = z.infer<typeof returnReasonsCatalogSchema>;
+
+let returnReasonsCache: ReturnReasonsCatalog | null = null;
+
+export function parseReturnReasonsCatalog(text: string): ReturnReasonsCatalog {
+  const result = returnReasonsCatalogSchema.safeParse(YAML.parse(text));
+  if (!result.success) {
+    throw new Error(
+      `Catalogo de motivos de devolucion invalido: ${z.prettifyError(result.error)}`
+    );
+  }
+  return result.data;
+}
+
+export function loadReturnReasonsCatalog(): ReturnReasonsCatalog {
+  if (returnReasonsCache) {
+    return returnReasonsCache;
+  }
+  returnReasonsCache = parseReturnReasonsCatalog(
+    readFileSync(join(CONFIG_DIR, "medication-return-reasons.v0.yaml"), "utf8")
+  );
+  return returnReasonsCache;
+}
+
+export function resetReturnReasonsCache(): void {
+  returnReasonsCache = null;
+}
+
+export function listReturnReasons(): ReturnReasonEntry[] {
+  return loadReturnReasonsCatalog().reasons.filter((reason) => reason.active);
 }

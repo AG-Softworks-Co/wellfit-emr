@@ -26,6 +26,7 @@ import { Route as AuthenticatedInterconsultationsIndexRouteImport } from './rout
 import { Route as AuthenticatedIncapacityCertificatesIndexRouteImport } from './routes/_authenticated/incapacity-certificates/index'
 import { Route as AuthenticatedIhceBundlesIndexRouteImport } from './routes/_authenticated/ihce-bundles/index'
 import { Route as AuthenticatedEncountersIndexRouteImport } from './routes/_authenticated/encounters/index'
+import { Route as AuthenticatedDesperdicioIndexRouteImport } from './routes/_authenticated/desperdicio/index'
 import { Route as AuthenticatedDataDisclosuresIndexRouteImport } from './routes/_authenticated/data-disclosures/index'
 import { Route as AuthenticatedConsentsIndexRouteImport } from './routes/_authenticated/consents/index'
 import { Route as AuthenticatedClinicalDocumentsIndexRouteImport } from './routes/_authenticated/clinical-documents/index'
@@ -169,6 +170,12 @@ const AuthenticatedEncountersIndexRoute =
   AuthenticatedEncountersIndexRouteImport.update({
     id: '/encounters/',
     path: '/encounters/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedDesperdicioIndexRoute =
+  AuthenticatedDesperdicioIndexRouteImport.update({
+    id: '/desperdicio/',
+    path: '/desperdicio/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedDataDisclosuresIndexRoute =
@@ -502,6 +509,7 @@ export interface FileRoutesByFullPath {
   '/clinical-documents/': typeof AuthenticatedClinicalDocumentsIndexRoute
   '/consents/': typeof AuthenticatedConsentsIndexRoute
   '/data-disclosures/': typeof AuthenticatedDataDisclosuresIndexRoute
+  '/desperdicio/': typeof AuthenticatedDesperdicioIndexRoute
   '/encounters/': typeof AuthenticatedEncountersIndexRoute
   '/ihce-bundles/': typeof AuthenticatedIhceBundlesIndexRoute
   '/incapacity-certificates/': typeof AuthenticatedIncapacityCertificatesIndexRoute
@@ -568,6 +576,7 @@ export interface FileRoutesByTo {
   '/clinical-documents': typeof AuthenticatedClinicalDocumentsIndexRoute
   '/consents': typeof AuthenticatedConsentsIndexRoute
   '/data-disclosures': typeof AuthenticatedDataDisclosuresIndexRoute
+  '/desperdicio': typeof AuthenticatedDesperdicioIndexRoute
   '/encounters': typeof AuthenticatedEncountersIndexRoute
   '/ihce-bundles': typeof AuthenticatedIhceBundlesIndexRoute
   '/incapacity-certificates': typeof AuthenticatedIncapacityCertificatesIndexRoute
@@ -636,6 +645,7 @@ export interface FileRoutesById {
   '/_authenticated/clinical-documents/': typeof AuthenticatedClinicalDocumentsIndexRoute
   '/_authenticated/consents/': typeof AuthenticatedConsentsIndexRoute
   '/_authenticated/data-disclosures/': typeof AuthenticatedDataDisclosuresIndexRoute
+  '/_authenticated/desperdicio/': typeof AuthenticatedDesperdicioIndexRoute
   '/_authenticated/encounters/': typeof AuthenticatedEncountersIndexRoute
   '/_authenticated/ihce-bundles/': typeof AuthenticatedIhceBundlesIndexRoute
   '/_authenticated/incapacity-certificates/': typeof AuthenticatedIncapacityCertificatesIndexRoute
@@ -704,6 +714,7 @@ export interface FileRouteTypes {
     | '/clinical-documents/'
     | '/consents/'
     | '/data-disclosures/'
+    | '/desperdicio/'
     | '/encounters/'
     | '/ihce-bundles/'
     | '/incapacity-certificates/'
@@ -770,6 +781,7 @@ export interface FileRouteTypes {
     | '/clinical-documents'
     | '/consents'
     | '/data-disclosures'
+    | '/desperdicio'
     | '/encounters'
     | '/ihce-bundles'
     | '/incapacity-certificates'
@@ -837,6 +849,7 @@ export interface FileRouteTypes {
     | '/_authenticated/clinical-documents/'
     | '/_authenticated/consents/'
     | '/_authenticated/data-disclosures/'
+    | '/_authenticated/desperdicio/'
     | '/_authenticated/encounters/'
     | '/_authenticated/ihce-bundles/'
     | '/_authenticated/incapacity-certificates/'
@@ -984,6 +997,13 @@ declare module '@tanstack/react-router' {
       path: '/encounters'
       fullPath: '/encounters/'
       preLoaderRoute: typeof AuthenticatedEncountersIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/desperdicio/': {
+      id: '/_authenticated/desperdicio/'
+      path: '/desperdicio'
+      fullPath: '/desperdicio/'
+      preLoaderRoute: typeof AuthenticatedDesperdicioIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/data-disclosures/': {
@@ -1443,6 +1463,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedClinicalDocumentsIndexRoute: typeof AuthenticatedClinicalDocumentsIndexRoute
   AuthenticatedConsentsIndexRoute: typeof AuthenticatedConsentsIndexRoute
   AuthenticatedDataDisclosuresIndexRoute: typeof AuthenticatedDataDisclosuresIndexRoute
+  AuthenticatedDesperdicioIndexRoute: typeof AuthenticatedDesperdicioIndexRoute
   AuthenticatedEncountersIndexRoute: typeof AuthenticatedEncountersIndexRoute
   AuthenticatedIhceBundlesIndexRoute: typeof AuthenticatedIhceBundlesIndexRoute
   AuthenticatedIncapacityCertificatesIndexRoute: typeof AuthenticatedIncapacityCertificatesIndexRoute
@@ -1523,6 +1544,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedConsentsIndexRoute: AuthenticatedConsentsIndexRoute,
   AuthenticatedDataDisclosuresIndexRoute:
     AuthenticatedDataDisclosuresIndexRoute,
+  AuthenticatedDesperdicioIndexRoute: AuthenticatedDesperdicioIndexRoute,
   AuthenticatedEncountersIndexRoute: AuthenticatedEncountersIndexRoute,
   AuthenticatedIhceBundlesIndexRoute: AuthenticatedIhceBundlesIndexRoute,
   AuthenticatedIncapacityCertificatesIndexRoute:

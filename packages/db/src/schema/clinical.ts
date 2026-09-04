@@ -137,6 +137,90 @@ export const practitioner = sqliteTable(
  * puede reclasificarse si se deteriora, y el historial es lo que permite
  * auditar por que espero lo que espero. El nivel vigente es el ultimo.
  */
+/**
+ * Dispensacion de medicamento.
+ *
+ * Cuelga de la orden y del **episodio**, nunca de la cita: por eso sobrevive a
+ * un traslado y desaparece la devolucion administrativa del legacy. Guarda lote
+ * y costo unitario porque sin ellos no hay trazabilidad ni KPI en soles.
+ */
+export const medicationDispense = sqliteTable(
+  "medication_dispense",
+  {
+    id: text("id").primaryKey(),
+    medicationOrderId: text("medication_order_id")
+      .notNull()
+      .references(() => medicationOrder.id, { onDelete: "cascade" }),
+    encounterId: text("encounter_id")
+      .notNull()
+      .references(() => encounter.id, { onDelete: "cascade" }),
+    lotNumber: text("lot_number"),
+    expiresAt: timestamp("expires_at"),
+    quantity: integer("quantity").notNull(),
+    unit: text("unit").notNull(),
+    /** Costo unitario en centimos: entero, sin decimales que arrastrar. */
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+    /** Cuanto se ha devuelto ya, para no recalcularlo en cada lectura. */
+    returnedQuantity: integer("returned_quantity").notNull().default(0),
+    /** `dispensed` | `partially_returned` | `returned`. */
+    status: text("status").notNull().default("dispensed"),
+    dispensedBy: text("dispensed_by")
+      .notNull()
+      .references(() => practitioner.id),
+    dispensedAt: requiredTimestamp("dispensed_at"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("dispense_order_idx").on(table.medicationOrderId),
+    index("dispense_encounter_idx").on(table.encounterId, table.dispensedAt),
+    index("dispense_status_idx").on(table.status, table.dispensedAt),
+    index("dispense_lot_idx").on(table.lotNumber),
+  ]
+);
+
+/**
+ * Devolucion de medicamento dispensado.
+ *
+ * `reason_code` viene del catalogo `medication-return-reasons.v0.yaml`, que **no
+ * contiene causal administrativa** (R—03). `destination` separa lo que vuelve a
+ * stock de lo que se destruye: solo lo segundo es desperdicio, y sin esa
+ * distincion el KPI del proyecto contaria como perdida un reintegro intacto.
+ */
+export const medicationReturn = sqliteTable(
+  "medication_return",
+  {
+    id: text("id").primaryKey(),
+    dispenseId: text("dispense_id")
+      .notNull()
+      .references(() => medicationDispense.id, { onDelete: "cascade" }),
+    quantity: integer("quantity").notNull(),
+    reasonCode: text("reason_code").notNull(),
+    reasonNote: text("reason_note"),
+    /** `restock` | `destroy`. */
+    destination: text("destination").notNull(),
+    /** Centimos destruidos. Cero cuando vuelve a stock. */
+    wastedCents: integer("wasted_cents").notNull().default(0),
+    returnedBy: text("returned_by")
+      .notNull()
+      .references(() => practitioner.id),
+    returnedAt: requiredTimestamp("returned_at"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("return_dispense_idx").on(table.dispenseId),
+    // El reporte de desperdicio: por motivo y periodo.
+    index("return_reason_idx").on(table.reasonCode, table.returnedAt),
+    index("return_destination_idx").on(table.destination, table.returnedAt),
+  ]
+);
+
 export const triageAssessment = sqliteTable(
   "triage_assessment",
   {
