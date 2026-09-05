@@ -4,13 +4,14 @@ import { SearchSelect } from "@ibt-his-platform/ui/components/search-select";
 import { Textarea } from "@ibt-his-platform/ui/components/textarea";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { DataTable } from "@/components/data-table";
 import { orpc } from "@/utils/orpc";
+
+import { EvolutionTimeline } from "./evolution-timeline";
 
 const evolutionSchema = z.object({
   authorPractitionerId: z.string().min(1, "Profesional es obligatorio"),
@@ -30,17 +31,6 @@ export function EvolutionTab({
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [practitionerSearch, setPractitionerSearch] = useState("");
-
-  const { data, isLoading } = useQuery({
-    ...orpc.clinicalDocuments.list.queryOptions({
-      input: {
-        encounterId,
-        limit: 25,
-        offset: 0,
-      },
-    }),
-    enabled: !!encounterId,
-  });
 
   const { data: practitionersData, isLoading: practitionersLoading } = useQuery(
     orpc.facilities.listPractitioners.queryOptions({
@@ -130,52 +120,6 @@ export function EvolutionTab({
       onSubmit: evolutionSchema,
     },
   });
-
-  const evolutions =
-    data?.documents.filter((d) => d.documentType === "evolucion_medica") ?? [];
-
-  const columns = [
-    {
-      header: "Tipo",
-      accessor: (_row: (typeof evolutions)[0]) => (
-        <span className="inline-flex items-center gap-1.5 text-xs">
-          <FileText className="text-muted-foreground" size={14} />
-          Evolución médica
-        </span>
-      ),
-    },
-    {
-      header: "Estado",
-      accessor: (row: (typeof evolutions)[0]) => (
-        <span
-          className={`inline-flex border px-1.5 py-0.5 text-[10px] ${
-            row.status === "draft"
-              ? "border-amber-200 bg-amber-50 text-amber-700"
-              : row.status === "signed"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                : "border-gray-200 bg-gray-50 text-gray-700"
-          }`}
-        >
-          {row.status === "draft"
-            ? "Borrador"
-            : row.status === "signed"
-              ? "Firmado"
-              : row.status}
-        </span>
-      ),
-    },
-    {
-      header: "Fecha",
-      accessor: (row: (typeof evolutions)[0]) =>
-        new Date(row.createdAt).toLocaleString("es-PE", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-    },
-  ];
 
   return (
     <div className="space-y-4">
@@ -336,14 +280,7 @@ export function EvolutionTab({
         </form>
       )}
 
-      <DataTable
-        columns={columns}
-        data={evolutions}
-        emptyDescription="No hay evoluciones registradas para esta atención."
-        emptyTitle="Sin evoluciones"
-        isLoading={isLoading}
-        keyExtractor={(row) => row.id}
-      />
+      <EvolutionTimeline encounterId={encounterId} />
     </div>
   );
 }

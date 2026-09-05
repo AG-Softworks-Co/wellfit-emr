@@ -1194,9 +1194,18 @@ function EncountersPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end gap-3">
+          {/*
+            Se alinea por arriba con una altura de etiqueta fija en vez de por
+            abajo: el disparador del Select deja unos pixeles muertos bajo su
+            caja, y alinear por el borde inferior desplazaba sede y servicio
+            respecto de los demas campos.
+          */}
+          <div className="flex flex-wrap items-start gap-3">
             <div className="space-y-1">
-              <Label className="text-[11px]" htmlFor="flt-sede">
+              <Label
+                className="block h-4 text-[11px] leading-4"
+                htmlFor="flt-sede"
+              >
                 Sede
               </Label>
               <Select
@@ -1224,7 +1233,10 @@ function EncountersPage() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-[11px]" htmlFor="flt-desde">
+              <Label
+                className="block h-4 text-[11px] leading-4"
+                htmlFor="flt-desde"
+              >
                 Fecha de inicio
               </Label>
               <div className="flex items-center gap-1">
@@ -1253,7 +1265,10 @@ function EncountersPage() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-[11px]" htmlFor="flt-prof">
+              <Label
+                className="block h-4 text-[11px] leading-4"
+                htmlFor="flt-prof"
+              >
                 Profesional
               </Label>
               <PractitionerSelect
@@ -1268,10 +1283,19 @@ function EncountersPage() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-[11px]" htmlFor="flt-serv">
+              <Label
+                className="block h-4 text-[11px] leading-4"
+                htmlFor="flt-serv"
+              >
                 Servicio
               </Label>
+              {/*
+                El aviso vive en el marcador de posicion y no debajo: una linea
+                extra bajo un solo campo desalineaba toda la fila de filtros, y
+                al elegir sede la fila se movia de sitio.
+              */}
               <Select
+                disabled={!siteId}
                 onValueChange={(v) => {
                   setServiceUnitId(v as string);
                   setOffset(0);
@@ -1279,7 +1303,9 @@ function EncountersPage() {
                 value={serviceUnitId}
               >
                 <SelectTrigger className="w-48 bg-background" id="flt-serv">
-                  <SelectValue placeholder="Todos" />
+                  <SelectValue
+                    placeholder={siteId ? "Todos" : "Elija una sede primero"}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">Todos</SelectItem>
@@ -1290,11 +1316,6 @@ function EncountersPage() {
                   ))}
                 </SelectContent>
               </Select>
-              {siteId ? null : (
-                <p className="text-[10px] text-muted-foreground">
-                  Elija una sede para filtrar por servicio.
-                </p>
-              )}
             </div>
 
             {hasFilters ? (

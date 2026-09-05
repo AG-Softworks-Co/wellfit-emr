@@ -1,5 +1,5 @@
 import { cn } from "@ibt-his-platform/ui/lib/utils";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { ChevronLeft, Command } from "lucide-react";
 
 interface Breadcrumb {
@@ -28,6 +28,8 @@ export function PageHeader({
   icon: Icon,
   iconBgClass = "bg-primary/10 text-primary",
 }: PageHeaderProps) {
+  const router = useRouter();
+
   return (
     <div
       className={cn(
@@ -37,13 +39,29 @@ export function PageHeader({
     >
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
+          {/*
+            Vuelve por donde se vino cuando hay historial.
+            El destino fijo mandaba al listado del modulo aunque se hubiera
+            llegado desde otro sitio: quien abria la historia de un paciente
+            desde una atencion acababa en la lista de pacientes, fuera del flujo
+            que estaba siguiendo.  queda como destino de respaldo para
+            la primera pantalla de una sesion, que no tiene a donde volver.
+          */}
           {backTo && (
-            <Link
+            <button
+              aria-label="Volver"
               className="inline-flex size-9 items-center justify-center rounded-sm text-muted-foreground shadow-md transition-colors hover:bg-primary/10 hover:text-primary"
-              to={backTo}
+              onClick={() => {
+                if (window.history.length > 1) {
+                  router.history.back();
+                  return;
+                }
+                router.navigate({ to: backTo });
+              }}
+              type="button"
             >
               <ChevronLeft size={20} />
-            </Link>
+            </button>
           )}
           {Icon && (
             <div

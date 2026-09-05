@@ -3,6 +3,8 @@ import {
   clinicalDocumentVersion,
   documentSection,
   encounter,
+  observation,
+  practitioner,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
@@ -722,6 +724,168 @@ const voidDocumentProcedure = permissionProcedure(
     return updated;
   });
 
+/**
+ * Cronologia de notas de un episodio, con su contenido.
+ *
+ * El listado devolvia solo la cabecera del documento —tipo, estado, fecha— asi
+ * que la pestaña de evolucion enseñaba una tabla sin una sola palabra de lo que
+ * el clinico escribio, y para leer la nota habia que salirse del modulo. Aqui
+ * viajan las secciones, el autor y las constantes vitales de cada nota.
+ *
+ * Las constantes se toman de las observaciones que **referencian esa version**
+ * del documento, no de las que caen cerca en el tiempo: adivinar por proximidad
+ * acabaria atribuyendo a una nota los signos vitales de otra.
+ */
+/** Convierte un valor suelto de la carga en texto legible. */
+function valueToText(value: unknown): string {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+  if (Array.isArray(value)) {
+    return value.map(valueToText).filter(Boolean).join(" · ");
+  }
+  if (typeof value === "object") {
+    return Object.values(value as Record<string, unknown>)
+      .map(valueToText)
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return String(value);
+}
+
+/**
+ * Texto de una seccion.
+ *
+ * Las secciones guardan un objeto libre. Las notas escritas desde la aplicacion
+ * usan `text`; las que vienen del guion de datos traen su propia forma
+ * (`reasonForVisit`, `diagnoses`…). Antes se volcaba el JSON tal cual, asi que
+ * la evolucion mostraba llaves y comillas donde debia leerse una frase.
+ *
+ * Se recorren los valores en vez de traducir cada forma conocida: una forma
+ * nueva sigue leyendose, en lugar de aparecer como JSON el dia que alguien
+ * añada un campo.
+ */
+function sectionText(payload: unknown): string {
+  if (!payload || typeof payload !== "object") {
+    return valueToText(payload);
+  }
+  const record = payload as Record<string, unknown>;
+  if (typeof record.text === "string") {
+    return record.text;
+  }
+  return Object.values(record).map(valueToText).filter(Boolean).join(". ");
+}
+
+const timelineProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_DOCUMENTS_READ
+)
+  .input(
+    z.object({
+      encounterId: nonEmptyStringSchema,
+      limit: z.number().int().min(1).max(100).default(50),
+    })
+  )
+  .output(
+    z.object({
+      entries: z.array(
+        z.object({
+          authorName: z.string().nullable(),
+          createdAt: z.date(),
+          documentType: z.string(),
+          id: z.string(),
+          sections: z.array(z.object({ code: z.string(), text: z.string() })),
+          signedAt: z.date().nullable(),
+          status: z.string(),
+          versionNo: z.number().nullable(),
+          vitals: z.array(
+            z.object({
+              code: z.string(),
+              label: z.string(),
+              unit: z.string().nullable(),
+              value: z.string(),
+            })
+          ),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requireEncounterAccess(context, input.encounterId, "read");
+
+    const rows = await context.db
+      .select({
+        authorName: practitioner.fullName,
+        createdAt: clinicalDocument.createdAt,
+        documentType: clinicalDocument.documentType,
+        id: clinicalDocument.id,
+        signedAt: clinicalDocumentVersion.signedAt,
+        status: clinicalDocument.status,
+        versionId: clinicalDocumentVersion.id,
+        versionNo: clinicalDocumentVersion.versionNo,
+      })
+      .from(clinicalDocument)
+      .leftJoin(
+        clinicalDocumentVersion,
+        and(
+          eq(clinicalDocumentVersion.documentId, clinicalDocument.id),
+          eq(clinicalDocumentVersion.isCurrent, true)
+        )
+      )
+      .leftJoin(
+        practitioner,
+        eq(clinicalDocumentVersion.authorPractitionerId, practitioner.id)
+      )
+      .where(eq(clinicalDocument.encounterId, input.encounterId))
+      .orderBy(desc(clinicalDocument.createdAt))
+      .limit(input.limit);
+
+    const versionIds = rows
+      .map((row) => row.versionId)
+      .filter((id): id is string => id !== null);
+
+    const [sections, observations] = await Promise.all([
+      versionIds.length > 0
+        ? context.db
+            .select()
+            .from(documentSection)
+            .where(inArray(documentSection.documentVersionId, versionIds))
+            .orderBy(asc(documentSection.sectionOrder))
+        : [],
+      versionIds.length > 0
+        ? context.db
+            .select()
+            .from(observation)
+            .where(inArray(observation.documentVersionId, versionIds))
+        : [],
+    ]);
+
+    return {
+      entries: rows.map((row) => ({
+        authorName: row.authorName,
+        createdAt: row.createdAt,
+        documentType: row.documentType,
+        id: row.id,
+        sections: sections
+          .filter((section) => section.documentVersionId === row.versionId)
+          .map((section) => ({
+            code: section.sectionCode,
+            text: sectionText(section.sectionPayloadJson),
+          })),
+        signedAt: row.signedAt,
+        status: row.status,
+        versionNo: row.versionNo,
+        vitals: observations
+          .filter((item) => item.documentVersionId === row.versionId)
+          .map((item) => ({
+            code: item.code ?? item.observationType,
+            label: item.code ?? item.observationType,
+            unit: item.valueUnit,
+            value: item.valueText ?? String(item.valueNum ?? ""),
+          })),
+      })),
+    };
+  });
+
 export interface ClinicalDocumentsRouter extends Record<string, AnyRouter> {
   correct: typeof correctDocumentProcedure;
   create: typeof createDocumentProcedure;
@@ -730,6 +894,7 @@ export interface ClinicalDocumentsRouter extends Record<string, AnyRouter> {
   list: typeof listDocumentsProcedure;
   listVersions: typeof listVersionsProcedure;
   sign: typeof signDocumentProcedure;
+  timeline: typeof timelineProcedure;
   void: typeof voidDocumentProcedure;
 }
 
@@ -739,6 +904,7 @@ export const clinicalDocumentsRouter: ClinicalDocumentsRouter = {
   delete: deleteDocumentProcedure,
   get: getDocumentProcedure,
   list: listDocumentsProcedure,
+  timeline: timelineProcedure,
   listVersions: listVersionsProcedure,
   sign: signDocumentProcedure,
   void: voidDocumentProcedure,
