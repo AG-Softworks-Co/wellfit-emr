@@ -36,7 +36,13 @@ export interface PatientFormValues {
   zoneCode: string;
 }
 
-export const COLOMBIA_COUNTRY_CODE = "170";
+/**
+ * Pais por defecto de la institucion.
+ *
+ * Era Colombia (170) mientras el desplegable de departamentos ya mostraba los
+ * veinticinco peruanos: el formulario nacia diciendo una cosa y ofreciendo otra.
+ */
+export const LOCAL_COUNTRY_CODE = "604";
 
 export function emptyPatientForm(): PatientFormValues {
   return {
@@ -49,11 +55,14 @@ export function emptyPatientForm(): PatientFormValues {
     birthDate: "",
     sexAtBirth: "",
     genderIdentity: "",
-    phoneCountry: "+57",
+    // Peru. Era «+57» —Colombia— y no se quedaba en la vista previa: el
+    // indicativo se concatena al telefono que se guarda, asi que cada paciente
+    // creado sin tocar ese campo quedaba con un numero de otro pais.
+    phoneCountry: "+51",
     phone: "",
     email: "",
     preferredChannel: "whatsapp",
-    countryCode: COLOMBIA_COUNTRY_CODE,
+    countryCode: LOCAL_COUNTRY_CODE,
     departmentCode: "",
     municipalityCode: "",
     zoneCode: "02",
@@ -241,14 +250,14 @@ function validateResidence(values: PatientFormValues, errors: FieldErrors) {
   if (!values.countryCode) {
     errors.countryCode = "Seleccione el país.";
   }
-  // Departamento y municipio solo aplican a la división política colombiana.
-  if (values.countryCode === COLOMBIA_COUNTRY_CODE) {
-    if (!values.departmentCode) {
-      errors.departmentCode = "Seleccione el departamento.";
-    }
-    if (!values.municipalityCode) {
-      errors.municipalityCode = "Seleccione el municipio.";
-    }
+  // La division politica solo se exige para el pais de la institucion.
+  //
+  // El distrito no se exige todavia: el catalogo UBIGEO tiene los departamentos
+  // pero no las provincias ni los distritos, a la espera del padron oficial
+  // (GAP-GEO-001). Exigir un campo que no tiene ni una opcion impedia registrar
+  // pacientes por completo — el formulario no dejaba pasar de ahi.
+  if (values.countryCode === LOCAL_COUNTRY_CODE && !values.departmentCode) {
+    errors.departmentCode = "Seleccione el departamento.";
   }
   if (!values.zoneCode) {
     errors.zoneCode = "Seleccione la zona.";

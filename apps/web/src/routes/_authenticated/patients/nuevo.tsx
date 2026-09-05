@@ -38,13 +38,13 @@ import {
 } from "./-components/form-primitives";
 import { PatientCreateConfirmation } from "./-components/patient-create-confirmation";
 import {
-  COLOMBIA_COUNTRY_CODE,
   emptyPatientForm,
   type FieldErrors,
   finalizeName,
   firstInvalidField,
   hasErrors,
   isMinor,
+  LOCAL_COUNTRY_CODE,
   normalizeDocumentNumber,
   normalizeName,
   type PatientFormValues,
@@ -668,7 +668,7 @@ function PatientCreatePage() {
                   value={values.countryCode}
                 />
                 <SelectField
-                  disabled={values.countryCode !== COLOMBIA_COUNTRY_CODE}
+                  disabled={values.countryCode !== LOCAL_COUNTRY_CODE}
                   error={errors.departmentCode}
                   id="patient-departmentCode"
                   label="Departamento"
@@ -684,20 +684,26 @@ function PatientCreatePage() {
                     value: item.code,
                     label: item.name,
                   }))}
-                  required={values.countryCode === COLOMBIA_COUNTRY_CODE}
+                  required={values.countryCode === LOCAL_COUNTRY_CODE}
                   value={values.departmentCode}
                 />
+                {/*
+                  «Distrito» es el tercer nivel del UBIGEO peruano; se llamaba
+                  «Municipio», que es la division colombiana. No es obligatorio
+                  mientras el catalogo no traiga provincias ni distritos
+                  (GAP-GEO-001): exigir un campo sin una sola opcion impedia
+                  registrar pacientes.
+                */}
                 <Field
                   error={errors.municipalityCode}
                   htmlFor="patient-municipalityCode"
-                  label="Municipio"
-                  required={values.countryCode === COLOMBIA_COUNTRY_CODE}
+                  label="Distrito"
                 >
                   <SearchSelect
                     disabled={!values.departmentCode}
                     emptyMessage={
                       values.departmentCode
-                        ? "No hay municipios"
+                        ? "El catálogo de distritos aún no está cargado"
                         : "Seleccione primero el departamento"
                     }
                     id="patient-municipalityCode"
@@ -714,7 +720,7 @@ function PatientCreatePage() {
                       )
                       .slice(0, 50)
                       .map((item) => ({ value: item.code, label: item.name }))}
-                    placeholder="Buscar municipio..."
+                    placeholder="Buscar distrito..."
                     search={municipalitySearch}
                     value={values.municipalityCode}
                   />

@@ -1,4 +1,5 @@
 import {
+  encounter,
   medicationAdministration,
   medicationOrder,
 } from "@ibt-his-platform/db/schema/clinical";
@@ -239,9 +240,11 @@ const createAdministrationProcedure = permissionProcedure(
     const [order] = await context.db
       .select({
         encounterId: medicationOrder.encounterId,
+        encounterStatus: encounter.status,
         patientId: medicationOrder.patientId,
       })
       .from(medicationOrder)
+      .innerJoin(encounter, eq(medicationOrder.encounterId, encounter.id))
       .where(eq(medicationOrder.id, input.medicationOrderId))
       .limit(1);
 
@@ -252,6 +255,17 @@ const createAdministrationProcedure = permissionProcedure(
     }
 
     await requireEncounterAccess(context, order.encounterId, "write");
+
+    // Administrar sobre un episodio cerrado describe un acto que, segun la
+    // propia historia, ocurrio despues de que el paciente se fuera. Dispensar
+    // ya estaba impedido; que administrar no lo estuviera dejaba abierta la
+    // mitad mas grave de las dos.
+    if (order.encounterStatus === "finished") {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "El episodio ya fue cerrado: no se puede registrar una administracion posterior al alta.",
+      });
+    }
 
     const [created] = await context.db
       .insert(medicationAdministration)
