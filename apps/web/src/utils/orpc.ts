@@ -16,6 +16,14 @@ export const queryClient = new QueryClient({
   },
   queryCache: new QueryCache({
     onError: (error, query) => {
+      // Una pantalla que ya explica el fallo en su sitio no necesita ademas un
+      // aviso flotante. La lista de atenciones, por ejemplo, dice «elija una
+      // sede» donde iria la tabla; el toast solo apilaba el mismo mensaje una
+      // vez por consulta —cinco, contando los contadores— sobre una explicacion
+      // que ya estaba a la vista.
+      if (query.meta?.suppressErrorToast) {
+        return;
+      }
       if (isAccessDeniedError(error)) {
         if (query.meta?.suppressAccessDeniedToast) {
           return;
@@ -55,6 +63,29 @@ export const client: AppRouterClient = createORPCClient(link);
 export const orpc = createTanstackQueryUtils(client);
 
 /** Avoid duplicate FORBIDDEN toasts when route guards already redirect. */
+/**
+ * Marca una consulta cuyo fallo se muestra dentro de la pantalla.
+ *
+ * Usar esto obliga a lo otro: si se silencia el aviso, la pantalla **tiene** que
+ * decir lo que paso. Silenciar sin explicar deja un vacio que se lee como «no
+ * hay datos», que es peor que el toast.
+ */
+export function withInlineErrorHandling<T>(options: T): T {
+  const currentMeta =
+    typeof options === "object" &&
+    options !== null &&
+    "meta" in options &&
+    options.meta &&
+    typeof options.meta === "object"
+      ? (options.meta as Record<string, unknown>)
+      : {};
+
+  return {
+    ...(options as object),
+    meta: { ...currentMeta, suppressErrorToast: true },
+  } as T;
+}
+
 export function withSuppressedAccessDeniedToast<T>(options: T): T {
   const currentMeta =
     typeof options === "object" &&

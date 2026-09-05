@@ -36,11 +36,7 @@ import { PractitionerSelect } from "@/components/practitioner-select";
 import { encounterClassLabel } from "@/lib/clinical-labels";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
-import {
-  orpc,
-  queryClient,
-  withSuppressedAccessDeniedToast,
-} from "@/utils/orpc";
+import { orpc, queryClient, withInlineErrorHandling } from "@/utils/orpc";
 
 const searchSchema = z.object({
   documentary: z.boolean().optional(),
@@ -855,7 +851,7 @@ function EncountersPage() {
     error: listError,
     isLoading,
   } = useQuery(
-    withSuppressedAccessDeniedToast(
+    withInlineErrorHandling(
       orpc.encounters.list.queryOptions({
         input: {
           limit,
@@ -903,40 +899,6 @@ function EncountersPage() {
    * sede diria «129 en progreso» mientras la lista muestra tres, y quien lo lea
    * pensaria que la pantalla se equivoca.
    */
-  const { data: allCount } = useQuery(
-    withSuppressedAccessDeniedToast(
-      orpc.encounters.list.queryOptions({ input: baseCountInput })
-    )
-  );
-  const { data: inProgressCount } = useQuery(
-    withSuppressedAccessDeniedToast(
-      orpc.encounters.list.queryOptions({
-        input: { ...baseCountInput, status: "in-progress" },
-      })
-    )
-  );
-  const { data: finishedCount } = useQuery(
-    withSuppressedAccessDeniedToast(
-      orpc.encounters.list.queryOptions({
-        input: { ...baseCountInput, status: "finished" },
-      })
-    )
-  );
-  const { data: cancelledCount } = useQuery(
-    withSuppressedAccessDeniedToast(
-      orpc.encounters.list.queryOptions({
-        input: { ...baseCountInput, status: "cancelled" },
-      })
-    )
-  );
-
-  const statusCounts: Record<string, number | undefined> = {
-    "": allCount?.total,
-    cancelled: cancelledCount?.total,
-    finished: finishedCount?.total,
-    "in-progress": inProgressCount?.total,
-  };
-
   /**
    * El servidor exige acotar por sede o paciente a quien no alcanza toda la
    * organizacion. Sin esto la tabla decia «no hay atenciones», que es falso: no
@@ -946,6 +908,49 @@ function EncountersPage() {
   const needsSiteScope =
     listError instanceof Error &&
     listError.message.includes("Provide siteId or patientId");
+
+  // Los contadores solo se piden si la lista pudo cargarse. Con un alcance
+  // insuficiente fallarian los cuatro por la misma razon, sin añadir nada a lo
+  // que la pantalla ya explica.
+  const countsEnabled = !needsSiteScope;
+
+  const { data: allCount } = useQuery({
+    ...withInlineErrorHandling(
+      orpc.encounters.list.queryOptions({ input: baseCountInput })
+    ),
+    enabled: countsEnabled,
+  });
+  const { data: inProgressCount } = useQuery({
+    ...withInlineErrorHandling(
+      orpc.encounters.list.queryOptions({
+        input: { ...baseCountInput, status: "in-progress" },
+      })
+    ),
+    enabled: countsEnabled,
+  });
+  const { data: finishedCount } = useQuery({
+    ...withInlineErrorHandling(
+      orpc.encounters.list.queryOptions({
+        input: { ...baseCountInput, status: "finished" },
+      })
+    ),
+    enabled: countsEnabled,
+  });
+  const { data: cancelledCount } = useQuery({
+    ...withInlineErrorHandling(
+      orpc.encounters.list.queryOptions({
+        input: { ...baseCountInput, status: "cancelled" },
+      })
+    ),
+    enabled: countsEnabled,
+  });
+
+  const statusCounts: Record<string, number | undefined> = {
+    "": allCount?.total,
+    cancelled: cancelledCount?.total,
+    finished: finishedCount?.total,
+    "in-progress": inProgressCount?.total,
+  };
 
   const hasFilters = Boolean(
     status ||
