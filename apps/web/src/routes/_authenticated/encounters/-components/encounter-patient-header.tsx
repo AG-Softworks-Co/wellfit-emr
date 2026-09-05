@@ -5,14 +5,16 @@ import {
 import { Card, CardContent } from "@ibt-his-platform/ui/components/card";
 import { Skeleton } from "@ibt-his-platform/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, CreditCard, Phone } from "lucide-react";
+import { useState } from "react";
 
 import { PersonAvatar } from "@/components/person-avatar";
 import { allergenLabel, isAllergyVerifiable } from "@/lib/allergen-label";
 import { sexLabel } from "@/lib/clinical-labels";
 import { formatAge } from "@/utils/age";
 import { orpc } from "@/utils/orpc";
+
+import { PatientEpisodesDialog } from "./patient-episodes-dialog";
 
 function formatDate(value: Date | string): string {
   return new Date(value).toLocaleDateString("es-PE", {
@@ -33,7 +35,15 @@ function formatDate(value: Date | string): string {
  * Cada dato ausente se dice ausente. Un guion en «Teléfono» significa que no
  * está registrado; dejar el hueco en blanco haría pensar que no se cargó.
  */
-export function EncounterPatientHeader({ patientId }: { patientId: string }) {
+export function EncounterPatientHeader({
+  encounterId,
+  patientId,
+}: {
+  encounterId: string;
+  patientId: string;
+}) {
+  const [episodesOpen, setEpisodesOpen] = useState(false);
+
   const { data: patient, isLoading } = useQuery({
     ...orpc.patients.get.queryOptions({ input: { id: patientId } }),
     enabled: Boolean(patientId),
@@ -158,22 +168,35 @@ export function EncounterPatientHeader({ patientId }: { patientId: string }) {
           <div>
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <CreditCard size={11} />
-              Financiador
+              Entidad
             </p>
             <p className="font-medium">
               {policy ? (policy.policyNumber ?? policy.affiliateType) : "—"}
             </p>
           </div>
-          <Link
+          {/*
+            Antes esto llevaba al modulo de Pacientes, y el camino de vuelta era
+            la lista de pacientes: quien estaba atendiendo perdia el hilo de la
+            atencion abierta. Lo que hace falta en ese momento es «que mas le ha
+            pasado a esta persona», y cada respuesta es otra atencion.
+          */}
+          <button
             className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-            params={{ patientId }}
-            to="/patients/$patientId"
+            onClick={() => setEpisodesOpen(true)}
+            type="button"
           >
-            Ver historia clínica completa
+            Ver otras atenciones
             <ArrowRight size={12} />
-          </Link>
+          </button>
         </div>
       </CardContent>
+
+      <PatientEpisodesDialog
+        currentEncounterId={encounterId}
+        onOpenChange={setEpisodesOpen}
+        open={episodesOpen}
+        patientId={patientId}
+      />
     </Card>
   );
 }

@@ -69,12 +69,12 @@ import { TimelineTab } from "./-components/timeline-tab";
 import { TriageTab } from "./-components/triage-tab";
 
 const TABS = [
+  { id: "evolution", label: "Evolución", icon: FileText },
   { id: "timeline", label: "Cronología", icon: History },
   { id: "diagnoses", label: "Diagnósticos", icon: Activity },
   { id: "allergies", label: "Alergias", icon: AlertTriangle },
   { id: "observations", label: "Observaciones", icon: Eye },
   { id: "procedures", label: "Procedimientos", icon: Scissors },
-  { id: "evolution", label: "Evolución", icon: FileText },
   { id: "participants", label: "Participantes", icon: Users },
   { id: "triage", label: "Triaje", icon: Siren },
   { id: "locations", label: "Recorrido", icon: BedDouble },
@@ -93,12 +93,14 @@ const TABS = [
 ];
 
 /**
- * La cronologia es la vista de entrada.
+ * La evolucion clinica es la vista de entrada.
  *
- * Quien abre un episodio suele necesitar «que paso aqui, en orden» antes que
- * cualquier lista concreta; las demas pestañas siguen a un clic.
+ * Es lo que quien recibe a un paciente necesita leer antes que nada: que le
+ * pasa, en orden y con las palabras del clinico. La cronologia queda detras
+ * porque responde otra pregunta —que registros existen en el episodio— y no
+ * sustituye a la lectura de la nota.
  */
-const DEFAULT_TAB = "timeline";
+const DEFAULT_TAB = "evolution";
 
 export const Route = createFileRoute("/_authenticated/encounters/$encounterId")(
   {
@@ -234,8 +236,8 @@ function EncounterDetailPage() {
           encounterLoading
             ? "..."
             : isDocumentary
-              ? `Actualización documental · Estado: ${statusLabel}`
-              : `Estado: ${statusLabel}`
+              ? `Actualización documental · Estado: ${statusLabel} · ID de atención: ${encounterId}`
+              : `Estado: ${statusLabel} · ID de atención: ${encounterId}`
         }
         icon={Stethoscope}
         iconBgClass="bg-teal-100 text-teal-600"
@@ -285,7 +287,10 @@ function EncounterDetailPage() {
 
       {encounter ? (
         <div className="px-6">
-          <EncounterPatientHeader patientId={encounter.patientId} />
+          <EncounterPatientHeader
+            encounterId={encounterId}
+            patientId={encounter.patientId}
+          />
         </div>
       ) : null}
 

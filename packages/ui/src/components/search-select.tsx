@@ -69,7 +69,20 @@ export function SearchSelect({
   const listboxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const selectedOption = options.find((o) => o.value === value);
+  /**
+   * Dos opciones con el mismo valor no son dos opciones.
+   *
+   * Los catalogos clinicos traen la misma entrada repetida (un medicamento con
+   * dos presentaciones que comparten codigo, por ejemplo). Pintadas las dos, el
+   * usuario elige entre alternativas que al guardarse son identicas, y React
+   * ademas pierde la identidad de la fila porque la clave se repite. Se queda la
+   * primera; el duplicado no aportaba nada que el usuario pudiera distinguir.
+   */
+  const uniqueOptions = options.filter(
+    (opt, index) => options.findIndex((o) => o.value === opt.value) === index
+  );
+
+  const selectedOption = uniqueOptions.find((o) => o.value === value);
   const displayValue =
     !editing && selectedOption ? selectedOption.label : search;
 
@@ -235,7 +248,7 @@ export function SearchSelect({
                   </div>
                 );
               }
-              if (options.length === 0) {
+              if (uniqueOptions.length === 0) {
                 return (
                   <div className="flex items-center gap-2 px-2.5 py-2 text-muted-foreground text-xs">
                     <Search size={12} />
@@ -245,7 +258,7 @@ export function SearchSelect({
               }
               return (
                 <div className="max-h-48 overflow-auto">
-                  {options.map((opt) => (
+                  {uniqueOptions.map((opt) => (
                     <button
                       aria-selected={opt.value === value}
                       className={cn(

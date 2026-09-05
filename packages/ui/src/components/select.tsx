@@ -21,7 +21,10 @@ function collectItemLabels(
     if (!React.isValidElement(child)) {
       return;
     }
-    const props = child.props as { children?: React.ReactNode; value?: unknown };
+    const props = child.props as {
+      children?: React.ReactNode;
+      value?: unknown;
+    };
     if (child.type === SelectItem && typeof props.value === "string") {
       labels[props.value] = props.children;
       return;

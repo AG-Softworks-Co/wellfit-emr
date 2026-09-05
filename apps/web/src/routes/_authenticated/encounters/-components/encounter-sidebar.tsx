@@ -64,7 +64,13 @@ function SummaryRow({
       <Icon className="mt-0.5 shrink-0 text-muted-foreground" size={13} />
       <div className="min-w-0">
         <p className="text-[11px] text-muted-foreground">{label}</p>
-        <p className="font-medium text-xs">{value}</p>
+        {/*
+          El valor no siempre es texto: hay filas que muestran un componente con
+          su propio esqueleto de carga, y un <div> dentro de un <p> es HTML
+          invalido — el navegador cierra el parrafo por su cuenta y el arbol que
+          pinta deja de coincidir con el que React espera.
+        */}
+        <div className="font-medium text-xs">{value}</div>
       </div>
     </div>
   );
