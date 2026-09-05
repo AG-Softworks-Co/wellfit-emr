@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   BedDouble,
   BellRing,
+  Bot,
   Calendar,
   CalendarCheck2,
   CalendarClock,
@@ -132,6 +133,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     items: [
       { icon: Paperclip, label: "Anexos", to: "/attachments" },
       { icon: Eye, label: "Auditoría", to: "/audit-events" },
+      { icon: Bot, label: "Gobernanza de IA", to: "/gobernanza-ia" },
       {
         icon: Unlock,
         label: "Autorizaciones de datos",

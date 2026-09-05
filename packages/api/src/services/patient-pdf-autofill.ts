@@ -213,6 +213,22 @@ type PatientPdfAutofillModelOutput = z.infer<
   typeof patientPdfAutofillModelSchema
 >;
 
+/**
+ * Identidad del modelo que hace la extraccion.
+ *
+ * Se exporta para que el registro de gobernanza diga que modelo corrio de
+ * verdad. Si el cliente lo declarara, estaria afirmando algo que no puede
+ * saber, y el registro serviria para justificar en vez de para auditar.
+ *
+ * `promptVersion` sube cuando cambia el prompt: sin ella, una variacion de
+ * comportamiento entre dos semanas es inexplicable a posteriori.
+ */
+export const PATIENT_AUTOFILL_MODEL = {
+  id: "accounts/fireworks/routers/kimi-k2p6-turbo",
+  promptVersion: "patient-autofill-v1-pe",
+  provider: "fireworks",
+} as const;
+
 export interface PatientPdfAutofillResult {
   displayLabels: Partial<Record<PatientAutofillFieldName, string>>;
   documentKind: string | null;
@@ -850,26 +866,26 @@ function buildPrompt(params: {
       ? `${params.extractedText.slice(0, MAX_PROMPT_TEXT_LENGTH)}\n\n[Texto truncado por límite de contexto.]`
       : params.extractedText;
 
-  return `Extrae datos demográficos para PRELLENAR un formulario de creación de paciente en una HCE colombiana.
+  return `Extrae datos demográficos para PRELLENAR un formulario de creación de paciente en una HCE peruana.
 
 Reglas críticas:
 1. Extrae ÚNICAMENTE datos de identificación/demografía del PACIENTE titular del documento. No uses datos de médicos, acudientes, firmantes, instituciones, aseguradoras ni contactos salvo que el texto indique explícitamente que pertenecen al paciente.
 2. Si un dato está ausente, ilegible, contradictorio o es una inferencia débil, devuelve null y confidence <= 0.5. No inventes información para completar campos requeridos.
 3. Nombres: usa firstName para el primer nombre, middleName para el segundo nombre, lastName1 para el primer apellido y lastName2 para el segundo apellido. Si no puedes separarlos con certeza, pon el nombre completo en firstName y deja los demás null; el sistema lo separará automáticamente. No combines dos nombres en firstName si puedes distinguir el segundo nombre.
 4. Fechas: usa formato ISO estricto YYYY-MM-DD. Para deceasedAt usa YYYY-MM-DDTHH:mm si hay hora; si solo hay fecha de fallecimiento usa YYYY-MM-DDT00:00. Solo incluye deceasedAt si el documento menciona explícitamente el fallecimiento del paciente. No confundas fechas de expedición, atención, admisión o impresión con fecha de nacimiento/fallecimiento.
-5. Documento: primaryDocumentType debe ser uno de CC, CE, PA, RC, TI, PEP, PPT, NIT. primaryDocumentNumber debe ser el número del paciente, sin espacios.
-6. Sexo al nacer: usa H para hombre/masculino, M para mujer/femenino, I para indeterminado/intersexual. No confundas identidad de género con sexo al nacer.
+5. Documento: primaryDocumentType debe ser uno de los códigos del catálogo «Tipos de documento» que aparece más abajo, exactamente como está escrito ahí. No uses códigos de otro país ni inventes uno; si ninguno corresponde, deja null. primaryDocumentNumber debe ser el número del paciente, sin espacios.
+6. Sexo al nacer: usa exclusivamente un código del catálogo «Sexo» de más abajo. Léelo con cuidado antes de responder: la misma letra significa cosas distintas en catálogos de países distintos, y equivocarse aquí registra a una persona con el sexo contrario. No confundas identidad de género con sexo al nacer.
 7. Identidad de género: si aparece explícitamente, usa uno de masculino, femenino, transgenero, no_binario, otro, prefiero_no_decir; si no aparece, null.
-8. Ubicación: countryCode/municipalityCode deben ser códigos oficiales solo si aparecen explícitamente en el texto o son inequívocos. Si solo aparecen nombres, deja el código null y llena locationHints.countryName/locationHints.municipalityName para que el servidor resuelva los catálogos SISPRO. No asumas Colombia (170) solo porque el documento proviene de una HCE colombiana.
-9. Zona: para ESTE formulario usa 01 = Rural y 02 = Urbano. Si el texto solo dice cabecera/urbano, usa 02; si dice rural/centro poblado/rural disperso, usa 01.
+8. Ubicación: countryCode/municipalityCode deben ser códigos oficiales solo si aparecen explícitamente en el texto o son inequívocos. Si solo aparecen nombres, deja el código null y llena locationHints.countryName/locationHints.municipalityName para que el servidor los resuelva contra sus catálogos. No supongas un país por el origen del documento.
+9. Zona: usa exclusivamente un código del catálogo «Zona» de más abajo. Si el texto no permite decidir entre sus opciones, deja null.
 10. En fieldEvidence copia una frase corta del documento que justifique cada campo. En fieldConfidence usa 0 a 1 según certeza.
 11. Si no estás seguro del valor exacto o del formato de un campo, es preferible que dejes fields.{campo} como null y proporciones la evidencia en fieldEvidence con confianza alta. El sistema normalizará automáticamente desde la evidencia. No inventes valores en fields solo para que no queden null.
 12. summary: escribe 1-2 oraciones describiendo qué tipo de documento analizaste. documentKind: clasifícalo brevemente (ej. historia_clinica, admision, documento_identidad, orden_medica). warnings: lista advertencias específicas para el revisor humano (ej. "El nombre estaba borroso", "No se encontró fecha de nacimiento").
 
 Catálogos de referencia disponibles:
-- Tipos de documento: ${params.documentTypeCatalog.join("; ") || "CC, CE, PA, RC, TI, PEP, PPT, NIT"}
+- Tipos de documento: ${params.documentTypeCatalog.join("; ") || "DNI: Documento Nacional de Identidad; CE: Carné de extranjería; PAS: Pasaporte; CPP: Carné de permiso temporal de permanencia; CNV: Certificado de nacido vivo"}
 - Sexo: ${params.sexCatalog.join("; ") || "M: Masculino; F: Femenino; I: Intersexual"}
-- Zona: ${params.zoneCatalog.join("; ") || "01: Rural; 02: Urbano"}
+- Zona: ${params.zoneCatalog.join("; ") || "URBANO: Urbano; RURAL: Rural; URBANO_MARGINAL: Urbano marginal"}
 
 Archivo: ${params.fileName || "documento.pdf"}
 
@@ -917,9 +933,9 @@ export async function extractPatientAutofillFromPdf(
   ]);
 
   const { output } = await generateTextFn({
-    model: fireworks("accounts/fireworks/routers/kimi-k2p6-turbo"),
+    model: fireworks(PATIENT_AUTOFILL_MODEL.id),
     system:
-      "Eres un extractor clínico-administrativo para una Historia Clínica Electrónica colombiana. Devuelve JSON estructurado y conservador. No inventes datos: prioriza null cuando haya incertidumbre.",
+      "Eres un extractor clínico-administrativo para una Historia Clínica Electrónica peruana. Devuelve JSON estructurado y conservador. No inventes datos: prioriza null cuando haya incertidumbre.",
     prompt: buildPrompt({
       documentTypeCatalog,
       extractedText: text,

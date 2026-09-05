@@ -2,6 +2,7 @@ import type { AnyRouter, RouterClient } from "@orpc/server";
 
 import { protectedProcedure, publicProcedure } from "../index";
 import { adminRouter } from "./admin";
+import { aiGovernanceRouter } from "./ai-governance";
 import { appointmentsRouter } from "./appointments";
 import { attachmentsRouter } from "./attachments";
 import { auditEventsRouter } from "./audit-events";
@@ -50,6 +51,7 @@ const privateDataProcedure = protectedProcedure.handler(({ context }) => ({
 
 export interface AppRouter extends Record<string, AnyRouter> {
   admin: typeof adminRouter;
+  aiGovernance: typeof aiGovernanceRouter;
   appointments: typeof appointmentsRouter;
   attachments: typeof attachmentsRouter;
   auditEvents: typeof auditEventsRouter;
@@ -104,6 +106,7 @@ export const appRouter: AppRouter = {
   consents: consentsRouter,
   dashboard: dashboardRouter,
   coverage: coverageRouter,
+  aiGovernance: aiGovernanceRouter,
   discharge: dischargeRouter,
   emergency: emergencyRouter,
   encounterLocations: encounterLocationsRouter,

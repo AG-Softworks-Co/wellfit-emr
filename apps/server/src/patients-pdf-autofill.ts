@@ -1,5 +1,9 @@
 import { PERMISSIONS } from "@ibt-his-platform/api/security/permissions";
-import { extractPatientAutofillFromPdf } from "@ibt-his-platform/api/services/patient-pdf-autofill";
+import { logAiSuggestion } from "@ibt-his-platform/api/services/ai-suggestion-log";
+import {
+  extractPatientAutofillFromPdf,
+  PATIENT_AUTOFILL_MODEL,
+} from "@ibt-his-platform/api/services/patient-pdf-autofill";
 import { db } from "@ibt-his-platform/db";
 import type { Context } from "hono";
 
@@ -66,15 +70,43 @@ export async function patientsPdfAutofillHandler(c: Context) {
 
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const startedAt = Date.now();
     const result = await extractPatientAutofillFromPdf(db, bytes, mimeType, {
       fileName: file.name,
     });
+    const latencyMs = Date.now() - startedAt;
 
     recordHonoAuthorizationSuccess(authContext, PERMISSIONS.PATIENTS_WRITE, {
       entityType: "patient",
     });
 
-    return c.json(result, 200);
+    // El registro de gobernanza se escribe aqui, donde se sabe que modelo corrio
+    // de verdad. Si fallara, la extraccion no debe perderse: quien revisa ya
+    // tiene los campos delante y negarselos por un problema de trazabilidad
+    // seria cambiar un fallo de auditoria por uno de atencion.
+    let suggestionId: string | null = null;
+    try {
+      suggestionId = await logAiSuggestion(db, {
+        createdByUserId: authContext.session.user.id,
+        inputSummary: {
+          fileName: file.name,
+          pdfTotalPages: result.pdfTotalPages ?? null,
+          sizeBytes: file.size,
+        },
+        inputText: `${file.name}|${file.size}|${result.pdfTotalPages ?? 0}`,
+        latencyMs,
+        modelId: PATIENT_AUTOFILL_MODEL.id,
+        modelProvider: PATIENT_AUTOFILL_MODEL.provider,
+        promptVersion: PATIENT_AUTOFILL_MODEL.promptVersion,
+        proposed: result.fields as Record<string, unknown>,
+        subjectType: "patient_draft",
+        surface: "patient_autofill",
+      });
+    } catch (logError) {
+      console.error("[patients-pdf-autofill] governance log failed", logError);
+    }
+
+    return c.json({ ...result, suggestionId }, 200);
   } catch (error) {
     console.error("[patients-pdf-autofill] extraction failed", error);
     recordHonoAudit(authContext, {

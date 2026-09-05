@@ -111,6 +111,8 @@ interface PatientPdfAutofillResponse {
   fieldEvidence?: Partial<Record<PatientFormFieldName, string>>;
   fields: Partial<Record<PatientFormFieldName, string | null>>;
   pdfTotalPages?: number;
+  /** Registro de gobernanza abierto por el servidor para esta extracción. */
+  suggestionId?: string | null;
   summary?: string;
   warnings?: string[];
 }
@@ -151,6 +153,20 @@ function PatientForm({
     useState<PatientPdfAutofillResponse | null>(null);
   const [appliedAutofillLabels, setAppliedAutofillLabels] = useState<string[]>(
     []
+  );
+  /**
+   * Sugerencia pendiente de decisión.
+   *
+   * Se cierra al guardar comparando lo propuesto con lo que quedó, en vez de
+   * preguntar «¿aceptas?»: una casilla mide la intención declarada, comparar
+   * los valores mide lo que realmente pasó con cada campo.
+   */
+  const [pendingSuggestionId, setPendingSuggestionId] = useState<string | null>(
+    null
+  );
+
+  const recordAiDecision = useMutation(
+    orpc.aiGovernance.recordDecision.mutationOptions()
   );
 
   const { data: countriesData, isLoading: countriesLoading } = useQuery(
@@ -219,6 +235,23 @@ function PatientForm({
         : "",
     },
     onSubmit: async ({ value }) => {
+      // Se registra después de guardar: si la creación falla, no hubo decisión
+      // que medir, solo un intento.
+      const closeSuggestion = async () => {
+        if (!pendingSuggestionId) {
+          return;
+        }
+        try {
+          await recordAiDecision.mutateAsync({
+            finalValues: value as Record<string, unknown>,
+            suggestionId: pendingSuggestionId,
+          });
+        } catch {
+          // La gobernanza no puede tumbar el guardado del paciente.
+        }
+        setPendingSuggestionId(null);
+      };
+
       if (editingId) {
         await updateMutation.mutateAsync({
           id: editingId,
@@ -253,6 +286,7 @@ function PatientForm({
           deceasedAt: value.deceasedAt ? new Date(value.deceasedAt) : null,
         });
       }
+      await closeSuggestion();
     },
     validators: {
       onSubmit: createPatientSchema,
@@ -279,6 +313,7 @@ function PatientForm({
 
     setAutofillResult(result);
     setAppliedAutofillLabels(appliedLabels);
+    setPendingSuggestionId(result.suggestionId ?? null);
     return appliedLabels.length;
   }
 

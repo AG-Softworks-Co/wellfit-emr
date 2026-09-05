@@ -25,6 +25,7 @@ import { Route as AuthenticatedMedicationOrdersIndexRouteImport } from './routes
 import { Route as AuthenticatedInterconsultationsIndexRouteImport } from './routes/_authenticated/interconsultations/index'
 import { Route as AuthenticatedIncapacityCertificatesIndexRouteImport } from './routes/_authenticated/incapacity-certificates/index'
 import { Route as AuthenticatedIhceBundlesIndexRouteImport } from './routes/_authenticated/ihce-bundles/index'
+import { Route as AuthenticatedGobernanzaIaIndexRouteImport } from './routes/_authenticated/gobernanza-ia/index'
 import { Route as AuthenticatedEncountersIndexRouteImport } from './routes/_authenticated/encounters/index'
 import { Route as AuthenticatedDesperdicioIndexRouteImport } from './routes/_authenticated/desperdicio/index'
 import { Route as AuthenticatedDataDisclosuresIndexRouteImport } from './routes/_authenticated/data-disclosures/index'
@@ -164,6 +165,12 @@ const AuthenticatedIhceBundlesIndexRoute =
   AuthenticatedIhceBundlesIndexRouteImport.update({
     id: '/ihce-bundles/',
     path: '/ihce-bundles/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedGobernanzaIaIndexRoute =
+  AuthenticatedGobernanzaIaIndexRouteImport.update({
+    id: '/gobernanza-ia/',
+    path: '/gobernanza-ia/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedEncountersIndexRoute =
@@ -511,6 +518,7 @@ export interface FileRoutesByFullPath {
   '/data-disclosures/': typeof AuthenticatedDataDisclosuresIndexRoute
   '/desperdicio/': typeof AuthenticatedDesperdicioIndexRoute
   '/encounters/': typeof AuthenticatedEncountersIndexRoute
+  '/gobernanza-ia/': typeof AuthenticatedGobernanzaIaIndexRoute
   '/ihce-bundles/': typeof AuthenticatedIhceBundlesIndexRoute
   '/incapacity-certificates/': typeof AuthenticatedIncapacityCertificatesIndexRoute
   '/interconsultations/': typeof AuthenticatedInterconsultationsIndexRoute
@@ -578,6 +586,7 @@ export interface FileRoutesByTo {
   '/data-disclosures': typeof AuthenticatedDataDisclosuresIndexRoute
   '/desperdicio': typeof AuthenticatedDesperdicioIndexRoute
   '/encounters': typeof AuthenticatedEncountersIndexRoute
+  '/gobernanza-ia': typeof AuthenticatedGobernanzaIaIndexRoute
   '/ihce-bundles': typeof AuthenticatedIhceBundlesIndexRoute
   '/incapacity-certificates': typeof AuthenticatedIncapacityCertificatesIndexRoute
   '/interconsultations': typeof AuthenticatedInterconsultationsIndexRoute
@@ -647,6 +656,7 @@ export interface FileRoutesById {
   '/_authenticated/data-disclosures/': typeof AuthenticatedDataDisclosuresIndexRoute
   '/_authenticated/desperdicio/': typeof AuthenticatedDesperdicioIndexRoute
   '/_authenticated/encounters/': typeof AuthenticatedEncountersIndexRoute
+  '/_authenticated/gobernanza-ia/': typeof AuthenticatedGobernanzaIaIndexRoute
   '/_authenticated/ihce-bundles/': typeof AuthenticatedIhceBundlesIndexRoute
   '/_authenticated/incapacity-certificates/': typeof AuthenticatedIncapacityCertificatesIndexRoute
   '/_authenticated/interconsultations/': typeof AuthenticatedInterconsultationsIndexRoute
@@ -716,6 +726,7 @@ export interface FileRouteTypes {
     | '/data-disclosures/'
     | '/desperdicio/'
     | '/encounters/'
+    | '/gobernanza-ia/'
     | '/ihce-bundles/'
     | '/incapacity-certificates/'
     | '/interconsultations/'
@@ -783,6 +794,7 @@ export interface FileRouteTypes {
     | '/data-disclosures'
     | '/desperdicio'
     | '/encounters'
+    | '/gobernanza-ia'
     | '/ihce-bundles'
     | '/incapacity-certificates'
     | '/interconsultations'
@@ -851,6 +863,7 @@ export interface FileRouteTypes {
     | '/_authenticated/data-disclosures/'
     | '/_authenticated/desperdicio/'
     | '/_authenticated/encounters/'
+    | '/_authenticated/gobernanza-ia/'
     | '/_authenticated/ihce-bundles/'
     | '/_authenticated/incapacity-certificates/'
     | '/_authenticated/interconsultations/'
@@ -990,6 +1003,13 @@ declare module '@tanstack/react-router' {
       path: '/ihce-bundles'
       fullPath: '/ihce-bundles/'
       preLoaderRoute: typeof AuthenticatedIhceBundlesIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/gobernanza-ia/': {
+      id: '/_authenticated/gobernanza-ia/'
+      path: '/gobernanza-ia'
+      fullPath: '/gobernanza-ia/'
+      preLoaderRoute: typeof AuthenticatedGobernanzaIaIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/encounters/': {
@@ -1465,6 +1485,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedDataDisclosuresIndexRoute: typeof AuthenticatedDataDisclosuresIndexRoute
   AuthenticatedDesperdicioIndexRoute: typeof AuthenticatedDesperdicioIndexRoute
   AuthenticatedEncountersIndexRoute: typeof AuthenticatedEncountersIndexRoute
+  AuthenticatedGobernanzaIaIndexRoute: typeof AuthenticatedGobernanzaIaIndexRoute
   AuthenticatedIhceBundlesIndexRoute: typeof AuthenticatedIhceBundlesIndexRoute
   AuthenticatedIncapacityCertificatesIndexRoute: typeof AuthenticatedIncapacityCertificatesIndexRoute
   AuthenticatedInterconsultationsIndexRoute: typeof AuthenticatedInterconsultationsIndexRoute
@@ -1546,6 +1567,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
     AuthenticatedDataDisclosuresIndexRoute,
   AuthenticatedDesperdicioIndexRoute: AuthenticatedDesperdicioIndexRoute,
   AuthenticatedEncountersIndexRoute: AuthenticatedEncountersIndexRoute,
+  AuthenticatedGobernanzaIaIndexRoute: AuthenticatedGobernanzaIaIndexRoute,
   AuthenticatedIhceBundlesIndexRoute: AuthenticatedIhceBundlesIndexRoute,
   AuthenticatedIncapacityCertificatesIndexRoute:
     AuthenticatedIncapacityCertificatesIndexRoute,

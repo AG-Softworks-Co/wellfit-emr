@@ -944,6 +944,68 @@ export const clinicalRecordRevision = sqliteTable(
   ]
 );
 
+/**
+ * Gobernanza de sugerencias de IA.
+ *
+ * Registra la terna completa: que propuso el modelo, con que modelo y version,
+ * y **que decidio la persona que lo reviso**. Sin esa ultima parte no se puede
+ * distinguir un modelo util de uno que se ignora, ni saber —cuando un dato
+ * erroneo llega a la historia— si lo introdujo el modelo o quien lo acepto.
+ *
+ * No guarda la entrada en crudo: un documento clinico copiado aqui duplicaria
+ * datos personales en un almacen con otra retencion y otro control de acceso.
+ * `input_digest` permite comprobar que dos ejecuciones vieron lo mismo, y
+ * `input_summary_json` guarda lo estructural —archivo, paginas, tamaño— que
+ * basta para investigar un caso.
+ */
+export const aiSuggestion = sqliteTable(
+  "ai_suggestion",
+  {
+    id: text("id").primaryKey(),
+    surface: text("surface", {
+      enum: ["patient_autofill", "document_summary", "assistant_chat"],
+    }).notNull(),
+    modelProvider: text("model_provider").notNull(),
+    modelId: text("model_id").notNull(),
+    /** Version del prompt: sin ella, un cambio de prompt es invisible. */
+    promptVersion: text("prompt_version").notNull(),
+    patientId: text("patient_id").references(() => patient.id, {
+      onDelete: "cascade",
+    }),
+    encounterId: text("encounter_id").references(() => encounter.id, {
+      onDelete: "cascade",
+    }),
+    subjectType: text("subject_type"),
+    subjectId: text("subject_id"),
+    inputDigest: text("input_digest").notNull(),
+    inputSummaryJson: jsonText<JsonRecord>("input_summary_json"),
+    proposedJson: jsonText<JsonRecord>("proposed_json").notNull(),
+    decision: text("decision", {
+      enum: ["pending", "accepted", "edited", "rejected"],
+    })
+      .notNull()
+      .default("pending"),
+    acceptedFields: text("accepted_fields"),
+    editedFields: text("edited_fields"),
+    discardedFields: text("discarded_fields"),
+    decidedByUserId: text("decided_by_user_id").references(() => user.id),
+    decidedAt: timestamp("decided_at"),
+    latencyMs: integer("latency_ms"),
+    createdAt: createdAt(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+  },
+  (table) => [
+    index("ai_suggestion_surface_created_idx").on(
+      table.surface,
+      table.createdAt
+    ),
+    index("ai_suggestion_decision_idx").on(table.surface, table.decision),
+    index("ai_suggestion_patient_idx").on(table.patientId, table.createdAt),
+  ]
+);
+
 export const medicationOrder = sqliteTable(
   "medication_order",
   {

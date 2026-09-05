@@ -41,6 +41,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/incapacity-certificates": PERMISSIONS.CLINICAL_RECORDS_WRITE,
   "/attachments": PERMISSIONS.ATTACHMENTS_READ,
   "/audit-events": PERMISSIONS.AUDIT_READ,
+  "/gobernanza-ia": PERMISSIONS.AUDIT_READ,
   "/data-disclosures": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   "/regulatory-tasks": {
     any: [
