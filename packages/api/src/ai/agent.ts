@@ -29,6 +29,17 @@ import {
 import { stepCountIs, ToolLoopAgent, type ToolSet, tool } from "ai";
 import { and, asc, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
+import {
+  allergenName,
+  checkAllergies,
+  describeConflicts,
+} from "../clinical/allergy-check";
+import {
+  checkInteractions,
+  describeInteractionCheck,
+  describeInteractions,
+  requiresJustification,
+} from "../clinical/interaction-check";
 import type { Context, Db } from "../context";
 import {
   type AuditResultCode,
@@ -477,6 +488,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
     encounterId?: string | null;
     entityType: string;
     entityId?: string | null;
+    reasonCode?: string | null;
     resultCode: AuditResultCode;
   }) => {
     if (!options.userId) {
@@ -499,6 +511,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
       entityId: input.entityId ?? null,
       entityType: input.entityType,
       patientId: input.patientId ?? null,
+      reasonCode: input.reasonCode ?? null,
       resultCode: input.resultCode,
     }).catch((error) => {
       console.error("[ai-chat] failed to record audit event", error);
@@ -1498,10 +1511,98 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           };
         }
 
+        // El asistente escribe por la via directa, sin pasar por el router:
+        // sin esta comprobacion aqui, la barrera de alergia existiria en la
+        // pantalla y no en la mitad del sistema que escribe sola.
+        //
+        // Y aqui no hay excepcion posible: seguir adelante pese a una alergia
+        // exige una justificacion clinica firmada por quien prescribe, y el
+        // asistente no puede firmarla en su nombre. Solo puede negarse.
+        const patientAllergies = await db
+          .select({
+            codeSystem: allergyIntolerance.codeSystem,
+            criticality: allergyIntolerance.criticality,
+            id: allergyIntolerance.id,
+            reactionText: allergyIntolerance.reactionText,
+            status: allergyIntolerance.status,
+            substanceCode: allergyIntolerance.substanceCode,
+          })
+          .from(allergyIntolerance)
+          .where(eq(allergyIntolerance.patientId, input.patientId));
+
+        const allergyCheck = checkAllergies({
+          allergies: patientAllergies,
+          atcCode: input.atcCode,
+        });
+
+        if (allergyCheck.status === "conflict") {
+          const conflictDetail = describeConflicts(allergyCheck.conflicts);
+          await recordAuditEvent({
+            actionCode: "ai.medication_order.allergy_conflict.denied",
+            patientId: input.patientId,
+            encounterId: input.encounterId,
+            entityType: "medication_order",
+            reasonCode: conflictDetail,
+            resultCode: "denied",
+          });
+          return {
+            success: false,
+            error: `No se creó la prescripción: ${input.genericName} pertenece a un grupo al que el paciente tiene alergia activa (${conflictDetail}). Si aun así procede, debe prescribirse desde la historia, donde queda registrada la justificación clínica del prescriptor.`,
+          };
+        }
+
+        // La interaccion se coteja aqui por lo mismo que la alergia: sin esto,
+        // la barrera existiria en la pantalla y no en la mitad del sistema que
+        // escribe sola. Y tampoco hay excepcion posible: la justificacion la
+        // firma quien prescribe.
+        const activeMedications = await db
+          .select({
+            atcCode: medicationOrder.atcCode,
+            genericName: medicationOrder.genericName,
+            id: medicationOrder.id,
+          })
+          .from(medicationOrder)
+          .where(
+            and(
+              eq(medicationOrder.patientId, input.patientId),
+              eq(medicationOrder.status, "active")
+            )
+          );
+
+        const interactionCheck = checkInteractions({
+          activeMedications,
+          atcCode: input.atcCode,
+        });
+
+        if (requiresJustification(interactionCheck)) {
+          const interactionDetail = describeInteractions(
+            interactionCheck.findings
+          );
+          await recordAuditEvent({
+            actionCode: "ai.medication_order.interaction_conflict.denied",
+            patientId: input.patientId,
+            encounterId: input.encounterId,
+            entityType: "medication_order",
+            reasonCode: interactionDetail,
+            resultCode: "denied",
+          });
+          return {
+            success: false,
+            error: `No se creó la prescripción: ${input.genericName} interacciona con la medicación activa del paciente. ${interactionDetail} Si aun así procede, debe prescribirse desde la historia, donde queda registrada la justificación clínica del prescriptor.`,
+          };
+        }
+
         const [created] = await db
           .insert(medicationOrder)
           .values({
+            allergyCheckDetail:
+              allergyCheck.status === "unverifiable"
+                ? `No se pudo comprobar: ${allergyCheck.unverifiable.map((item) => allergenName(item.substanceCode)).join("; ")}.`
+                : null,
+            allergyCheckStatus: allergyCheck.status,
             id: crypto.randomUUID(),
+            interactionCheckDetail: describeInteractionCheck(interactionCheck),
+            interactionCheckStatus: interactionCheck.status,
             patientId: input.patientId,
             encounterId: input.encounterId,
             prescriberId: input.prescriberId,

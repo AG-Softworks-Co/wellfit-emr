@@ -17,8 +17,28 @@ Documento de gobernanza para riesgos de seguridad y cumplimiento. Actualizado co
 | R-SEC-011 | Portal paciente con lectura amplia de registros clínicos | Alto | Media | Matriz sin `clinical_records.*` para `patient_portal` | **Alto** hasta endpoints titular dedicados |
 | R-SEC-012 | Permisos desactualizados en DB vs código | Medio | Media | Fuente de verdad en `permissions.ts`; sync pendiente | **Medio** hasta seed/sync |
 
+## Riesgos de seguridad clínica
+
+Añadidos tras la auditoría del 5 de septiembre de 2026. No son riesgos de
+seguridad de la información como los de arriba: son riesgos de **daño al
+paciente**, y por eso el control no es un permiso sino una barrera en la
+escritura.
+
+| ID | Riesgo | Impacto | Prob. (antes) | Control | Estado residual |
+|----|--------|---------|---------------|---------|-----------------|
+| R-CLI-001 | Prescribir un fármaco al que el paciente tiene alergia activa documentada | Muy alto (anafilaxia) | Alta — reproducido en la auditoría: Penicilina G a un alérgico a penicilina, criticidad alta, aceptada sin aviso | R—08: cotejo por grupo ATC de 4.º nivel en el router **y** en la vía del asistente; rechazo con justificación clínica obligatoria; acta de autorización y de rechazo en la cadena de auditoría | **Bajo** para alergias codificadas; **Medio** mientras queden alergias en texto libre anterior — se declaran `unverifiable`, no se comprueban |
+| R-CLI-002 | Prescribir un fármaco que interacciona gravemente con la medicación activa | Alto (hemorragia, hiperpotasemia, depresión respiratoria) | Alta | R—09: cotejo contra la medicación activa del paciente; bloqueo con justificación en severidad alta, registro en moderada | **Medio** — el mecanismo cumple, el catálogo son once parejas **sin firma clínica** (`GAP-PHARM-002`) |
+| R-CLI-003 | Sobredosificación por ausencia de comprobación de dosis máxima | Alto | Media | Ninguno. No es implementable con el modelo actual: la prescripción no guarda tomas por día | **Alto** — la receta la revisa el prescriptor |
+| R-CLI-004 | La ausencia de aviso se interpreta como seguridad cuando el sistema no comprobó nada | Alto (confianza mal puesta) | Alta — es el modo de fallo por el que un aviso poco fiable es peor que no tener aviso | Tercer resultado explícito (`unverifiable`) persistido en la orden con su motivo, mostrado en la cabecera del paciente y aplicado retroactivamente por migración a las prescripciones anteriores | **Bajo** |
+| R-CLI-005 | El aviso existe pero se despacha sin leerlo | Alto | Media | Panel persistente en vez de toast; el botón dice el acto («Prescribir pese a la alergia»); justificación mínima de 15 caracteres; un aviso por hecho clínico, sin líneas repetidas (`clinical/text.ts`) | **Bajo–Medio** — depende del volumen real de avisos en operación |
+
+Evidencia: `docs/governance/invariantes-clinicas.md` (R—08, R—09),
+`packages/api/src/clinical/`, recorridos E2E en `packages/api/src/e2e/`.
+
 ## Referencias
 
 - Matriz y enforcement: [`security-rbac-matrix.md`](./security-rbac-matrix.md)
 - Mapeo normativo: [`compliance-matrix.md`](./compliance-matrix.md)
 - Tests: `cd packages/api && bun test src/security/`
+- Barreras clínicas: `cd packages/api && bun test src/clinical/` y `bun run e2e`
+  (esta última necesita la pila levantada)

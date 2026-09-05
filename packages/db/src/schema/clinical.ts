@@ -1050,6 +1050,39 @@ export const medicationOrder = sqliteTable(
     indications: text("indications"),
     status: text("status").notNull(),
     signedAt: requiredTimestamp("signed_at"),
+    /**
+     * Resultado del cotejo contra las alergias activas del paciente:
+     * `clear`, `unverifiable` u `overridden`.
+     *
+     * Se persiste y no se recalcula al leer porque lo que importa no es lo que
+     * el cotejo diria hoy, sino lo que el sistema comprobo —o no pudo
+     * comprobar— en el momento de firmar. Si se recalculara, codificar la
+     * alergia manana cambiaria retroactivamente lo que consta que se verifico.
+     */
+    allergyCheckStatus: text("allergy_check_status")
+      .notNull()
+      .default("clear"),
+    /** Alergias que coincidieron, o las que quedaron sin comprobar. */
+    allergyCheckDetail: text("allergy_check_detail"),
+    /** Justificacion clinica para prescribir pese al aviso. */
+    allergyOverrideReason: text("allergy_override_reason"),
+    /**
+     * Resultado del cotejo de interacciones: `clear`, `unverifiable`,
+     * `flagged` (interaccion moderada, registrada) u `overridden` (alta,
+     * autorizada con justificacion).
+     *
+     * Se persiste por lo mismo que el de alergia: lo que consta no es lo que el
+     * catalogo diria hoy, sino lo que se comprobo al firmar. El catalogo de
+     * interacciones va a crecer, y ese crecimiento no debe reescribir hacia
+     * atras lo que se verifico.
+     */
+    interactionCheckStatus: text("interaction_check_status")
+      .notNull()
+      .default("clear"),
+    /** Interacciones encontradas, o lo que quedo sin comprobar. */
+    interactionCheckDetail: text("interaction_check_detail"),
+    /** Justificacion clinica para prescribir pese a una interaccion alta. */
+    interactionOverrideReason: text("interaction_override_reason"),
   },
   (table) => [
     index("medication_order_encounter_prescriber_idx").on(

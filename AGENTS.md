@@ -105,7 +105,8 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 ### Pendiente (post-auditoría)
 
 - **CRÍTICO**: API FHIR R4 para interoperabilidad (Res. 866 de 2021)
-- **CRÍTICO**: Validación de interacciones medicamentosas (tabla local ATC o integración)
+- ~~**CRÍTICO**: Validación de interacciones medicamentosas~~ — **hecho (2026-09-05)**, mecanismo completo sobre grupo ATC de cuarto nivel. Queda que **farmacia firme el catálogo**: once parejas propuestas con `reviewedBy: null` no son una base de conocimiento.
+- **ALTO**: Dosis máxima. **Bloqueada por el modelo, no por falta de trabajo**: `frequency_text` es texto libre (`"30 min antes del desayuno"` no contiene ninguna toma) y `dose`/`dose_unit` cuentan formas farmacéuticas, no masa. La concentración en mg sí está. Falta **un campo estructurado: tomas por día**, y es una decisión sobre qué se le exige escribir a quien prescribe.
 - **ALTO**: Firma digital con certificado + timestamp (el no-repudio actual es hash/IP/UA, sin certificado)
 - **ALTO**: Generador de bundles FHIR-compliant para IHCE/RDA
 - **MEDIO**: Estandarizar timestamps (`createdAt`/`updatedAt`) en tablas clínicas sin ellos
@@ -199,6 +200,22 @@ El repo usa **Ultracite** (preset zero-config sobre Biome). Comandos: `bun x ult
 Principios clave: código accesible, performante, type-safe y explícito. `const` por defecto; `unknown` sobre `any`; early returns; `for...of` sobre `.forEach()`; template literals; optional chaining. React: componentes función, hooks al tope, dependencias correctas, `key` por ID, sin componentes anidados dentro de componentes, HTML semántico + ARIA. Errores: sin `console.log`/`debugger`/`alert` en producción; `throw new Error` con mensaje descriptivo. Seguridad: `rel="noopener"` en `target="_blank"`, validar input. Tests: assertions dentro de `it()`/`test()`, async/await, sin `.only`/`.skip`. React 19: `ref` como prop (no `forwardRef`). La mayoría de issues se auto-arreglan con `bun x ultracite fix` antes de commitear.
 
 ## Cambios recientes
+
+### 2026-09-05 — Comprobaciones clínicas al prescribir: alergia e interacción
+
+- **El hallazgo que las motiva.** El sistema aceptaba prescribir Penicilina G a un paciente con alergia a penicilina documentada, criticidad alta y reacción «anafilaxia», **sin un solo aviso**. La alergia se mostraba en la cabecera del paciente; mostrar no es comprobar.
+- **Vocabulario: subgrupo ATC de cuarto nivel** (`J01C`), no de quinto. No es comodidad: el propio `CatalogoCUMs` codifica «Penicilina G Benzatínica 1.200.000 U.I.» como `J01CE01` en una entrada y `J01CE08` en otra. Al quinto nivel una alergia no habría avisado ante la mitad de las presentaciones del mismo fármaco. Cobertura medida: **156.552 de 165.873 entradas (94,4 %)** traen ATC válido, en **234 subgrupos**. Se descartó DCI como puente: sus 9.610 entradas no traen ATC.
+- **El alérgeno se codifica, no se escribe.** Los dos campos de texto libre («Código de sustancia», «Sistema de codificación») son ahora un buscador que indexa cada grupo por las sustancias que contiene: se escribe «penicilina» y se guarda `J01C`. El catálogo de alérgenos **se deriva del de medicamentos** (`atc-allergen-groups.ts`), no se declara a mano; 34 grupos llevan nombre curado y el resto muestra sus sustancias reales en vez de un nombre inventado.
+- **Tres resultados, no dos.** Es el principio que sostiene las dos comprobaciones: si la prescripción no trae ATC o la alergia es texto libre anterior, el sistema **no ha comprobado nada**, y eso no es «no hay alergia». Se persiste como `unverifiable` con el motivo, la cabecera lo dice, y las migraciones `0015`/`0016` marcaron así las prescripciones anteriores — dejarlas en `clear` habría afirmado una comprobación que nunca ocurrió.
+- **Conducta: bloqueo con justificación clínica obligatoria**, validada **antes** del INSERT. Quedan en la cadena de auditoría quién autorizó, cuándo, qué medicamento, contra qué alergia/interacción y con qué justificación (`medication_order.allergy_conflict.overridden`); el intento rechazado también deja acta (`…denied`). Mínimo 15 caracteres, frente a los 5 de una corrección de registro: «ok» no sostiene una prescripción contra una anafilaxia.
+- **Interacciones: solo bloquea la severidad alta.** Una moderada se registra en la orden y deja pasar. Un AINE sobre un IECA es media consulta de primaria; bloquearlo convertiría la barrera en un trámite diario, y un trámite diario se despacha sin leerlo. Se coteja contra la medicación activa **del paciente**, no del episodio.
+- **La cobertura del catálogo se declara aparte de las parejas** (`COVERED_GROUPS`). Un catálogo pequeño que solo responda «hay» o «no hay» miente en el segundo caso. Ampliarlo exige ampliar **las dos** listas; hay una prueba que lo fija, y otra que falla el día que alguien dé las parejas por buenas sin firmarlas.
+- **La vía del asistente también queda cerrada.** `agent.ts` escribe con `db.insert` directo, sin pasar por el router: sin comprobación ahí, la barrera existiría en la pantalla y no en la mitad del sistema que escribe sola. Ahí **no hay excepción posible** — la justificación la firma quien prescribe, así que el asistente solo puede negarse.
+- **Cuatro defectos de presentación encontrados ejecutando, no leyendo:** el aviso atribuía a cada medicamento activo el grupo ATC del fármaco *prescrito*; repetía la misma línea una vez por fila («Gentamicina» ×9); trataba `Ibuprofeno` e `IBUPROFENO` como dos fármacos; y `String(error)` imprimía «[object Object]» en 15 campos del formulario de prescripción, dejando el botón sin responder y sin decir por qué. Todos corregidos con prueba propia.
+- **`clinical/text.ts`** es ahora el único sitio que decide cuándo dos cosas son la misma: `normalizeForComparison` y `uniqueBy`. Sustituye dos normalizadores y cuatro bucles de deduplicación que ya habían divergido. Úsalo para cualquier aviso nuevo.
+- **Recorridos E2E** en `packages/api/src/e2e/` (`cd packages/api && bun run e2e`): inician sesión de verdad, hablan HTTP contra `:3004` y escriben en `local.db` — no sustituyen nada, que es lo que `bun test` no puede hacer. **18 comprobaciones**, salida distinta de cero si algo falla, idempotentes. Necesitan la pila levantada, por eso no están en `bun test`.
+- **890 pruebas en verde**, migraciones `0015_naive_doctor_faustus` y `0016_free_tyrannus`. Detalle en `docs/governance/invariantes-clinicas.md` (R—08, R—09) y `MONOREPO_LOCAL_BOOT.md` §7.
+
 
 ### 2026-09-01 — Ciclo de medicamento: dispensación y devolución tipificada
 

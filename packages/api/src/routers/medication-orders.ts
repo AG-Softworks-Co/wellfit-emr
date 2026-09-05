@@ -1,4 +1,5 @@
 import {
+  allergyIntolerance,
   encounter,
   medicationAdministration,
   medicationOrder,
@@ -8,7 +9,25 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { recordAuthorizationSuccess } from "../security/audit";
+import {
+  type AllergyCheckResult,
+  allergenName,
+  checkAllergies,
+  describeConflicts,
+  validateAllergyOverride,
+} from "../clinical/allergy-check";
+import {
+  checkInteractions,
+  describeInteractionCheck,
+  describeInteractions,
+  requiresJustification,
+  validateInteractionOverride,
+} from "../clinical/interaction-check";
+import { normalizeForComparison, uniqueBy } from "../clinical/text";
+import {
+  recordAuditEventSafe,
+  recordAuthorizationSuccess,
+} from "../security/audit";
 import {
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
@@ -24,6 +43,9 @@ const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 const optionalDateSchema = z.coerce.date().nullable().optional();
 
 const medicationOrderSchema = z.object({
+  allergyCheckDetail: z.string().nullable(),
+  allergyCheckStatus: z.string(),
+  allergyOverrideReason: z.string().nullable(),
   atcCode: z.string().nullable(),
   concentration: z.string(),
   diagnosisId: z.string().nullable(),
@@ -36,6 +58,9 @@ const medicationOrderSchema = z.object({
   genericName: z.string(),
   id: z.string(),
   indications: z.string().nullable(),
+  interactionCheckDetail: z.string().nullable(),
+  interactionCheckStatus: z.string(),
+  interactionOverrideReason: z.string().nullable(),
   patientId: z.string(),
   prescriberId: z.string(),
   quantityTotal: z.string(),
@@ -46,6 +71,14 @@ const medicationOrderSchema = z.object({
 });
 
 const createMedicationOrderSchema = z.object({
+  /**
+   * Justificacion clinica para prescribir pese a una alergia activa.
+   *
+   * Opcional en el esquema y obligatoria en el momento en que el cotejo
+   * coincide: exigirla siempre obligaria a justificar las prescripciones que
+   * no tienen nada que justificar, y eso convierte el campo en tramite.
+   */
+  allergyOverrideReason: optionalNullableStringSchema,
   atcCode: optionalNullableStringSchema,
   concentration: nonEmptyStringSchema,
   diagnosisId: optionalNullableStringSchema,
@@ -57,6 +90,8 @@ const createMedicationOrderSchema = z.object({
   frequencyText: nonEmptyStringSchema,
   genericName: nonEmptyStringSchema,
   indications: optionalNullableStringSchema,
+  /** Justificacion clinica para prescribir pese a una interaccion alta. */
+  interactionOverrideReason: optionalNullableStringSchema,
   patientId: nonEmptyStringSchema,
   prescriberId: nonEmptyStringSchema,
   quantityTotal: nonEmptyStringSchema,
@@ -139,16 +174,178 @@ const createMedicationOrderProcedure = permissionProcedure(
   )
   .output(medicationOrderSchema)
   .handler(async ({ context, input }) => {
+    const { allergyOverrideReason, interactionOverrideReason, ...order } =
+      input;
+
+    const allergies = await context.db
+      .select({
+        codeSystem: allergyIntolerance.codeSystem,
+        criticality: allergyIntolerance.criticality,
+        id: allergyIntolerance.id,
+        reactionText: allergyIntolerance.reactionText,
+        status: allergyIntolerance.status,
+        substanceCode: allergyIntolerance.substanceCode,
+      })
+      .from(allergyIntolerance)
+      .where(eq(allergyIntolerance.patientId, order.patientId));
+
+    const check = checkAllergies({ allergies, atcCode: order.atcCode });
+
+    if (check.status === "conflict") {
+      const detail = describeConflicts(check.conflicts);
+      const overrideError = validateAllergyOverride(allergyOverrideReason);
+
+      if (overrideError) {
+        // El rechazo queda registrado igual que el acto: si no, la unica
+        // huella de que se intento prescribir contra una alergia grave seria
+        // que no hay huella.
+        recordAuditEventSafe(context, {
+          actionCode: "medication_order.allergy_conflict.denied",
+          encounterId: order.encounterId,
+          entityId: null,
+          entityType: "medication_order",
+          patientId: order.patientId,
+          reasonCode: detail,
+          resultCode: "denied",
+        });
+
+        throw new ORPCError("CONFLICT", {
+          // La pantalla necesita saber cual de las dos comprobaciones frenó la
+          // prescripcion para pedir la justificacion en el campo correcto.
+          // Deducirlo del texto del mensaje ataria la pantalla a la redaccion.
+          data: { check: "allergy" },
+          message: `${order.genericName} pertenece a un grupo al que el paciente tiene alergia activa: ${detail}. ${overrideError.message}`,
+        });
+      }
+    }
+
+    // Las interacciones se cotejan contra la medicacion activa del paciente y
+    // no la del episodio: una interaccion no deja de existir porque los dos
+    // farmacos se prescribieran en atenciones distintas.
+    const activeMedications = await context.db
+      .select({
+        atcCode: medicationOrder.atcCode,
+        genericName: medicationOrder.genericName,
+        id: medicationOrder.id,
+      })
+      .from(medicationOrder)
+      .where(
+        and(
+          eq(medicationOrder.patientId, order.patientId),
+          eq(medicationOrder.status, "active")
+        )
+      );
+
+    const interactions = checkInteractions({
+      activeMedications,
+      atcCode: order.atcCode,
+    });
+    const interactionBlocks = requiresJustification(interactions);
+
+    if (interactionBlocks) {
+      const detail = describeInteractions(interactions.findings);
+      const overrideError = validateInteractionOverride(
+        interactionOverrideReason
+      );
+
+      if (overrideError) {
+        recordAuditEventSafe(context, {
+          actionCode: "medication_order.interaction_conflict.denied",
+          encounterId: order.encounterId,
+          entityId: null,
+          entityType: "medication_order",
+          patientId: order.patientId,
+          reasonCode: detail,
+          resultCode: "denied",
+        });
+
+        throw new ORPCError("CONFLICT", {
+          data: { check: "interaction" },
+          message: `${order.genericName} interacciona con la medicacion activa del paciente. ${detail} ${overrideError.message}`,
+        });
+      }
+    }
+
     const [created] = await context.db
       .insert(medicationOrder)
       .values({
-        ...input,
+        ...order,
+        allergyCheckDetail: describeCheck(check),
+        allergyCheckStatus:
+          check.status === "conflict" ? "overridden" : check.status,
+        allergyOverrideReason:
+          check.status === "conflict" ? (allergyOverrideReason ?? null) : null,
         id: crypto.randomUUID(),
+        interactionCheckDetail: describeInteractionCheck(interactions),
+        // `flagged` sin bloqueo es una interaccion moderada: consta que se vio,
+        // no que alguien la autorizara. Solo las altas pasan por `overridden`.
+        interactionCheckStatus: interactionBlocks
+          ? "overridden"
+          : interactions.status,
+        interactionOverrideReason: interactionBlocks
+          ? (interactionOverrideReason ?? null)
+          : null,
       })
       .returning();
 
-    return created ?? throwCreateError("medication order");
+    const persisted = created ?? throwCreateError("medication order");
+
+    if (check.status === "conflict") {
+      // Quien autorizo, cuando, que medicamento, contra que alergia y con que
+      // justificacion: los cinco datos que hacen falta para responder despues
+      // por esta prescripcion.
+      recordAuditEventSafe(context, {
+        actionCode: "medication_order.allergy_conflict.overridden",
+        encounterId: persisted.encounterId,
+        entityId: persisted.id,
+        entityType: "medication_order",
+        patientId: persisted.patientId,
+        reasonCode: `${persisted.genericName} (${persisted.atcCode ?? "sin ATC"}) pese a ${describeConflicts(check.conflicts)}. Justificacion: ${allergyOverrideReason?.trim() ?? ""}`,
+        resultCode: "success",
+      });
+    }
+
+    if (interactionBlocks) {
+      recordAuditEventSafe(context, {
+        actionCode: "medication_order.interaction_conflict.overridden",
+        encounterId: persisted.encounterId,
+        entityId: persisted.id,
+        entityType: "medication_order",
+        patientId: persisted.patientId,
+        reasonCode: `${persisted.genericName} (${persisted.atcCode ?? "sin ATC"}) pese a ${describeInteractions(interactions.findings)} Justificacion: ${interactionOverrideReason?.trim() ?? ""}`,
+        resultCode: "success",
+      });
+    }
+
+    return persisted;
   });
+
+/**
+ * Deja por escrito lo que el cotejo comprobo, o lo que no pudo comprobar.
+ *
+ * Un `clear` sin detalle es una afirmacion —«se comparo y no hay coincidencia»—
+ * y por eso los otros dos casos tienen que decir en que consistio la duda.
+ */
+function describeCheck(check: AllergyCheckResult): string | null {
+  if (check.status === "conflict") {
+    return describeConflicts(check.conflicts);
+  }
+  if (check.status === "unverifiable") {
+    const withoutAtc = check.unverifiable.some(
+      (item) => item.reason === "prescription-without-atc"
+    );
+    // Una misma alergia registrada dos veces no son dos avisos: se nombra una
+    // vez, igual que en el cotejo de interacciones.
+    const pending = uniqueBy(
+      check.unverifiable.map((item) => allergenName(item.substanceCode)),
+      normalizeForComparison
+    ).join("; ");
+    return withoutAtc
+      ? `No se pudo comprobar: el medicamento se prescribio sin codigo ATC. Alergias activas sin cotejar: ${pending}.`
+      : `No se pudo comprobar: alergias registradas sin codificar: ${pending}.`;
+  }
+  return null;
+}
 
 const getMedicationOrderProcedure = permissionProcedure(
   PERMISSIONS.CLINICAL_RECORDS_READ

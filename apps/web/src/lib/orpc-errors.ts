@@ -26,3 +26,33 @@ export function isAccessDeniedError(error: unknown): boolean {
 
 export const ACCESS_DENIED_TOAST =
   "Acceso denegado. No tiene permisos para realizar esta acción.";
+
+/** Comprobación clínica que frenó una prescripción. */
+export type ClinicalCheck = "allergy" | "interaction";
+
+/**
+ * Devuelve qué comprobación rechazó la prescripción, o `null` si el error es
+ * de otra clase.
+ *
+ * Se distingue del resto de errores porque no se responde igual: los demás se
+ * anuncian y se van, y este abre un campo para justificar. Un aviso que
+ * desaparece solo no es una barrera.
+ *
+ * Cuál de las dos fue viene en `data.check`, puesto por el servidor. Deducirlo
+ * del texto del mensaje ataría la pantalla a la redacción: cambiar una palabra
+ * del aviso rompería el formulario en silencio.
+ */
+export function clinicalConflictOf(error: unknown): ClinicalCheck | null {
+  if (!error || typeof error !== "object") {
+    return null;
+  }
+  const record = error as {
+    code?: string;
+    data?: { check?: string; code?: string };
+  };
+  if ((record.code ?? record.data?.code) !== "CONFLICT") {
+    return null;
+  }
+  const check = record.data?.check;
+  return check === "allergy" || check === "interaction" ? check : null;
+}

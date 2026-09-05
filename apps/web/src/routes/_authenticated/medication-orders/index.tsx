@@ -24,6 +24,7 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import {
+  AlertTriangle,
   Eye,
   FilterX,
   Pill,
@@ -39,6 +40,7 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { type ClinicalCheck, clinicalConflictOf } from "@/lib/orpc-errors";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import {
   orpc,
@@ -162,16 +164,37 @@ function CreateMedicationOrderForm({
     })
   );
 
+  /**
+   * El aviso clínico no se da por toast.
+   *
+   * Un toast se va solo a los pocos segundos y no impide nada: sería «mostrar»
+   * otra vez, que es justo lo que fallaba. El rechazo del servidor abre aquí un
+   * panel que se queda, y que solo se cierra escribiendo la justificación o
+   * cambiando de medicamento.
+   */
+  const [conflict, setConflict] = useState<{
+    check: ClinicalCheck;
+    message: string;
+  } | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
+
   const create = useMutation({
     ...orpc.medicationOrders.create.mutationOptions(),
     onSuccess: () => {
       toast.success("Prescripción creada");
+      setConflict(null);
+      setOverrideReason("");
       queryClient.invalidateQueries({
         queryKey: orpc.medicationOrders.list.key({ type: "query" }),
       });
       onCancel();
     },
     onError: (error: Error) => {
+      const check = clinicalConflictOf(error);
+      if (check) {
+        setConflict({ check, message: error.message });
+        return;
+      }
       toast.error(error.message || "Error al crear prescripción");
     },
   });
@@ -227,6 +250,15 @@ function CreateMedicationOrderForm({
         indications: value.indications || null,
         status: "active",
         signedAt: new Date(value.signedAt),
+        // El motivo escrito va al campo de la comprobación que lo pidió: si se
+        // enviara a las dos, una justificación de alergia acabaría archivada
+        // como si autorizara también una interacción que nadie miró.
+        allergyOverrideReason:
+          conflict?.check === "allergy" ? overrideReason.trim() || null : null,
+        interactionOverrideReason:
+          conflict?.check === "interaction"
+            ? overrideReason.trim() || null
+            : null,
         atcCode: value.atcCode,
         validUntil: null,
       });
@@ -252,6 +284,11 @@ function CreateMedicationOrderForm({
       );
       form.setFieldValue("routeCode", extra.Extra_VIII || "");
       form.setFieldValue("atcCode", extra.Extra_II || null);
+      // Cambiar de medicamento invalida el aviso y la justificación escrita
+      // para el anterior: si se arrastrara, quedaría en la historia un motivo
+      // que habla de otro fármaco.
+      setConflict(null);
+      setOverrideReason("");
     }
   }, [selectedCumData, form]);
 
@@ -313,8 +350,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -363,8 +403,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -393,8 +436,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -426,8 +472,11 @@ function CreateMedicationOrderForm({
                   </SelectContent>
                 </Select>
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -471,8 +520,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -493,8 +545,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -523,8 +578,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -544,8 +602,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -590,8 +651,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -612,8 +676,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -634,8 +701,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -655,8 +725,11 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
@@ -692,13 +765,42 @@ function CreateMedicationOrderForm({
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={String(error)}>
-                    {String(error)}
+                  <p
+                    className="text-destructive text-xs"
+                    key={errorText(error)}
+                  >
+                    {errorText(error)}
                   </p>
                 ))}
               </div>
             )}
           </form.Field>
+
+          {conflict ? (
+            <div className="space-y-2 border border-destructive bg-destructive/5 p-4 md:col-span-3">
+              <p className="flex items-center gap-2 font-semibold text-destructive text-sm">
+                <AlertTriangle size={14} />
+                {conflictHeading(conflict.check)}
+              </p>
+              <p className="text-sm">{conflict.message}</p>
+              <div className="space-y-1">
+                <Label htmlFor="clinical-override-reason">
+                  Justificación clínica *
+                </Label>
+                <Input
+                  className="text-xs"
+                  id="clinical-override-reason"
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder={conflictPlaceholder(conflict.check)}
+                  value={overrideReason}
+                />
+                <p className="text-muted-foreground text-xs">
+                  Queda en la historia y en la auditoría con su nombre, la hora,
+                  el medicamento y {conflictNoun(conflict.check)}.
+                </p>
+              </div>
+            </div>
+          ) : null}
 
           <div className="flex items-end gap-2 md:col-span-3">
             <Button
@@ -720,8 +822,9 @@ function CreateMedicationOrderForm({
                   disabled={!canSubmit || isSubmitting}
                   size="sm"
                   type="submit"
+                  variant={conflict ? "destructive" : "default"}
                 >
-                  {isSubmitting ? "Guardando..." : "Guardar prescripción"}
+                  {submitLabel(isSubmitting, conflict?.check ?? null)}
                 </Button>
               )}
             </form.Subscribe>
@@ -730,6 +833,62 @@ function CreateMedicationOrderForm({
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Texto de un error de validación.
+ *
+ * `String(error)` sobre el objeto que devuelve el validador imprime
+ * «[object Object]». El formulario se negaba a guardar —correctamente, faltaba
+ * la forma farmacéutica— y lo único que decía era eso: quien prescribe veía un
+ * botón que no respondía y ningún motivo. El error tiene el mensaje dentro;
+ * solo había que sacarlo.
+ */
+function errorText(error: unknown): string {
+  if (error && typeof error === "object" && "message" in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error);
+}
+
+/**
+ * El boton dice lo que va a pasar.
+ *
+ * Con el aviso en pantalla, «Guardar prescripcion» seria el mismo texto para
+ * dos actos distintos: uno rutinario y otro que hay que sostener despues.
+ */
+function submitLabel(
+  isSubmitting: boolean,
+  conflict: ClinicalCheck | null
+): string {
+  if (isSubmitting) {
+    return "Guardando...";
+  }
+  if (conflict === "allergy") {
+    return "Prescribir pese a la alergia";
+  }
+  if (conflict === "interaction") {
+    return "Prescribir pese a la interacción";
+  }
+  return "Guardar prescripción";
+}
+
+function conflictHeading(check: ClinicalCheck): string {
+  return check === "allergy"
+    ? "Alergia documentada"
+    : "Interacción con la medicación activa";
+}
+
+function conflictPlaceholder(check: ClinicalCheck): string {
+  return check === "allergy"
+    ? "Por qué se mantiene la prescripción pese a la alergia"
+    : "Por qué se mantiene la prescripción pese a la interacción";
+}
+
+function conflictNoun(check: ClinicalCheck): string {
+  return check === "allergy"
+    ? "la alergia detectada"
+    : "la interacción detectada";
 }
 
 function MedicationOrderRowActions({
@@ -970,9 +1129,9 @@ function MedicationAdministrationModal({
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={errorText(error)}
                       >
-                        {String(error)}
+                        {errorText(error)}
                       </p>
                     ))}
                   </div>
@@ -1003,9 +1162,9 @@ function MedicationAdministrationModal({
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
-                        key={String(error)}
+                        key={errorText(error)}
                       >
-                        {String(error)}
+                        {errorText(error)}
                       </p>
                     ))}
                   </div>

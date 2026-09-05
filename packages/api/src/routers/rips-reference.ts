@@ -4,9 +4,15 @@ import {
 } from "@ibt-his-platform/db/schema/rips-reference";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  ALLERGEN_GROUPS_QUERY,
+  type AllergenGroup,
+  matchesAllergenSearch,
+  toAllergenGroups,
+} from "../clinical/atc-allergen-groups";
 import { protectedProcedure } from "../index";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
@@ -255,6 +261,11 @@ const syncTableProcedure = permissionProcedure(PERMISSIONS.RIPS_SYNC)
 
     const { inserted, updated } = await syncSingleTable(context.db, state);
 
+    // El catalogo de alergenos se deriva del de medicamentos: si este cambia y
+    // aquel no se recalcula, el formulario seguiria ofreciendo los grupos de
+    // la sincronizacion anterior.
+    invalidateAllergenGroupCache();
+
     return { tableName: input.tableName, inserted, updated };
   });
 
@@ -263,6 +274,7 @@ const syncAllProcedure = permissionProcedure(PERMISSIONS.RIPS_SYNC)
   .output(syncAllResultSchema)
   .handler(async ({ context }) => {
     const result = await syncRipsReferenceTables(context.db);
+    invalidateAllergenGroupCache();
     return result;
   });
 
@@ -320,7 +332,84 @@ const syncStatusProcedure = protectedProcedure
     };
   });
 
+const allergenGroupSchema = z.object({
+  code: z.string(),
+  label: z.string().nullable(),
+  medicationCount: z.number(),
+  substances: z.array(z.string()),
+});
+
+const listAllergenGroupsSchema = z.object({
+  limit: z.number().int().min(1).max(100).default(25),
+  search: z.string().min(1).optional(),
+});
+
+const listAllergenGroupsResponseSchema = z.object({
+  groups: z.array(allergenGroupSchema),
+  total: z.number(),
+});
+
+/**
+ * Los 234 subgrupos ATC salen de agregar 165.873 filas y extraer un campo JSON
+ * de cada una: setecientos milisegundos, y el buscador del formulario pregunta
+ * a cada tecla. Se agrega una vez por proceso y se filtra en memoria.
+ *
+ * La cache no caduca sola: el catalogo de medicamentos se sincroniza desde
+ * fuera y esa sincronizacion es la que debe invalidarla, no un temporizador que
+ * acierte por casualidad.
+ */
+let allergenGroupCache: AllergenGroup[] | null = null;
+
+export function invalidateAllergenGroupCache(): void {
+  allergenGroupCache = null;
+}
+
+async function loadAllergenGroups(
+  db: Parameters<typeof buildAllergenGroups>[0]
+): Promise<AllergenGroup[]> {
+  if (!allergenGroupCache) {
+    allergenGroupCache = await buildAllergenGroups(db);
+  }
+  return allergenGroupCache;
+}
+
+async function buildAllergenGroups(db: {
+  run: (query: unknown) => Promise<unknown>;
+}): Promise<AllergenGroup[]> {
+  const result = (await db.run(sql.raw(ALLERGEN_GROUPS_QUERY))) as {
+    rows: Record<string, unknown>[];
+  };
+  return toAllergenGroups(result.rows);
+}
+
+/**
+ * Catalogo de alergenos farmacologicos para registrar una alergia.
+ *
+ * Se busca por sustancia —«penicilina»— y se guarda el subgrupo —`J01C`—, que
+ * es el unico codigo que despues se puede comparar con el ATC del medicamento
+ * prescrito.
+ */
+const listAllergenGroupsProcedure = protectedProcedure
+  .input(listAllergenGroupsSchema)
+  .output(listAllergenGroupsResponseSchema)
+  .handler(async ({ context, input }) => {
+    const groups = await loadAllergenGroups(
+      context.db as unknown as Parameters<typeof buildAllergenGroups>[0]
+    );
+    const matched = input.search
+      ? groups.filter((group) =>
+          matchesAllergenSearch(group, input.search ?? "")
+        )
+      : groups;
+
+    return {
+      groups: matched.slice(0, input.limit),
+      total: matched.length,
+    };
+  });
+
 export const ripsReferenceRouter = {
+  listAllergenGroups: listAllergenGroupsProcedure,
   listTables: listTablesProcedure,
   listEntries: listEntriesProcedure,
   getEntry: getEntryProcedure,

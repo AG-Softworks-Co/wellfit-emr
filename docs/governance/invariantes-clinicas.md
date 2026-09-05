@@ -1,10 +1,10 @@
 # Invariantes clínicas · estado verificado
 
-Estado de las siete reglas del modelo, con la evidencia concreta en el código.
+Estado de las nueve reglas del modelo, con la evidencia concreta en el código.
 Cada veredicto se comprobó leyendo la implementación y ejecutando sus pruebas,
 no a partir de la intención del diseño.
 
-Última verificación: **5 de septiembre de 2026** · 834 pruebas en verde.
+Última verificación: **5 de septiembre de 2026** · 890 pruebas en verde.
 
 | Regla | Enunciado | Estado |
 | --- | --- | --- |
@@ -15,6 +15,8 @@ no a partir de la intención del diseño.
 | R—05 | El profesional es independiente de la cita | Cumple |
 | R—06 | La facturación se deriva del acto clínico | Cumple |
 | R—07 | El registro clínico es inmutable y auditable | Cumple |
+| R—08 | No se prescribe contra una alergia activa sin justificación | Cumple |
+| R—09 | No se prescribe contra una interacción grave sin justificación | Cumple en mecanismo |
 
 ---
 
@@ -164,11 +166,95 @@ encadenar. El día que se añada una, debe añadirse su revisión con ella.
   incluida la atomicidad: si la revisión no entra, la corrección tampoco queda)
 - `apps/web/src/components/record-history-dialog.tsx`
 
+## R—08 · No se prescribe contra una alergia activa sin justificación — Cumple
+
+La auditoría del MVP encontró que el sistema aceptaba prescribir **Penicilina G**
+a un paciente con alergia activa a penicilina, criticidad alta, reacción
+anafilaxia, **sin un solo aviso**. La alergia se mostraba en la cabecera del
+paciente, pero mostrar no es comprobar.
+
+**Vocabulario: subgrupo ATC de cuarto nivel** (`J01C`), no de quinto. No es
+comodidad: el catálogo codifica «Penicilina G Benzatínica» como `J01CE01` en una
+entrada y `J01CE08` en otra —el mismo fármaco, dos códigos—, así que una alergia
+guardada al quinto nivel no habría avisado ante la mitad de las presentaciones.
+Al cuarto, ambas caen bajo `J01C`.
+
+Se descartó codificar contra DCI: las 9.610 entradas de esa tabla no traen ATC,
+y haría falta una tabla de mapeo que no existe. Cobertura medida: **156.552 de
+165.873 entradas (94,4 %)** traen ATC válido; los 234 subgrupos que de hecho
+aparecen forman el catálogo de alérgenos, derivado del propio catálogo de
+medicamentos en vez de declararse a mano.
+
+**Conducta: bloqueo con justificación clínica obligatoria.** El servidor rechaza
+la prescripción; para mantenerla hay que escribir por qué. Quedan registrados
+quién autorizó, cuándo, qué medicamento y contra qué alergia
+(`medication_order.allergy_conflict.overridden`); el intento rechazado también
+deja acta (`…denied`).
+
+**El tercer resultado.** El cotejo no es un booleano. Si la prescripción no trae
+ATC o la alergia está en texto libre anterior a esta codificación, el sistema
+**no ha comprobado nada**, y eso no es «no hay alergia»: la prescripción se marca
+`unverifiable` con el motivo. Las prescripciones ya existentes quedaron marcadas
+así por migración — dejarlas en `clear` habría afirmado de ellas una comprobación
+que nunca ocurrió.
+
+**La vía del asistente también queda cerrada.** La herramienta de prescripción
+del chat escribía por la vía directa, sin pasar por el router. Ahí no hay
+excepción posible: la justificación la firma quien prescribe, y el asistente no
+puede firmarla en su nombre, así que solo puede negarse.
+
+Verificado en ejecución: el caso exacto de la auditoría devuelve `409` nombrando
+grupo, criticidad y reacción; con justificación se guarda como `overridden`; sin
+ATC queda `unverifiable`; un fármaco de otro grupo pasa `clear`.
+
+- `packages/api/src/clinical/allergy-check.ts`
+- `packages/api/src/clinical/allergy-check.test.ts` (20 pruebas)
+- `packages/api/src/clinical/atc-allergen-groups.ts`
+- `packages/api/src/clinical/atc-allergen-groups.integration.test.ts` (6 pruebas)
+- `packages/api/src/e2e/allergy-check.e2e.ts`
+
+## R—09 · No se prescribe contra una interacción grave sin justificación — Cumple en mecanismo
+
+Misma forma que R—08 —grupo ATC de cuarto nivel, bloqueo con justificación
+obligatoria y registro en la cadena de auditoría—, con dos diferencias que salen
+de la naturaleza del problema:
+
+- **Solo bloquea la severidad alta.** Una interacción moderada se registra y deja
+  pasar. Un AINE sobre un IECA es media consulta de atención primaria; bloquearlo
+  convertiría la barrera en un trámite diario, y un trámite diario se despacha
+  sin leerlo — se perdería justo la atención que las altas necesitan.
+- **La cobertura se declara aparte de las parejas.** Un catálogo pequeño que solo
+  respondiera «hay interacción» o «no hay» mentiría en el segundo caso: la
+  inmensa mayoría de las parejas no están en él. `COVERED_GROUPS` dice qué grupos
+  se han revisado de verdad; fuera de esa lista la respuesta no es «no hay
+  interacción», es **«no se comprobó»**, y así queda escrito en la prescripción.
+
+Se coteja contra la medicación activa **del paciente**, no la del episodio: una
+interacción no deja de existir porque los dos fármacos se prescribieran en
+atenciones distintas.
+
+**Por qué «en mecanismo» y no «sin matiz».** El mecanismo está construido y
+probado, pero el catálogo son **11 parejas** —7 de severidad alta— redactadas aquí, todas con
+`reviewedBy: null`: ninguna lleva revisión farmacológica firmada. Sostiene las parejas que cubre; no es una base de
+interacciones. Mientras no lo firme un farmacéutico, la cobertura real es la que
+declara `COVERED_GROUPS` y nada más.
+
+Verificado en ejecución: warfarina seguida de ibuprofeno devuelve `409`
+explicando el riesgo hemorrágico; warfarina sola queda `unverifiable` porque
+ninguna pareja de las cubiertas aplicaba.
+
+- `packages/api/src/clinical/interaction-check.ts`
+- `packages/api/src/clinical/interaction-check.test.ts` (18 pruebas)
+- `packages/api/src/clinical/interaction-catalog.ts` (11 parejas, 15 grupos en `COVERED_GROUPS`)
+- `packages/api/src/e2e/interaction-check.e2e.ts`
+
 ---
 
 ## Lo siguiente, por valor
 
-Las siete invariantes se cumplen; queda una con matiz y dos cosas que vigilar.
+Siete de las nueve se cumplen sin matiz. R—01 sigue parcial —mide pero no
+impide— y R—09 cumple en mecanismo con un catálogo de once parejas que ningún
+farmacéutico ha firmado todavía.
 
 1. **R—01** es la única parcial: el aviso mide pero no impide. Decidir con la
    operación si algún patrón concreto —el código diagnóstico es el candidato—

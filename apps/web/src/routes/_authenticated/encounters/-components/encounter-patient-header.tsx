@@ -1,3 +1,7 @@
+import {
+  normalizeForComparison,
+  uniqueBy,
+} from "@ibt-his-platform/api/clinical/text";
 import { Card, CardContent } from "@ibt-his-platform/ui/components/card";
 import { Skeleton } from "@ibt-his-platform/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
@@ -5,6 +9,7 @@ import { Link } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, CreditCard, Phone } from "lucide-react";
 
 import { PersonAvatar } from "@/components/person-avatar";
+import { allergenLabel, isAllergyVerifiable } from "@/lib/allergen-label";
 import { sexLabel } from "@/lib/clinical-labels";
 import { formatAge } from "@/utils/age";
 import { orpc } from "@/utils/orpc";
@@ -73,8 +78,13 @@ export function EncounterPatientHeader({ patientId }: { patientId: string }) {
     return null;
   }
 
-  const activeAllergies = (allergies ?? []).filter(
-    (allergy) => allergy.status === "active"
+  // Se pinta una insignia por alergia distinta, no por fila. La misma alergia
+  // registrada dos veces son dos filas y un solo hecho clínico; dos insignias
+  // idénticas no dicen nada más y quitan sitio a las que sí.
+  const activeAllergies = uniqueBy(
+    (allergies ?? []).filter((allergy) => allergy.status === "active"),
+    (allergy) =>
+      `${normalizeForComparison(allergenLabel(allergy))}|${normalizeForComparison(allergy.reactionText ?? "")}`
   );
   const phone = contacts?.items.find((contact) => contact.phone)?.phone ?? null;
   const policy = coverage?.items.at(0) ?? null;
@@ -117,8 +127,16 @@ export function EncounterPatientHeader({ patientId }: { patientId: string }) {
                   key={allergy.id}
                 >
                   <AlertTriangle size={12} />
-                  Alergia conocida: {allergy.substanceCode}
+                  Alergia conocida: {allergenLabel(allergy)}
                   {allergy.reactionText ? ` (${allergy.reactionText})` : ""}
+                  {isAllergyVerifiable(allergy.codeSystem) ? null : (
+                    // Sin codificar, esta alergia se ve pero no se coteja al
+                    // prescribir. Callarlo dejaria creer que el sistema la
+                    // vigila, que es exactamente lo que no hace.
+                    <span className="font-normal opacity-80">
+                      · sin codificar: no se comprueba al prescribir
+                    </span>
+                  )}
                 </span>
               ))}
             </div>

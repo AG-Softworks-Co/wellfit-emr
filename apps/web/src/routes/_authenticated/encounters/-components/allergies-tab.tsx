@@ -19,10 +19,25 @@ import { z } from "zod";
 import { CorrectionReasonField } from "@/components/correction-reason-field";
 import { DataTable } from "@/components/data-table";
 import { RecordHistoryDialog } from "@/components/record-history-dialog";
+import { allergenLabel, isAllergyVerifiable } from "@/lib/allergen-label";
 import { orpc } from "@/utils/orpc";
 
+const ATC_GROUP_PATTERN = /^[A-V]\d{2}[A-Z]$/;
+
+/**
+ * El alergeno se codifica, no se escribe.
+ *
+ * Los dos campos que habia aqui —«Codigo de sustancia» y «Sistema de
+ * codificacion», ambos de texto libre— dejaban registrar «Penicilina» y
+ * confiar en que alguien lo comparara despues con un ATC. Nadie podia: son
+ * vocabularios distintos. Ahora se elige un subgrupo ATC del catalogo, que es
+ * lo unico que el sistema puede cotejar al prescribir.
+ */
 const allergySchema = z.object({
-  substanceCode: z.string().min(1, "Requerido"),
+  substanceCode: z
+    .string()
+    .min(1, "Requerido")
+    .regex(ATC_GROUP_PATTERN, "Elija un grupo del catalogo"),
   codeSystem: z.string().min(1, "Requerido"),
   criticality: z.string(),
   reactionText: z.string(),
@@ -37,6 +52,7 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
   const [changeReason, setChangeReason] = useState("");
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [practitionerSearch, setPractitionerSearch] = useState("");
+  const [allergenSearch, setAllergenSearch] = useState("");
 
   const { data, isLoading } = useQuery({
     ...orpc.clinicalRecords.listAllergies.queryOptions({
@@ -44,6 +60,12 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
     }),
     enabled: !!patientId,
   });
+
+  const { data: allergenData, isLoading: allergenLoading } = useQuery(
+    orpc.ripsReference.listAllergenGroups.queryOptions({
+      input: { limit: 25, search: allergenSearch || undefined },
+    })
+  );
 
   const { data: practitionersData, isLoading: practitionersLoading } = useQuery(
     orpc.facilities.listPractitioners.queryOptions({
@@ -91,7 +113,10 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
   const form = useForm({
     defaultValues: {
       substanceCode: "",
-      codeSystem: "",
+      // El sistema de codificacion ya no se escribe: se deriva de que el
+      // alergeno se elige del catalogo ATC. Un desplegable con un solo valor
+      // posible es una pregunta cuya respuesta ya se conoce.
+      codeSystem: "ATC",
       criticality: "",
       reactionText: "",
       status: "active",
@@ -130,6 +155,7 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
     setEditingId(row.id);
     form.setFieldValue("substanceCode", row.substanceCode);
     form.setFieldValue("codeSystem", row.codeSystem);
+    setAllergenSearch("");
     form.setFieldValue("criticality", row.criticality ?? "");
     form.setFieldValue("reactionText", row.reactionText ?? "");
     form.setFieldValue("status", row.status);
@@ -138,12 +164,22 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
 
   const columns = [
     {
-      header: "Sustancia",
-      accessor: (row: NonNullable<typeof data>[0]) => row.substanceCode,
+      header: "Alérgeno",
+      accessor: (row: NonNullable<typeof data>[0]) => allergenLabel(row),
     },
     {
-      header: "Sistema",
-      accessor: (row: NonNullable<typeof data>[0]) => row.codeSystem,
+      header: "Se comprueba",
+      accessor: (row: NonNullable<typeof data>[0]) =>
+        isAllergyVerifiable(row.codeSystem) ? (
+          row.substanceCode
+        ) : (
+          // Una alergia sin codificar no se puede comparar con el ATC del
+          // medicamento. Decirlo aquí es lo que hace que la columna sirva:
+          // quien la ve sabe cuáles le cubre el sistema y cuáles no.
+          <span className="text-amber-700 dark:text-amber-500">
+            No — recodifique
+          </span>
+        ),
     },
     {
       header: "Crítica",
@@ -216,37 +252,32 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
         >
           <form.Field name="substanceCode">
             {(field) => (
-              <div className="space-y-1">
-                <Label htmlFor={field.name}>Código de sustancia *</Label>
-                <Input
-                  className="text-xs"
-                  id={field.name}
-                  name={field.name}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
+              <div className="space-y-1 md:col-span-2">
+                <Label htmlFor={field.name}>Alérgeno *</Label>
+                <SearchSelect
+                  emptyMessage="Escriba el fármaco al que reaccionó: «penicilina», «ibuprofeno»…"
+                  loading={allergenLoading}
+                  onChange={(v) => field.handleChange(v)}
+                  onSearchChange={setAllergenSearch}
+                  options={(allergenData?.groups ?? []).map((group) => ({
+                    value: group.code,
+                    label: group.label
+                      ? `${group.label} · ${group.code}`
+                      : group.code,
+                    // Un grupo sin nombre declarado muestra las sustancias que
+                    // de verdad contiene: es un dato comprobable, y quien
+                    // registra puede reconocer ahí el fármaco del paciente.
+                    description: group.substances.slice(0, 6).join(", "),
+                  }))}
+                  placeholder="Buscar por fármaco o grupo…"
+                  required
+                  search={allergenSearch}
                   value={field.state.value}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p className="text-destructive text-xs" key={error?.message}>
-                    {error?.message}
-                  </p>
-                ))}
-              </div>
-            )}
-          </form.Field>
-
-          <form.Field name="codeSystem">
-            {(field) => (
-              <div className="space-y-1">
-                <Label htmlFor={field.name}>Sistema de codificación *</Label>
-                <Input
-                  className="text-xs"
-                  id={field.name}
-                  name={field.name}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  value={field.state.value}
-                />
+                <p className="text-muted-foreground text-xs">
+                  Se guarda el grupo ATC: es lo que se compara al prescribir.
+                  Una alergia sin codificar se muestra, pero no se comprueba.
+                </p>
                 {field.state.meta.errors.map((error) => (
                   <p className="text-destructive text-xs" key={error?.message}>
                     {error?.message}

@@ -224,6 +224,12 @@ Nada de esto cambió con este trabajo; queda anotado para no perderlo:
   pero no hay pantallas propias: ni triage, ni signos vitales como flujo, ni
   registro de administración de medicamentos (la tabla existe, sin UI).
 - **Portal del paciente.** Rol y permisos existen; pantallas, ninguna.
-- **Validación de interacciones y alergias** al prescribir.
+- ~~**Validación de interacciones y alergias** al prescribir.~~ **Cerrado el
+  2026-09-05** (R—08 y R—09 en `docs/governance/invariantes-clinicas.md`):
+  cotejo por grupo ATC de cuarto nivel, bloqueo con justificación clínica
+  obligatoria y acta en la cadena de auditoría. Con dos salvedades que siguen
+  abiertas: el catálogo de interacciones **no está firmado por farmacia**, y la
+  **dosis máxima** no se puede calcular porque la prescripción no guarda tomas
+  por día.
 - **Urgencias, hospitalización, farmacia, laboratorio.** Sin modelo. Solo
   aplican si el alcance pasa de ambulatorio.

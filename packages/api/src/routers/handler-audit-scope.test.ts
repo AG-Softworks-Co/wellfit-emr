@@ -113,6 +113,12 @@ const ripsExportRecord = {
 };
 
 const medicationOrderRecord = {
+  allergyCheckDetail: null,
+  allergyCheckStatus: "clear",
+  allergyOverrideReason: null,
+  interactionCheckDetail: null,
+  interactionCheckStatus: "clear",
+  interactionOverrideReason: null,
   atcCode: null,
   concentration: "500mg",
   diagnosisId: null,
