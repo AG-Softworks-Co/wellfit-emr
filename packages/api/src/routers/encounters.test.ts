@@ -29,13 +29,25 @@ interface MockWithCalls {
   };
 }
 
+/** Campos que el listado añade con las uniones. */
+const encounterRowExtras = {
+  patientBirthDate: new Date("1990-01-01T00:00:00.000Z"),
+  patientDocumentNumber: "70000001",
+  patientDocumentType: "DNI",
+  patientName: "Laura Herrera",
+  patientSexAtBirth: "F",
+  practitionerName: "Dra. Ana Fernández",
+  serviceUnitName: "Consulta Externa",
+  siteName: "Hospital Guillermo Kaelin de la Fuente",
+};
+
 const encounterRecord = {
   admissionSource: null,
   careModality: "presential",
   causeExternalCode: null,
   condicionDestinoCode: null,
   createdAt: new Date("2026-04-23T00:00:00.000Z"),
-  encounterClass: "ambulatory",
+  encounterClass: "AMB",
   encounterType: "clinical",
   endedAt: null,
   finalidadConsultaCode: null,
@@ -43,6 +55,7 @@ const encounterRecord = {
   modalidadAtencionCode: null,
   patientId: "patient-id",
   reasonForVisit: "Consulta de control",
+  serviceGroupCode: null,
   serviceUnitId: "service-unit-id",
   siteId: "site-id",
   startedAt: new Date("2026-04-23T15:00:00.000Z"),
@@ -92,7 +105,7 @@ describe("encountersRouter", () => {
 
     const result = await client.encounters.create({
       careModality: "presential",
-      encounterClass: "ambulatory",
+      encounterClass: "AMB",
       patientId: "patient-id",
       reasonForVisit: "Consulta de control",
       serviceUnitId: "service-unit-id",
@@ -106,7 +119,7 @@ describe("encountersRouter", () => {
     expect(result).toEqual(encounterRecord);
     expect(insertedValue).toMatchObject({
       careModality: "presential",
-      encounterClass: "ambulatory",
+      encounterClass: "AMB",
       encounterType: "clinical",
       patientId: "patient-id",
       reasonForVisit: "Consulta de control",
@@ -172,20 +185,46 @@ describe("encountersRouter", () => {
   });
 
   test("lists encounters with filters and pagination metadata", async () => {
-    const encounterOffset = mock(async () => [encounterRecord]);
+    const listedRow = { ...encounterRecord, ...encounterRowExtras };
+
+    // El listado une paciente, sede, unidad y profesional responsable, asi que
+    // el doble tiene que soportar la cadena completa: subconsulta agrupada para
+    // el responsable, uniones a la izquierda y el conteo aparte.
+    const encounterOffset = mock(async () => [listedRow]);
     const encounterLimit = mock(() => ({ offset: encounterOffset }));
     const orderBy = mock(() => ({ limit: encounterLimit }));
     const encounterWhere = mock(() => ({ orderBy }));
-    const encounterFrom = mock(() => ({ where: encounterWhere }));
+    // `leftJoin` se encadena varias veces, asi que devuelve el mismo objeto.
+    const encounterChain: {
+      leftJoin: () => unknown;
+      where: typeof encounterWhere;
+    } = {
+      leftJoin: () => encounterChain,
+      where: encounterWhere,
+    };
+    const encounterFrom = mock(() => encounterChain);
+
     const totalWhere = mock(async () => [{ value: 1 }]);
-    const totalFrom = mock(() => ({ where: totalWhere }));
-    const select = mock((projection?: unknown) => {
-      if (projection) {
+    const totalChain: { leftJoin: () => unknown; where: typeof totalWhere } = {
+      leftJoin: () => totalChain,
+      where: totalWhere,
+    };
+    const totalFrom = mock(() => totalChain);
+
+    const subqueryAs = mock(() => ({ encounterId: {}, practitionerId: {} }));
+    const subqueryGroupBy = mock(() => ({ as: subqueryAs }));
+    const subqueryFrom = mock(() => ({ groupBy: subqueryGroupBy }));
+
+    const select = mock((projection?: Record<string, unknown>) => {
+      if (projection && "value" in projection) {
         return { from: totalFrom };
       }
-
+      if (projection && "practitionerId" in projection) {
+        return { from: subqueryFrom };
+      }
       return { from: encounterFrom };
     });
+
     const client = createEncountersClient({
       insert: mock(),
       select,
@@ -201,11 +240,19 @@ describe("encountersRouter", () => {
     });
 
     expect(result).toEqual({
-      encounters: [encounterRecord],
+      encounters: [listedRow],
       limit: 10,
       offset: 20,
       total: 1,
     });
+    // El nombre viaja resuelto: la pantalla no debe volver a pedirlo por fila.
+    const listed = result as {
+      encounters: { patientName: string; siteName: string }[];
+    };
+    expect(listed.encounters[0]?.siteName).toBe(
+      "Hospital Guillermo Kaelin de la Fuente"
+    );
+    expect(listed.encounters[0]?.patientName).toBe("Laura Herrera");
     expect(encounterWhere).toHaveBeenCalled();
     expect(encounterLimit).toHaveBeenCalledWith(10);
     expect(encounterOffset).toHaveBeenCalledWith(20);
@@ -320,5 +367,35 @@ describe("encountersRouter", () => {
       })
     ).resolves.toBeDefined();
     expect(appointmentSet).not.toHaveBeenCalled();
+  });
+});
+
+describe("clase de atención y grupo de servicio son campos distintos", () => {
+  test("rechaza un código RIPS en la clase de atención", async () => {
+    // «01» es el grupo de servicio de la exportación regulatoria. Cuando vivía
+    // en `encounterClass`, el traslado y el censo leían un código de facturación
+    // donde esperaban un nivel de atención.
+    const client = createEncountersClient({
+      insert: mock(),
+      select: mock(() => ({
+        from: mock(() => ({
+          where: mock(() => ({ limit: mock(async () => []) })),
+        })),
+      })),
+      update: mock(),
+    });
+
+    await expect(
+      client.encounters.create({
+        careModality: "intramural",
+        encounterClass: "01",
+        patientId: "patient-id",
+        reasonForVisit: "Consulta",
+        serviceUnitId: "service-unit-id",
+        siteId: "site-id",
+        startedAt: new Date(),
+        status: "in-progress",
+      })
+    ).rejects.toThrow();
   });
 });

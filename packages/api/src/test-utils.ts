@@ -28,6 +28,22 @@ export function createPatientCareSiteLinksSelectDistinct(
   return mock(() => ({ from }));
 }
 
+/**
+ * Numero de columnas por encima del cual una proyeccion ya no es una busqueda
+ * de autorizacion, sino una consulta de datos.
+ */
+const AUTHORIZATION_PROJECTION_MAX_KEYS = 4;
+
+/**
+ * Reconoce una proyeccion de autorizacion por sus claves.
+ *
+ * Las busquedas de autorizacion son estrechas —dos o tres columnas para saber
+ * de quien es el episodio—. El listado de atenciones selecciona veinte, y con
+ * la comparacion anterior («las contiene») este doble lo secuestraba por
+ * coincidir en `patientId` y `siteId`, devolviendole una cadena que no encajaba.
+ * Un doble que responde a consultas que no son suyas produce fallos que no se
+ * parecen en nada a su causa.
+ */
 function projectionHasKeys(
   projection: unknown,
   keys: readonly string[]
@@ -36,6 +52,9 @@ function projectionHasKeys(
     return false;
   }
   const projectionKeys = Object.keys(projection);
+  if (projectionKeys.length > AUTHORIZATION_PROJECTION_MAX_KEYS) {
+    return false;
+  }
   return keys.every((key) => projectionKeys.includes(key));
 }
 

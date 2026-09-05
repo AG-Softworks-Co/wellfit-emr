@@ -33,6 +33,7 @@ import {
   permissionProcedure,
 } from "../security/procedures";
 import {
+  enqueueRevisionWrite,
   listRecordRevisions,
   type RevisionAuthor,
   recordCorrectionRevision,
@@ -285,6 +286,24 @@ function assertCorrectable(
   }
 }
 
+/**
+ * Transaccion serializada para escrituras con historial.
+ *
+ * Misma firma que `db.transaction`, pero en cola: ver `enqueueRevisionWrite`.
+ */
+type Transaction = Parameters<
+  Parameters<AuthenticatedContext["db"]["transaction"]>[0]
+>[0];
+
+function serializedTransaction<T>(
+  db: AuthenticatedContext["db"],
+  handler: (tx: Transaction) => Promise<T>
+): Promise<T> {
+  return enqueueRevisionWrite(
+    () => db.transaction(handler as never) as Promise<T>
+  );
+}
+
 const createDiagnosisProcedure = permissionProcedure(
   PERMISSIONS.CLINICAL_RECORDS_WRITE
 )
@@ -318,32 +337,35 @@ const createDiagnosisProcedure = permissionProcedure(
     const patientId = await patientIdOfEncounter(context, input.encounterId);
     const author = revisionAuthor(context);
 
-    const createdDiagnosis = await context.db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(diagnosis)
-        .values({
-          ...input,
-          id: crypto.randomUUID(),
-          ripsReferenceName,
-        })
-        .returning();
-      if (!row) {
-        return null;
+    const createdDiagnosis = await serializedTransaction(
+      context.db,
+      async (tx) => {
+        const [row] = await tx
+          .insert(diagnosis)
+          .values({
+            ...input,
+            id: crypto.randomUUID(),
+            ripsReferenceName,
+          })
+          .returning();
+        if (!row) {
+          return null;
+        }
+        // La revision 1 fija el valor original: sin ella, la historia empezaria
+        // en la primera correccion y no se sabria que se registro al principio.
+        await recordCreationRevision(tx, {
+          author,
+          payload: diagnosisSnapshot(row),
+          target: {
+            encounterId: row.encounterId,
+            entityId: row.id,
+            entityType: "diagnosis",
+            patientId,
+          },
+        });
+        return row;
       }
-      // La revision 1 fija el valor original: sin ella, la historia empezaria
-      // en la primera correccion y no se sabria que se registro al principio.
-      await recordCreationRevision(tx, {
-        author,
-        payload: diagnosisSnapshot(row),
-        target: {
-          encounterId: row.encounterId,
-          entityId: row.id,
-          entityType: "diagnosis",
-          patientId,
-        },
-      });
-      return row;
-    });
+    );
 
     return createdDiagnosis ?? throwCreateError("diagnosis");
   });
@@ -380,29 +402,32 @@ const createAllergyProcedure = permissionProcedure(
   .output(allergySchema)
   .handler(async ({ context, input }) => {
     const author = revisionAuthor(context);
-    const createdAllergy = await context.db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(allergyIntolerance)
-        .values({
-          ...input,
-          id: crypto.randomUUID(),
-        })
-        .returning();
-      if (!row) {
-        return null;
+    const createdAllergy = await serializedTransaction(
+      context.db,
+      async (tx) => {
+        const [row] = await tx
+          .insert(allergyIntolerance)
+          .values({
+            ...input,
+            id: crypto.randomUUID(),
+          })
+          .returning();
+        if (!row) {
+          return null;
+        }
+        await recordCreationRevision(tx, {
+          author,
+          payload: allergySnapshotOf(row),
+          target: {
+            encounterId: null,
+            entityId: row.id,
+            entityType: "allergy_intolerance",
+            patientId: row.patientId,
+          },
+        });
+        return row;
       }
-      await recordCreationRevision(tx, {
-        author,
-        payload: allergySnapshotOf(row),
-        target: {
-          encounterId: null,
-          entityId: row.id,
-          entityType: "allergy_intolerance",
-          patientId: row.patientId,
-        },
-      });
-      return row;
-    });
+    );
 
     return createdAllergy ?? throwCreateError("allergy");
   });
@@ -441,29 +466,32 @@ const createObservationProcedure = permissionProcedure(
   .output(observationSchema)
   .handler(async ({ context, input }) => {
     const author = revisionAuthor(context);
-    const createdObservation = await context.db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(observation)
-        .values({
-          ...input,
-          id: crypto.randomUUID(),
-        })
-        .returning();
-      if (!row) {
-        return null;
+    const createdObservation = await serializedTransaction(
+      context.db,
+      async (tx) => {
+        const [row] = await tx
+          .insert(observation)
+          .values({
+            ...input,
+            id: crypto.randomUUID(),
+          })
+          .returning();
+        if (!row) {
+          return null;
+        }
+        await recordCreationRevision(tx, {
+          author,
+          payload: observationSnapshot(row),
+          target: {
+            encounterId: row.encounterId,
+            entityId: row.id,
+            entityType: "observation",
+            patientId: row.patientId,
+          },
+        });
+        return row;
       }
-      await recordCreationRevision(tx, {
-        author,
-        payload: observationSnapshot(row),
-        target: {
-          encounterId: row.encounterId,
-          entityId: row.id,
-          entityType: "observation",
-          patientId: row.patientId,
-        },
-      });
-      return row;
-    });
+    );
 
     return createdObservation ?? throwCreateError("observation");
   });
@@ -507,30 +535,33 @@ const createProcedureProcedure = permissionProcedure(
     );
 
     const author = revisionAuthor(context);
-    const createdProcedure = await context.db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(procedureRecord)
-        .values({
-          ...input,
-          id: crypto.randomUUID(),
-          ripsReferenceName: cupsEntry.name,
-        })
-        .returning();
-      if (!row) {
-        return null;
+    const createdProcedure = await serializedTransaction(
+      context.db,
+      async (tx) => {
+        const [row] = await tx
+          .insert(procedureRecord)
+          .values({
+            ...input,
+            id: crypto.randomUUID(),
+            ripsReferenceName: cupsEntry.name,
+          })
+          .returning();
+        if (!row) {
+          return null;
+        }
+        await recordCreationRevision(tx, {
+          author,
+          payload: procedureSnapshot(row),
+          target: {
+            encounterId: row.encounterId,
+            entityId: row.id,
+            entityType: "procedure_record",
+            patientId: row.patientId,
+          },
+        });
+        return row;
       }
-      await recordCreationRevision(tx, {
-        author,
-        payload: procedureSnapshot(row),
-        target: {
-          encounterId: row.encounterId,
-          entityId: row.id,
-          entityType: "procedure_record",
-          patientId: row.patientId,
-        },
-      });
-      return row;
-    });
+    );
 
     return createdProcedure ?? throwCreateError("procedure");
   });
@@ -613,7 +644,7 @@ const updateDiagnosisProcedure = permissionProcedure(
     const after = diagnosisSnapshot({ ...existing, ...updates });
     assertCorrectable(before, after, changeReason);
 
-    const updated = await context.db.transaction(async (tx) => {
+    const updated = await serializedTransaction(context.db, async (tx) => {
       const [row] = await tx
         .update(diagnosis)
         .set({ ...updates, ripsReferenceName })
@@ -679,7 +710,7 @@ const updateAllergyProcedure = permissionProcedure(
     const after = allergySnapshotOf({ ...existing, ...updates });
     assertCorrectable(before, after, changeReason);
 
-    const updated = await context.db.transaction(async (tx) => {
+    const updated = await serializedTransaction(context.db, async (tx) => {
       const [row] = await tx
         .update(allergyIntolerance)
         .set(updates)
@@ -747,7 +778,7 @@ const updateObservationProcedure = permissionProcedure(
     const after = observationSnapshot({ ...existing, ...updates });
     assertCorrectable(before, after, changeReason);
 
-    const updated = await context.db.transaction(async (tx) => {
+    const updated = await serializedTransaction(context.db, async (tx) => {
       const [row] = await tx
         .update(observation)
         .set(updates)
@@ -824,7 +855,7 @@ const updateProcedureProcedure = permissionProcedure(
     const after = procedureSnapshot({ ...existing, ...updates });
     assertCorrectable(before, after, changeReason);
 
-    const updated = await context.db.transaction(async (tx) => {
+    const updated = await serializedTransaction(context.db, async (tx) => {
       const [row] = await tx
         .update(procedureRecord)
         .set({ ...updates, ripsReferenceName })

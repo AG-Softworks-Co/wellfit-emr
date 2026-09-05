@@ -3,12 +3,67 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { Check, ChevronDown } from "lucide-react";
-import type * as React from "react";
+import * as React from "react";
 
+type ItemLabels = Record<string, React.ReactNode>;
+
+/**
+ * Recoge el par valor→etiqueta de cada `SelectItem` del arbol.
+ *
+ * Recorre en profundidad porque las opciones casi nunca son hijos directos:
+ * salen de un `.map()`, de un fragmento o de un grupo condicional.
+ */
+function collectItemLabels(
+  node: React.ReactNode,
+  labels: ItemLabels
+): ItemLabels {
+  React.Children.forEach(node, (child) => {
+    if (!React.isValidElement(child)) {
+      return;
+    }
+    const props = child.props as { children?: React.ReactNode; value?: unknown };
+    if (child.type === SelectItem && typeof props.value === "string") {
+      labels[props.value] = props.children;
+      return;
+    }
+    if (props.children) {
+      collectItemLabels(props.children, labels);
+    }
+  });
+  return labels;
+}
+
+/**
+ * Select con etiquetas resueltas.
+ *
+ * Base UI muestra en el disparador el **valor** seleccionado, no su etiqueta:
+ * al filtrar por sede aparecia el identificador en vez del nombre. Ocurria en
+ * las 48 pantallas con un `SelectValue` sin hijos, asi que se arregla aqui y no
+ * una por una — y las que se escriban despues nacen bien.
+ *
+ * Las etiquetas se derivan de los `SelectItem` que el propio componente
+ * renderiza, de modo que no puedan divergir de lo que ve quien elige. Si quien
+ * llama pasa `items`, manda el suyo.
+ */
 function Select({
+  children,
+  items,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+  const derivedItems = React.useMemo(
+    () => (items ? undefined : collectItemLabels(children, {})),
+    [children, items]
+  );
+
+  return (
+    <SelectPrimitive.Root
+      data-slot="select"
+      items={items ?? derivedItems}
+      {...props}
+    >
+      {children}
+    </SelectPrimitive.Root>
+  );
 }
 
 function SelectTrigger({

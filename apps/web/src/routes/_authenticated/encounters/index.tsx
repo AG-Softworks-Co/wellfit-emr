@@ -23,24 +23,20 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
-import {
-  ClipboardList,
-  Eye,
-  FilterX,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-  User,
-  X,
-} from "lucide-react";
+import { ClipboardList, FilterX, Plus, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
+import { EncounterRowMenu } from "@/components/encounter-row-menu";
+import { EncounterStatusBadge } from "@/components/encounter-status-badge";
 import { PageHeader } from "@/components/page-header";
+import { PersonAvatar } from "@/components/person-avatar";
+import { PractitionerSelect } from "@/components/practitioner-select";
+import { encounterClassLabel } from "@/lib/clinical-labels";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { formatAge } from "@/utils/age";
 import {
   orpc,
   queryClient,
@@ -840,11 +836,15 @@ function EncountersPage() {
     from: "/_authenticated/encounters/",
   });
   const [offset, setOffset] = useState(0);
-  const [limit] = useState(25);
+  const [limit, setLimit] = useState(10);
   const [search, setSearch] = useState("");
   const [querySearch, setQuerySearch] = useState("");
   const [status, setStatus] = useState("");
   const [siteId, setSiteId] = useState("");
+  const [serviceUnitId, setServiceUnitId] = useState("");
+  const [practitionerId, setPractitionerId] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [showForm, setShowForm] = useState(!!patientId);
   const [editingEncounter, setEditingEncounter] = useState<EncounterRow | null>(
     null
@@ -871,7 +871,11 @@ function EncountersPage() {
     })
   );
 
-  const { data, isLoading } = useQuery(
+  const {
+    data,
+    error: listError,
+    isLoading,
+  } = useQuery(
     withSuppressedAccessDeniedToast(
       orpc.encounters.list.queryOptions({
         input: {
@@ -880,12 +884,101 @@ function EncountersPage() {
           search: querySearch || undefined,
           status: status || undefined,
           encounterType: documentary ? DOCUMENTARY_ENCOUNTER_TYPE : undefined,
+          from: fromDate ? new Date(fromDate) : undefined,
           patientId: patientId || undefined,
+          practitionerId: practitionerId || undefined,
+          serviceUnitId: serviceUnitId || undefined,
           siteId: siteId || undefined,
+          to: toDate ? new Date(`${toDate}T23:59:59`) : undefined,
         },
       })
     )
   );
+
+  const { data: unitsData } = useQuery({
+    ...orpc.facilities.listServiceUnits.queryOptions({
+      input: { limit: 100, offset: 0, siteId },
+    }),
+    enabled: Boolean(siteId),
+  });
+
+  const baseCountInput = {
+    from: fromDate ? new Date(fromDate) : undefined,
+    encounterType: (documentary ? DOCUMENTARY_ENCOUNTER_TYPE : undefined) as
+      | "documentary"
+      | undefined,
+    limit: 1,
+    offset: 0,
+    patientId: patientId || undefined,
+    practitionerId: practitionerId || undefined,
+    search: querySearch || undefined,
+    serviceUnitId: serviceUnitId || undefined,
+    siteId: siteId || undefined,
+    to: toDate ? new Date(`${toDate}T23:59:59`) : undefined,
+  };
+
+  /**
+   * Contadores por estado.
+   *
+   * Se piden con los mismos filtros que la tabla: un contador que ignorara la
+   * sede diria «129 en progreso» mientras la lista muestra tres, y quien lo lea
+   * pensaria que la pantalla se equivoca.
+   */
+  const { data: allCount } = useQuery(
+    withSuppressedAccessDeniedToast(
+      orpc.encounters.list.queryOptions({ input: baseCountInput })
+    )
+  );
+  const { data: inProgressCount } = useQuery(
+    withSuppressedAccessDeniedToast(
+      orpc.encounters.list.queryOptions({
+        input: { ...baseCountInput, status: "in-progress" },
+      })
+    )
+  );
+  const { data: finishedCount } = useQuery(
+    withSuppressedAccessDeniedToast(
+      orpc.encounters.list.queryOptions({
+        input: { ...baseCountInput, status: "finished" },
+      })
+    )
+  );
+  const { data: cancelledCount } = useQuery(
+    withSuppressedAccessDeniedToast(
+      orpc.encounters.list.queryOptions({
+        input: { ...baseCountInput, status: "cancelled" },
+      })
+    )
+  );
+
+  const statusCounts: Record<string, number | undefined> = {
+    "": allCount?.total,
+    cancelled: cancelledCount?.total,
+    finished: finishedCount?.total,
+    "in-progress": inProgressCount?.total,
+  };
+
+  /**
+   * El servidor exige acotar por sede o paciente a quien no alcanza toda la
+   * organizacion. Sin esto la tabla decia «no hay atenciones», que es falso: no
+   * las hay *sin elegir sede*, y quien lo leyera concluiria que el sistema esta
+   * vacio.
+   */
+  const needsSiteScope =
+    listError instanceof Error &&
+    listError.message.includes("Provide siteId or patientId");
+
+  const hasFilters = Boolean(
+    status ||
+      siteId ||
+      serviceUnitId ||
+      practitionerId ||
+      fromDate ||
+      toDate ||
+      querySearch
+  );
+
+  type EncounterListRow = NonNullable<typeof data>["encounters"][number];
 
   const deleteMutation = useMutation({
     ...orpc.encounters.delete.mutationOptions(),
@@ -903,20 +996,43 @@ function EncountersPage() {
   const columns = [
     {
       header: "Paciente",
-      accessor: (row: NonNullable<typeof data>["encounters"][0]) => (
-        <div className="flex items-center gap-2">
-          <User className="text-muted-foreground" size={14} />
-          <PatientName patientId={row.patientId} />
+      accessor: (row: EncounterListRow) => (
+        <div className="flex items-center gap-2.5">
+          <PersonAvatar
+            name={row.patientName}
+            sexAtBirth={row.patientSexAtBirth}
+          />
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-foreground">
+              {row.patientName ?? "Paciente"}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {row.patientDocumentType} {row.patientDocumentNumber}
+              {row.patientBirthDate
+                ? ` · ${formatAge(row.patientBirthDate)}`
+                : ""}
+            </p>
+          </div>
         </div>
       ),
     },
     {
       header: "Motivo de consulta",
-      accessor: (row: NonNullable<typeof data>["encounters"][0]) => (
-        <div className="space-y-1">
+      accessor: (row: EncounterListRow) => (
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-medium">{row.reasonForVisit}</span>
+          {/*
+            Solo se destaca lo que no es ambulatorio: marcar tambien la consulta
+            corriente pondria una insignia en casi todas las filas y dejaria de
+            señalar nada.
+          */}
+          {row.encounterClass && row.encounterClass !== "AMB" ? (
+            <span className="rounded-sm border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-semibold text-[10px] text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
+              {encounterClassLabel(row.encounterClass)}
+            </span>
+          ) : null}
           {row.encounterType === DOCUMENTARY_ENCOUNTER_TYPE && (
-            <span className="block w-fit rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-medium text-[10px] text-sky-700 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-300">
+            <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-medium text-[10px] text-sky-700 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-300">
               Documental · no facturable
             </span>
           )}
@@ -924,96 +1040,73 @@ function EncountersPage() {
       ),
     },
     {
-      header: "Fecha inicio",
-      accessor: (row: NonNullable<typeof data>["encounters"][0]) => (
-        <span className="text-[10px]">
-          {new Date(row.startedAt).toLocaleDateString("es-PE", {
+      header: "Sede",
+      accessor: (row: EncounterListRow) => (
+        <span className="text-xs">{row.siteName ?? "—"}</span>
+      ),
+    },
+    {
+      header: "Profesional",
+      accessor: (row: EncounterListRow) =>
+        row.practitionerName ? (
+          <div className="flex items-center gap-2">
+            <PersonAvatar name={row.practitionerName} size="sm" />
+            <div className="min-w-0">
+              <p className="truncate font-medium text-xs">
+                {row.practitionerName}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {row.serviceUnitName ?? "—"}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <span className="text-muted-foreground text-xs">Sin asignar</span>
+        ),
+    },
+    {
+      header: "Fecha / hora de inicio",
+      accessor: (row: EncounterListRow) => (
+        <span className="text-xs tabular-nums">
+          {new Date(row.startedAt).toLocaleString("es-PE", {
             day: "2-digit",
-            month: "short",
-            year: "numeric",
             hour: "2-digit",
             minute: "2-digit",
+            month: "short",
+            year: "numeric",
           })}
         </span>
       ),
     },
     {
       header: "Estado",
-      accessor: (row: NonNullable<typeof data>["encounters"][0]) => (
-        <span
-          className={`inline-flex items-center rounded-full border px-2.5 py-1 font-medium text-[11px] shadow-sm ${
-            row.status === "in-progress"
-              ? "border-amber-300 bg-amber-100 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
-              : row.status === "finished"
-                ? "border-teal-300 bg-teal-100 text-teal-700 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-300"
-                : "border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          }`}
-        >
-          <span
-            className={`mr-1.5 size-2 rounded-full ${
-              row.status === "in-progress"
-                ? "bg-amber-500"
-                : row.status === "finished"
-                  ? "bg-teal-500"
-                  : "bg-slate-400"
-            }`}
-          />
-          {row.status === "in-progress"
-            ? "En progreso"
-            : row.status === "finished"
-              ? "Finalizada"
-              : row.status}
-        </span>
+      accessor: (row: EncounterListRow) => (
+        <EncounterStatusBadge status={row.status} />
       ),
     },
     {
-      header: "",
-      accessor: (row: NonNullable<typeof data>["encounters"][0]) => (
-        <div className="flex items-center gap-1">
-          <Button
-            aria-label="Ver atención"
-            className="hover:bg-teal-50 hover:text-teal-700"
-            onClick={() => {
-              navigate({
-                params: { encounterId: row.id },
-                search: { tab: undefined },
-                to: "/encounters/$encounterId",
-              });
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Eye size={14} />
-          </Button>
-          <Button
-            aria-label="Editar atención"
-            className="hover:bg-amber-50 hover:text-amber-700"
-            onClick={() => {
-              setEditingEncounter(row);
-              setShowForm(true);
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Pencil size={12} />
-          </Button>
-          <Button
-            aria-label="Eliminar atención"
-            className="hover:bg-red-50 hover:text-red-700"
-            disabled={deleteMutation.isPending}
-            onClick={() => {
-              if (confirm("¿Eliminar esta atención permanentemente?")) {
-                deleteMutation.mutate({ id: row.id });
-              }
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Trash2 size={12} />
-          </Button>
-        </div>
+      header: "Acciones",
+      accessor: (row: EncounterListRow) => (
+        <EncounterRowMenu
+          onDelete={() => {
+            if (confirm("¿Eliminar esta atención permanentemente?")) {
+              deleteMutation.mutate({ id: row.id });
+            }
+          }}
+          onEdit={() => {
+            setEditingEncounter(row);
+            setShowForm(true);
+          }}
+          onView={() => {
+            navigate({
+              params: { encounterId: row.id },
+              search: { tab: undefined },
+              to: "/encounters/$encounterId",
+            });
+          }}
+        />
       ),
-      className: "w-24",
+      className: "w-20",
     },
   ];
 
@@ -1067,76 +1160,47 @@ function EncountersPage() {
       )}
 
       <div className="px-6">
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2.5 shadow-md">
-          <div className="inline-flex items-center rounded-sm border bg-background p-0.5">
-            {STATUS_OPTIONS.map((opt) => (
-              <button
-                className={`px-2.5 py-1 font-medium text-xs transition-colors ${
-                  status === opt.value
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                key={opt.value}
-                onClick={() => {
-                  setStatus(opt.value);
-                  setOffset(0);
-                }}
-                type="button"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <Select
-            onValueChange={(v) => {
-              setSiteId(v as string);
-              setOffset(0);
-            }}
-            value={siteId}
-          >
-            <SelectTrigger className="h-8 w-44 bg-background text-xs">
-              <SelectValue placeholder="Todas las sedes" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">Todas las sedes</SelectItem>
-              {sitesData?.sites.map((s: { id: string; name: string }) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
+        <div className="mb-4 space-y-3 rounded-md border bg-card px-3 py-3 shadow-md">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center rounded-sm border bg-background p-0.5">
+              {STATUS_OPTIONS.map((opt) => (
+                <button
+                  className={`flex flex-col items-center px-3 py-1 font-medium text-xs transition-colors ${
+                    status === opt.value
+                      ? "rounded-sm bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  key={opt.value}
+                  onClick={() => {
+                    setStatus(opt.value);
+                    setOffset(0);
+                  }}
+                  type="button"
+                >
+                  <span>{opt.label}</span>
+                  {statusCounts[opt.value] === undefined ? null : (
+                    <span className="text-[10px] tabular-nums opacity-80">
+                      {statusCounts[opt.value]}
+                    </span>
+                  )}
+                </button>
               ))}
-            </SelectContent>
-          </Select>
-          {(status || siteId || search) && (
-            <Button
-              className="h-7 gap-1 text-xs"
-              onClick={() => {
-                setStatus("");
-                setSiteId("");
-                setSearch("");
-                setOffset(0);
-              }}
-              size="xs"
-              variant="ghost"
-            >
-              <FilterX size={12} />
-              Limpiar filtros
-            </Button>
-          )}
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex items-center gap-2 rounded-sm border bg-background px-2.5 py-1.5">
+            </div>
+
+            <div className="ml-auto flex items-center gap-2 rounded-sm border bg-background px-2.5 py-1.5">
               <Search className="text-muted-foreground" size={14} />
               <Input
-                className="h-6 w-48 border-0 bg-transparent p-0 text-xs focus-visible:ring-0"
+                className="h-6 w-56 border-0 bg-transparent p-0 text-xs focus-visible:ring-0"
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setOffset(0);
                 }}
-                placeholder="Buscar por motivo..."
+                placeholder="Buscar por paciente, motivo o documento..."
                 value={search}
               />
               {search && (
                 <Button
-                  aria-label="Limpiar búsqueda"
+                  aria-label="Limpiar busqueda"
                   className="size-5"
                   onClick={() => {
                     setSearch("");
@@ -1150,21 +1214,153 @@ function EncountersPage() {
               )}
             </div>
           </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label className="text-[11px]" htmlFor="flt-sede">
+                Sede
+              </Label>
+              <Select
+                onValueChange={(v) => {
+                  setSiteId(v as string);
+                  setServiceUnitId("");
+                  setOffset(0);
+                }}
+                value={siteId}
+              >
+                <SelectTrigger className="w-52 bg-background" id="flt-sede">
+                  <SelectValue placeholder="Todas las sedes" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Todas las sedes</SelectItem>
+                  {sitesData?.sites.map(
+                    (site: { id: string; name: string }) => (
+                      <SelectItem key={site.id} value={site.id}>
+                        {site.name}
+                      </SelectItem>
+                    )
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[11px]" htmlFor="flt-desde">
+                Fecha de inicio
+              </Label>
+              <div className="flex items-center gap-1">
+                <Input
+                  className="h-8 w-36 bg-background text-xs"
+                  id="flt-desde"
+                  onChange={(e) => {
+                    setFromDate(e.target.value);
+                    setOffset(0);
+                  }}
+                  type="date"
+                  value={fromDate}
+                />
+                <span className="text-muted-foreground text-xs">-</span>
+                <Input
+                  aria-label="Hasta"
+                  className="h-8 w-36 bg-background text-xs"
+                  onChange={(e) => {
+                    setToDate(e.target.value);
+                    setOffset(0);
+                  }}
+                  type="date"
+                  value={toDate}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[11px]" htmlFor="flt-prof">
+                Profesional
+              </Label>
+              <PractitionerSelect
+                id="flt-prof"
+                onChange={(value) => {
+                  setPractitionerId(value);
+                  setOffset(0);
+                }}
+                placeholder="Todos"
+                value={practitionerId}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[11px]" htmlFor="flt-serv">
+                Servicio
+              </Label>
+              <Select
+                onValueChange={(v) => {
+                  setServiceUnitId(v as string);
+                  setOffset(0);
+                }}
+                value={serviceUnitId}
+              >
+                <SelectTrigger className="w-48 bg-background" id="flt-serv">
+                  <SelectValue placeholder="Todos" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">Todos</SelectItem>
+                  {(unitsData?.serviceUnits ?? []).map((unit) => (
+                    <SelectItem key={unit.id} value={unit.id}>
+                      {unit.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {siteId ? null : (
+                <p className="text-[10px] text-muted-foreground">
+                  Elija una sede para filtrar por servicio.
+                </p>
+              )}
+            </div>
+
+            {hasFilters ? (
+              <Button
+                className="h-8 gap-1 text-xs"
+                onClick={() => {
+                  setStatus("");
+                  setSiteId("");
+                  setServiceUnitId("");
+                  setPractitionerId("");
+                  setFromDate("");
+                  setToDate("");
+                  setSearch("");
+                  setOffset(0);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                <FilterX size={13} />
+                Limpiar
+              </Button>
+            ) : null}
+          </div>
         </div>
+
+        {needsSiteScope ? (
+          <div className="mb-3 rounded-sm border border-amber-300 bg-amber-50/80 px-3 py-2 text-amber-950 text-sm dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="font-medium">Elija una sede para ver atenciones.</p>
+            <p className="mt-1 text-xs">
+              Su rol no tiene alcance sobre todas las sedes, así que el listado
+              solo puede mostrarse acotado a una. No significa que no haya
+              atenciones registradas.
+            </p>
+          </div>
+        ) : null}
 
         <DataTable
           columns={columns}
           data={data?.encounters ?? []}
           emptyDescription={
-            querySearch || status || siteId
+            hasFilters
               ? "Ninguna atención coincide con los filtros aplicados."
-              : "Cree una nueva atención para comenzar."
+              : "No hay atenciones visibles con su alcance de acceso. Cree una nueva para comenzar."
           }
-          emptyTitle={
-            querySearch || status || siteId
-              ? "Sin resultados"
-              : "No hay atenciones"
-          }
+          emptyTitle={hasFilters ? "Sin resultados" : "No hay atenciones"}
           isLoading={isLoading}
           keyExtractor={(row) => row.id}
           onRowClick={(row) => {
@@ -1177,10 +1373,15 @@ function EncountersPage() {
           pagination={
             data
               ? {
+                  itemLabel: "atenciones",
                   limit,
                   offset,
-                  total: data.total,
+                  onLimitChange: (next) => {
+                    setLimit(next);
+                    setOffset(0);
+                  },
                   onPageChange: setOffset,
+                  total: data.total,
                 }
               : undefined
           }

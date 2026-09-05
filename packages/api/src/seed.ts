@@ -1938,8 +1938,34 @@ async function createAllergyIfAsthma(
   return true;
 }
 
+/**
+ * Clase FHIR del episodio a partir del grupo de servicio del guion.
+ *
+ * `encounter_class` es la clase FHIR —AMB/EMER/IMP/OBSENC— y describe **como**
+ * se atiende. El seed escribia ahi el codigo del catalogo RIPS «GrupoServicios»
+ * («01»), de modo que el campo que sostiene R—04 acababa lleno de codigos de
+ * facturacion colombianos y la pantalla mostraba «01» donde debia decir
+ * «Ambulatorio».
+ */
+function fhirEncounterClassFor(serviceGroup: string): string {
+  const normalized = serviceGroup.toLowerCase();
+  if (normalized.includes("urgencia") || normalized.includes("emergencia")) {
+    return "EMER";
+  }
+  if (normalized.includes("hospitalizac") || normalized.includes("internam")) {
+    return "IMP";
+  }
+  if (normalized.includes("observaci")) {
+    return "OBSENC";
+  }
+  return "AMB";
+}
+
 async function resolveEncounterCodes(encNarrative: EncounterNarrative) {
-  const encounterClass = await resolveCode(
+  const encounterClass = fhirEncounterClassFor(
+    encNarrative.encounterClassSearch
+  );
+  const serviceGroupCode = await resolveCode(
     "GrupoServicios",
     encNarrative.encounterClassSearch
   );
@@ -1967,11 +1993,12 @@ async function resolveEncounterCodes(encNarrative: EncounterNarrative) {
     : null;
 
   return {
-    encounterClass,
-    modality,
-    finalidad,
     causaExterna,
     condicionDestino,
+    encounterClass,
+    finalidad,
+    modality,
+    serviceGroupCode,
   };
 }
 
@@ -2025,6 +2052,7 @@ async function createEncounterBundle(
     siteId: facility.siteId,
     serviceUnitId: facility.serviceUnitId,
     encounterClass: codes.encounterClass,
+    serviceGroupCode: codes.serviceGroupCode,
     careModality: codes.modality,
     reasonForVisit: encNarrative.reasonForVisit,
     startedAt,
@@ -2035,6 +2063,18 @@ async function createEncounterBundle(
     modalidadAtencionCode: codes.modality,
   });
   stats.encounters++;
+
+  // El profesional responsable del episodio.
+  //
+  // El modelo lo soporta desde el principio y nada lo poblaba, asi que el
+  // listado mostraba «Sin asignar» en todas las filas: una columna que nunca
+  // dice nada acaba estorbando mas que ayudando.
+  await client.encounterParticipants.create({
+    encounterId: encounter.id,
+    participantRole: "responsible",
+    practitionerId: practitioner.id,
+    startedAt,
+  });
 
   await client.encounters.close({
     id: encounter.id,
@@ -3031,6 +3071,15 @@ async function seedTriage(facility: FacilityContext): Promise<number> {
       startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
       status: "in-progress",
     });
+    // El medico de urgencias queda como responsable: sin esto el censo y el
+    // listado muestran «Sin asignar» en los episodios mas visibles del demo.
+    await db.insert(encounterParticipant).values({
+      encounterId: id,
+      id: crypto.randomUUID(),
+      participantRole: "responsible",
+      practitionerId: prescriber.id,
+      startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+    });
     open.push({ id });
   }
 
@@ -3408,7 +3457,7 @@ async function seedOperationalAmbulatoryDemo(
         siteId: facility.siteId,
         serviceUnitId: facility.serviceUnitId,
         encounterType: "clinical",
-        encounterClass: "ambulatory",
+        encounterClass: "AMB",
         careModality: "intramural",
         reasonForVisit: reasons[index] ?? "Consulta ambulatoria programada",
         startedAt,
@@ -3418,6 +3467,18 @@ async function seedOperationalAmbulatoryDemo(
             : null,
         status: status === "completed" ? "finished" : "in-progress",
       });
+      // El profesional del cupo es quien atiende: la agenda ya lo sabe y sin
+      // copiarlo aqui el episodio nace sin responsable. Un cupo de servicio no
+      // tiene profesional, y en ese caso no se inventa uno.
+      if (slot.practitionerId) {
+        await db.insert(encounterParticipant).values({
+          encounterId,
+          id: crypto.randomUUID(),
+          participantRole: "responsible",
+          practitionerId: slot.practitionerId,
+          startedAt,
+        });
+      }
       encountersCreated++;
     }
 

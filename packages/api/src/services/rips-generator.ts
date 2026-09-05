@@ -492,7 +492,9 @@ function buildConsultas(
       numAutorizacion: null,
       codConsulta: proc.cupsCode,
       modalidadGrupoServicioTecSal: ctx.enc.careModality,
-      grupoServicios: ctx.enc.encounterClass,
+      // El grupo de servicio tiene columna propia; los episodios anteriores al
+      // reparto la tienen vacia y conservan el codigo en la clase.
+      grupoServicios: ctx.enc.serviceGroupCode ?? ctx.enc.encounterClass,
       codServicio: ctx.enc.serviceCode,
       finalidadTecnologiaSalud: ctx.enc.finalidadConsultaCode ?? "10",
       causaMotivoAtencion: ctx.enc.causeExternalCode ?? null,
@@ -572,7 +574,9 @@ function buildProcedimientos(
       codProcedimiento: proc.cupsCode,
       viaIngresoServicioSalud: "01",
       modalidadGrupoServicioTecSal: ctx.enc.careModality,
-      grupoServicios: ctx.enc.encounterClass,
+      // El grupo de servicio tiene columna propia; los episodios anteriores al
+      // reparto la tienen vacia y conservan el codigo en la clase.
+      grupoServicios: ctx.enc.serviceGroupCode ?? ctx.enc.encounterClass,
       codServicio: ctx.enc.serviceCode,
       finalidadTecnologiaSalud: "01",
       tipoDocumentoIdentificacion: professional.documentType,

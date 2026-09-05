@@ -1,10 +1,34 @@
-import { appointment, encounter } from "@ibt-his-platform/db/schema/clinical";
+import {
+  appointment,
+  encounter,
+  encounterParticipant,
+  patient,
+  practitioner,
+  serviceUnit,
+  site,
+} from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gte,
+  like,
+  lte,
+  min,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
+import {
+  ENCOUNTER_CLASSES,
+  isEncounterClass,
+} from "../clinical/encounter-transfer";
 import type { Context } from "../context";
-
 import { canTransitionAppointment } from "../scheduling/appointment-lifecycle";
 import {
   recordAuditEventSafe,
@@ -38,6 +62,7 @@ const encounterSchema = z.object({
   condicionDestinoCode: z.string().nullable(),
   createdAt: z.date(),
   encounterClass: z.string(),
+  serviceGroupCode: z.string().nullable(),
   encounterType: encounterTypeSchema,
   endedAt: z.date().nullable(),
   finalidadConsultaCode: z.string().nullable(),
@@ -59,6 +84,7 @@ const createEncounterSchema = z.object({
   causeExternalCode: optionalNullableStringSchema,
   condicionDestinoCode: optionalNullableStringSchema,
   encounterClass: nonEmptyStringSchema,
+  serviceGroupCode: z.string().min(1).nullable().optional(),
   encounterType: encounterTypeSchema.default("clinical"),
   finalidadConsultaCode: optionalNullableStringSchema,
   modalidadAtencionCode: optionalNullableStringSchema,
@@ -81,15 +107,48 @@ const getEncounterSchema = z.object({
 });
 
 const listEncountersSchema = z.object({
+  /** Rango de `startedAt`, para el filtro de fecha del listado. */
+  from: z.coerce.date().optional(),
   limit: z.number().int().min(1).max(100).default(25),
   offset: z.number().int().min(0).default(0),
   encounterType: encounterTypeSchema.optional(),
   patientId: z.string().min(1).optional(),
+  practitionerId: z.string().min(1).optional(),
   search: z.string().min(1).optional(),
+  serviceUnitId: z.string().min(1).optional(),
   siteId: z.string().min(1).optional(),
   sortBy: z.enum(["createdAt", "startedAt", "updatedAt"]).default("startedAt"),
   sortDirection: z.enum(["asc", "desc"]).default("desc"),
   status: z.string().min(1).optional(),
+  to: z.coerce.date().optional(),
+});
+
+/**
+ * Fila del listado: el episodio con lo que hace falta para leerlo de un vistazo.
+ *
+ * El listado devolvia la fila cruda del episodio, asi que la pantalla solo podia
+ * mostrar identificadores o pedir cada nombre por separado. Se resuelve en la
+ * consulta —una union, no N peticiones— porque quien mira una lista de
+ * atenciones necesita saber de quien es cada una sin abrirlas.
+ */
+const encounterRowSchema = encounterSchema.extend({
+  patientBirthDate: z.date().nullable(),
+  patientDocumentNumber: z.string().nullable(),
+  patientDocumentType: z.string().nullable(),
+  patientName: z.string().nullable(),
+  patientSexAtBirth: z.string().nullable(),
+  practitionerName: z.string().nullable(),
+  /**
+   * Unidad donde ocurre la atencion.
+   *
+   * La maqueta pedia la «especialidad» del profesional bajo su nombre, pero el
+   * modelo no la guarda: `practitioner` no tiene especialidad y `practitioner_role`
+   * solo tiene rol. Se muestra el servicio, que es el dato real y describe lo
+   * mismo operativamente; inventar un campo vacio habria dado una columna que
+   * nunca se llena.
+   */
+  serviceUnitName: z.string().nullable(),
+  siteName: z.string().nullable(),
 });
 
 const closeEncounterSchema = z.object({
@@ -103,7 +162,7 @@ const deleteEncounterSchema = z.object({
 });
 
 const listEncountersResponseSchema = z.object({
-  encounters: z.array(encounterSchema),
+  encounters: z.array(encounterRowSchema),
   limit: z.number(),
   offset: z.number(),
   total: z.number(),
@@ -113,11 +172,20 @@ async function validateEncounterRipsFields(
   db: Parameters<typeof validateRipsCode>[0],
   input: Partial<z.infer<typeof createEncounterSchema>>
 ) {
-  if (input.encounterClass) {
+  // La clase es FHIR y el grupo de servicio es RIPS: cada uno se comprueba
+  // contra lo suyo. Validar la clase contra el catalogo RIPS —como se hacia—
+  // obligaba a escribir «01» en el campo que el traslado y el censo leen como
+  // nivel de atencion.
+  if (input.encounterClass && !isEncounterClass(input.encounterClass)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Clase de atención no válida: use ${ENCOUNTER_CLASSES.join(", ")}.`,
+    });
+  }
+  if (input.serviceGroupCode) {
     await validateRipsCode(
       db,
       RIPS_TABLE_NAMES.grupoServicios,
-      input.encounterClass,
+      input.serviceGroupCode,
       {
         requireEnabled: true,
       }
@@ -247,11 +315,34 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
         : undefined,
       input.patientId ? eq(encounter.patientId, input.patientId) : undefined,
       input.siteId ? eq(encounter.siteId, input.siteId) : undefined,
+      input.serviceUnitId
+        ? eq(encounter.serviceUnitId, input.serviceUnitId)
+        : undefined,
       input.status ? eq(encounter.status, input.status) : undefined,
+      input.from ? gte(encounter.startedAt, input.from) : undefined,
+      input.to ? lte(encounter.startedAt, input.to) : undefined,
+      // La busqueda incluye al paciente: quien busca «Herrera» busca a una
+      // persona, no un motivo de consulta que la mencione.
       input.search
         ? or(
             like(encounter.reasonForVisit, `%${input.search}%`),
-            like(encounter.vidaCode, `%${input.search}%`)
+            like(encounter.vidaCode, `%${input.search}%`),
+            like(patient.firstName, `%${input.search}%`),
+            like(patient.lastName1, `%${input.search}%`),
+            like(patient.primaryDocumentNumber, `%${input.search}%`)
+          )
+        : undefined,
+      input.practitionerId
+        ? exists(
+            context.db
+              .select({ one: sql`1` })
+              .from(encounterParticipant)
+              .where(
+                and(
+                  eq(encounterParticipant.encounterId, encounter.id),
+                  eq(encounterParticipant.practitionerId, input.practitionerId)
+                )
+              )
           )
         : undefined,
     ].filter((filter) => filter !== undefined);
@@ -260,15 +351,68 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
     const orderBy =
       input.sortDirection === "asc" ? asc(sortColumn) : desc(sortColumn);
 
+    // El profesional responsable sale de `encounter_participant`; se toma el
+    // primero por fecha para no multiplicar filas cuando hay varios.
+    const responsible = context.db
+      .select({
+        encounterId: encounterParticipant.encounterId,
+        practitionerId: min(encounterParticipant.practitionerId).as(
+          "practitioner_id"
+        ),
+      })
+      .from(encounterParticipant)
+      .groupBy(encounterParticipant.encounterId)
+      .as("responsible");
+
     const [encounters, totalRows] = await Promise.all([
       context.db
-        .select()
+        .select({
+          careModality: encounter.careModality,
+          causeExternalCode: encounter.causeExternalCode,
+          condicionDestinoCode: encounter.condicionDestinoCode,
+          createdAt: encounter.createdAt,
+          admissionSource: encounter.admissionSource,
+          encounterClass: encounter.encounterClass,
+          encounterType: encounter.encounterType,
+          endedAt: encounter.endedAt,
+          finalidadConsultaCode: encounter.finalidadConsultaCode,
+          id: encounter.id,
+          modalidadAtencionCode: encounter.modalidadAtencionCode,
+          patientBirthDate: patient.birthDate,
+          patientDocumentNumber: patient.primaryDocumentNumber,
+          patientDocumentType: patient.primaryDocumentType,
+          patientId: encounter.patientId,
+          patientName: sql<
+            string | null
+          >`${patient.firstName} || ' ' || ${patient.lastName1}`,
+          patientSexAtBirth: patient.sexAtBirth,
+          practitionerName: practitioner.fullName,
+          reasonForVisit: encounter.reasonForVisit,
+          serviceGroupCode: encounter.serviceGroupCode,
+          serviceUnitId: encounter.serviceUnitId,
+          serviceUnitName: serviceUnit.name,
+          siteId: encounter.siteId,
+          siteName: site.name,
+          startedAt: encounter.startedAt,
+          status: encounter.status,
+          updatedAt: encounter.updatedAt,
+          vidaCode: encounter.vidaCode,
+        })
         .from(encounter)
+        .leftJoin(patient, eq(encounter.patientId, patient.id))
+        .leftJoin(site, eq(encounter.siteId, site.id))
+        .leftJoin(serviceUnit, eq(encounter.serviceUnitId, serviceUnit.id))
+        .leftJoin(responsible, eq(responsible.encounterId, encounter.id))
+        .leftJoin(practitioner, eq(responsible.practitionerId, practitioner.id))
         .where(where)
         .orderBy(orderBy)
         .limit(input.limit)
         .offset(input.offset),
-      context.db.select({ value: count() }).from(encounter).where(where),
+      context.db
+        .select({ value: count() })
+        .from(encounter)
+        .leftJoin(patient, eq(encounter.patientId, patient.id))
+        .where(where),
     ]);
 
     const result = {

@@ -2,6 +2,7 @@ import { auditEvent } from "@ibt-his-platform/db/schema/clinical";
 import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 
 import type { AuthenticatedContext, Context } from "../context";
+import { enqueueWrite } from "../db/write-queue";
 import { hashIpAddress } from "./access-context";
 import { isPermission, PERMISSIONS, type Permission } from "./permissions";
 
@@ -236,17 +237,9 @@ function isAuditSequenceConflict(error: unknown, depth = 0): boolean {
  * reintentos se conservan para una segunda instancia escribiendo en la misma
  * base.
  */
-let auditWriteQueue: Promise<unknown> = Promise.resolve();
-
-function enqueueAuditWrite<T>(task: () => Promise<T>): Promise<T> {
-  const next = auditWriteQueue.then(task, task);
-  // La cola nunca debe romperse por un fallo previo.
-  auditWriteQueue = next.then(
-    () => undefined,
-    () => undefined
-  );
-  return next;
-}
+// La cola vive en `db/write-queue`: compartirla con el historial es lo que
+// impide que una escritura de auditoria choque contra una transaccion abierta.
+const enqueueAuditWrite = enqueueWrite;
 
 async function insertAuditEventWithChain(
   context: Context,

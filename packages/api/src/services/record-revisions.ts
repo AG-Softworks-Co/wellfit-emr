@@ -10,6 +10,7 @@ import {
   validateCorrection,
 } from "../clinical/record-revision";
 import type { Context } from "../context";
+import { enqueueWrite } from "../db/write-queue";
 
 /**
  * Escritura y lectura del historial de registros clinicos (R—07).
@@ -18,6 +19,17 @@ import type { Context } from "../context";
  * origina: si la fila viva se actualiza pero la revision no llega a guardarse,
  * el historial mentiria — y un historial que a veces miente no sirve para nada.
  */
+
+/**
+ * Cola de escrituras de historial.
+ *
+ * SQLite admite un solo escritor. Envolver la creacion de un registro y su
+ * revision en una transaccion alarga la ventana de escritura lo bastante como
+ * para que dos creaciones simultaneas —el seed las hace en paralelo— choquen con
+ * SQLITE_BUSY. Serializarlas conserva la atomicidad y quita la contienda; es el
+ * mismo remedio que ya usa la cadena de auditoria.
+ */
+export const enqueueRevisionWrite = enqueueWrite;
 
 type Database = Context["db"];
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];

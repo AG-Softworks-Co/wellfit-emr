@@ -1,12 +1,14 @@
 import { Button } from "@ibt-his-platform/ui/components/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@ibt-his-platform/ui/components/select";
 import { Skeleton } from "@ibt-his-platform/ui/components/skeleton";
 import { cn } from "@ibt-his-platform/ui/lib/utils";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from "lucide-react";
+import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { useEffect } from "react";
 
 import { EmptyState } from "./empty-state";
@@ -18,6 +20,46 @@ interface Column<T> {
   id?: string;
 }
 
+const ROWS_PER_PAGE = [10, 25, 50, 100];
+const ELLIPSIS = -1;
+/** Paginas visibles alrededor de la actual antes de recortar con puntos. */
+const PAGE_WINDOW = 2;
+
+/**
+ * Numeros de pagina a mostrar, con huecos cuando hay demasiadas.
+ *
+ * Siempre se ven la primera y la ultima: son los dos saltos que la gente usa,
+ * y esconderlas obliga a pulsar «siguiente» diecisiete veces.
+ */
+function buildPageNumbers(current: number, total: number): number[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, index) => index + 1);
+  }
+
+  const pages = new Set<number>([1, total]);
+  for (
+    let page = current - PAGE_WINDOW;
+    page <= current + PAGE_WINDOW;
+    page++
+  ) {
+    if (page > 1 && page < total) {
+      pages.add(page);
+    }
+  }
+
+  const ordered = [...pages].sort((a, b) => a - b);
+  const withGaps: number[] = [];
+  let previous = 0;
+  for (const page of ordered) {
+    if (previous && page - previous > 1) {
+      withGaps.push(ELLIPSIS);
+    }
+    withGaps.push(page);
+    previous = page;
+  }
+  return withGaps;
+}
+
 interface DataTableProps<T> {
   columns: Column<T>[];
   data: T[];
@@ -27,10 +69,13 @@ interface DataTableProps<T> {
   keyExtractor: (row: T) => string;
   onRowClick?: (row: T) => void;
   pagination?: {
-    offset: number;
+    /** Nombre de lo que se lista, para «Mostrando 1 a 10 de 168 atenciones». */
+    itemLabel?: string;
     limit: number;
-    total: number;
+    offset: number;
+    onLimitChange?: (limit: number) => void;
     onPageChange: (offset: number) => void;
+    total: number;
   };
   rowIdExtractor?: (row: T) => string | undefined;
 }
@@ -74,6 +119,7 @@ export function DataTable<T>({
   const totalPages = pagination
     ? Math.ceil(pagination.total / pagination.limit)
     : 1;
+  const pageNumbers = buildPageNumbers(currentPage, totalPages);
   const columnKeys = columns.map((col) => col.id ?? col.header);
   const skeletonRows = [
     "skeleton-1",
@@ -175,23 +221,14 @@ export function DataTable<T>({
       </div>
 
       {pagination && totalPages > 1 && (
-        <div className="flex items-center justify-between rounded-md border bg-card px-3 py-2 shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card px-3 py-2 shadow-md">
           <span className="text-muted-foreground text-xs">
-            Mostrando {pagination.offset + 1} -{" "}
+            Mostrando {pagination.offset + 1} a{" "}
             {Math.min(pagination.offset + pagination.limit, pagination.total)}{" "}
-            de {pagination.total}
+            de {pagination.total} {pagination.itemLabel ?? "registros"}
           </span>
+
           <div className="flex items-center gap-1">
-            <Button
-              aria-label="Primera página"
-              className="hover:bg-primary/10 hover:text-primary"
-              disabled={currentPage <= 1}
-              onClick={() => pagination.onPageChange(0)}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <ChevronsLeft size={14} />
-            </Button>
             <Button
               aria-label="Página anterior"
               className="hover:bg-primary/10 hover:text-primary"
@@ -202,11 +239,34 @@ export function DataTable<T>({
               size="icon-xs"
               variant="ghost"
             >
-              <ChevronLeft size={14} />
+              <ChevronsLeft size={14} />
             </Button>
-            <span className="rounded-sm bg-muted px-2 py-0.5 font-medium text-xs tabular-nums shadow-sm">
-              {currentPage} / {totalPages}
-            </span>
+
+            {pageNumbers.map((page, index) =>
+              page === ELLIPSIS ? (
+                <span
+                  className="px-1 text-muted-foreground text-xs"
+                  // biome-ignore lint/suspicious/noArrayIndexKey: los huecos no tienen identidad propia.
+                  key={`gap-${index}`}
+                >
+                  …
+                </span>
+              ) : (
+                <Button
+                  aria-current={page === currentPage ? "page" : undefined}
+                  className="size-7 tabular-nums"
+                  key={page}
+                  onClick={() =>
+                    pagination.onPageChange((page - 1) * pagination.limit)
+                  }
+                  size="icon-xs"
+                  variant={page === currentPage ? "default" : "ghost"}
+                >
+                  {page}
+                </Button>
+              )
+            )}
+
             <Button
               aria-label="Página siguiente"
               className="hover:bg-primary/10 hover:text-primary"
@@ -217,21 +277,34 @@ export function DataTable<T>({
               size="icon-xs"
               variant="ghost"
             >
-              <ChevronRight size={14} />
-            </Button>
-            <Button
-              aria-label="Última página"
-              className="hover:bg-primary/10 hover:text-primary"
-              disabled={currentPage >= totalPages}
-              onClick={() =>
-                pagination.onPageChange((totalPages - 1) * pagination.limit)
-              }
-              size="icon-xs"
-              variant="ghost"
-            >
               <ChevronsRight size={14} />
             </Button>
           </div>
+
+          {pagination.onLimitChange ? (
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground text-xs">
+                Filas por página
+              </span>
+              <Select
+                onValueChange={(value) =>
+                  pagination.onLimitChange?.(Number(value))
+                }
+                value={String(pagination.limit)}
+              >
+                <SelectTrigger className="h-7 w-16 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROWS_PER_PAGE.map((size) => (
+                    <SelectItem key={size} value={String(size)}>
+                      {size}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
         </div>
       )}
     </div>

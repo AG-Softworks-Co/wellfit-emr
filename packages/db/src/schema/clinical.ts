@@ -628,7 +628,20 @@ export const encounter = sqliteTable(
     })
       .notNull()
       .default("clinical"),
+    /**
+     * Clase FHIR: AMB, EMER, IMP u OBSENC. Describe **como** se atiende, y es
+     * el campo sobre el que se sostienen el traslado (R—02), el censo y R—04.
+     */
     encounterClass: text("encounter_class").notNull(),
+    /**
+     * Grupo de servicio para la exportacion regulatoria.
+     *
+     * Vivia dentro de `encounter_class`, asi que la misma columna llevaba dos
+     * vocabularios segun quien escribiera: el alta y el traslado ponian clases
+     * FHIR y la creacion validaba contra el catalogo RIPS. Separarlos es lo que
+     * permite que ambos sean correctos a la vez.
+     */
+    serviceGroupCode: text("service_group_code"),
     careModality: text("care_modality").notNull(),
     admissionSource: text("admission_source"),
     causeExternalCode: text("cause_external_code"),
