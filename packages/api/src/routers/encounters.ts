@@ -11,6 +11,7 @@ import {
   recordAuthorizationSuccess,
 } from "../security/audit";
 import {
+  requireEncounterAccess,
   requirePatientAccess,
   requireSiteOrPatientListScope,
 } from "../security/authorize";
@@ -20,6 +21,7 @@ import {
   permissionProcedure,
   siteScopedProcedure,
 } from "../security/procedures";
+import { buildClinicalRecordIndex } from "../services/clinical-record-index";
 import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
@@ -437,12 +439,87 @@ const deleteEncounterProcedure = permissionProcedure(
     return true;
   });
 
+/**
+ * Cronologia de un episodio.
+ *
+ * El indice clinico existia solo por paciente, asi que para saber que paso en
+ * una atencion concreta habia que leer la historia entera y filtrar a ojo. Aqui
+ * se acota al episodio y **se dice cuanto queda fuera**: una cronologia que se
+ * limita en silencio parece la historia completa, y quien la lea daria por
+ * inexistente lo que solo esta en otro episodio.
+ */
+const encounterTimelineProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .input(
+    z.object({
+      dateFrom: z.coerce.date().optional(),
+      dateTo: z.coerce.date().optional(),
+      encounterId: z.string().min(1),
+      entityTypes: z.array(z.string()).optional(),
+    })
+  )
+  .output(
+    z.object({
+      entries: z.array(
+        z.object({
+          chronologyDate: z.date(),
+          entityId: z.string(),
+          entityType: z.string(),
+          metadata: z.record(z.string(), z.unknown()),
+          status: z.string(),
+          title: z.string(),
+          versionNo: z.number().nullable(),
+        })
+      ),
+      totalCount: z.number(),
+      /** Registros del paciente que pertenecen a otros episodios o a ninguno. */
+      unlinkedCount: z.number(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requireEncounterAccess(context, input.encounterId, "read");
+
+    const [row] = await context.db
+      .select({ patientId: encounter.patientId })
+      .from(encounter)
+      .where(eq(encounter.id, input.encounterId))
+      .limit(1);
+    if (!row) {
+      throw new ORPCError("NOT_FOUND", { message: "Episodio no encontrado." });
+    }
+
+    const index = await buildClinicalRecordIndex({
+      dateFrom: input.dateFrom,
+      dateTo: input.dateTo,
+      db: context.db,
+      encounterId: input.encounterId,
+      entityTypes: input.entityTypes,
+      patientId: row.patientId,
+    });
+
+    return {
+      entries: index.entries.map((entry) => ({
+        chronologyDate: entry.chronologyDate,
+        entityId: entry.entityId,
+        entityType: entry.entityType,
+        metadata: entry.metadata,
+        status: entry.status,
+        title: entry.title,
+        versionNo: entry.versionNo,
+      })),
+      totalCount: index.totalCount,
+      unlinkedCount: index.unlinkedCount ?? 0,
+    };
+  });
+
 export interface EncountersRouter extends Record<string, AnyRouter> {
   close: typeof closeEncounterProcedure;
   create: typeof createEncounterProcedure;
   delete: typeof deleteEncounterProcedure;
   get: typeof getEncounterProcedure;
   list: typeof listEncountersProcedure;
+  timeline: typeof encounterTimelineProcedure;
   update: typeof updateEncounterProcedure;
 }
 
@@ -452,5 +529,6 @@ export const encountersRouter: EncountersRouter = {
   delete: deleteEncounterProcedure,
   get: getEncounterProcedure,
   list: listEncountersProcedure,
+  timeline: encounterTimelineProcedure,
   update: updateEncounterProcedure,
 };

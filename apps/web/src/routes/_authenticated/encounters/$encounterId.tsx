@@ -28,6 +28,7 @@ import {
   FileCheck,
   FileText,
   FlaskConical,
+  History,
   LogOut,
   Mail,
   PackageCheck,
@@ -74,9 +75,11 @@ import { ObservationsTab } from "./-components/observations-tab";
 import { PharmacyTab } from "./-components/pharmacy-tab";
 import { ProceduresTab } from "./-components/procedures-tab";
 import { ServiceRequestsTab } from "./-components/service-requests-tab";
+import { TimelineTab } from "./-components/timeline-tab";
 import { TriageTab } from "./-components/triage-tab";
 
 const TABS = [
+  { id: "timeline", label: "Cronología", icon: History },
   { id: "diagnoses", label: "Diagnósticos", icon: Activity },
   { id: "allergies", label: "Alergias", icon: AlertTriangle },
   { id: "observations", label: "Observaciones", icon: Eye },
@@ -99,7 +102,13 @@ const TABS = [
   { id: "incapacityCertificates", label: "Incapacidades", icon: FileText },
 ];
 
-const DEFAULT_TAB = "diagnoses";
+/**
+ * La cronologia es la vista de entrada.
+ *
+ * Quien abre un episodio suele necesitar «que paso aqui, en orden» antes que
+ * cualquier lista concreta; las demas pestañas siguen a un clic.
+ */
+const DEFAULT_TAB = "timeline";
 
 export const Route = createFileRoute("/_authenticated/encounters/$encounterId")(
   {
@@ -485,6 +494,12 @@ function EncounterDetailPage() {
           </TabsPanel>
           <TabsPanel value="evolution">
             <EvolutionTab
+              encounterId={encounterId}
+              patientId={encounter?.patientId ?? ""}
+            />
+          </TabsPanel>
+          <TabsPanel value="timeline">
+            <TimelineTab
               encounterId={encounterId}
               patientId={encounter?.patientId ?? ""}
             />

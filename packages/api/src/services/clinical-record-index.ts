@@ -40,12 +40,41 @@ export interface ClinicalRecordIndex {
   entries: ClinicalRecordIndexEntry[];
   patient: typeof patient.$inferSelect;
   totalCount: number;
+  /**
+   * Registros del paciente que ningun episodio reclama.
+   *
+   * Solo se calcula al filtrar por episodio. Existe para que la pantalla pueda
+   * decir que hay historia fuera de este episodio: una cronologia que se limita
+   * en silencio parece la historia completa del paciente, y quien la lea daria
+   * por inexistente lo que solo esta en otro sitio.
+   */
+  unlinkedCount?: number;
+}
+
+/**
+ * Separa las entradas de un episodio del resto de la historia.
+ *
+ * Devuelve tambien las que quedan fuera, para que quien muestre la cronologia
+ * pueda decirlo. Un filtro silencioso convierte «esto es lo de este episodio»
+ * en «esto es todo lo que hay», que es una lectura peligrosa de una historia
+ * clinica.
+ */
+export function partitionByEncounter(
+  entries: ClinicalRecordIndexEntry[],
+  encounterId: string
+): { ofEncounter: ClinicalRecordIndexEntry[]; unlinkedCount: number } {
+  const ofEncounter = entries.filter(
+    (entry) => entry.metadata.encounterId === encounterId
+  );
+  return { ofEncounter, unlinkedCount: entries.length - ofEncounter.length };
 }
 
 export interface BuildIndexInput {
   dateFrom?: Date;
   dateTo?: Date;
   db: Db;
+  /** Limita la cronologia a un episodio del paciente. */
+  encounterId?: string;
   entityTypes?: string[];
   patientId: string;
 }
@@ -163,15 +192,31 @@ async function collectDiagnoses(
   if (encounterIds.length === 0) {
     return;
   }
+  // Se trae el inicio del episodio para fechar los diagnosticos sin `onsetAt`.
+  //
+  // Antes se usaba `Date.now()`, que ponia todo diagnostico sin fecha de inicio
+  // —la mayoria— en el instante de abrir la pantalla: en un indice desordenaba;
+  // en una cronologia miente, porque los coloca encima de lo que si ocurrio hoy
+  // como si acabaran de registrarse.
   const rows = await db
-    .select()
+    .select({
+      code: diagnosis.code,
+      codeSystem: diagnosis.codeSystem,
+      description: diagnosis.description,
+      diagnosisType: diagnosis.diagnosisType,
+      encounterId: diagnosis.encounterId,
+      encounterStartedAt: encounter.startedAt,
+      id: diagnosis.id,
+      onsetAt: diagnosis.onsetAt,
+    })
     .from(diagnosis)
+    .innerJoin(encounter, eq(diagnosis.encounterId, encounter.id))
     .where(inArray(diagnosis.encounterId, encounterIds));
   for (const dx of rows) {
     addEntry(
       "diagnosis",
       dx.id,
-      new Date(dx.onsetAt ?? Date.now()),
+      dx.onsetAt ?? dx.encounterStartedAt,
       `Diagnóstico: ${dx.code}`,
       dx.diagnosisType,
       {
@@ -538,7 +583,7 @@ async function collectRetentions(
 export async function buildClinicalRecordIndex(
   input: BuildIndexInput
 ): Promise<ClinicalRecordIndex> {
-  const { db, patientId, dateFrom, dateTo, entityTypes } = input;
+  const { db, patientId, dateFrom, dateTo, encounterId, entityTypes } = input;
 
   const [patientRecord] = await db
     .select()
@@ -610,9 +655,26 @@ export async function buildClinicalRecordIndex(
     (a, b) => b.chronologyDate.getTime() - a.chronologyDate.getTime()
   );
 
-  return {
+  if (!encounterId) {
+    return {
+      entries,
+      patient: patientRecord,
+      totalCount: entries.length,
+    };
+  }
+
+  // Se filtra sobre el indice ya construido en vez de repetir cada consulta
+  // acotada, porque el vinculo con el episodio vive en los metadatos de cada
+  // entrada y no en una sola tabla.
+  const { ofEncounter, unlinkedCount } = partitionByEncounter(
     entries,
+    encounterId
+  );
+
+  return {
+    entries: ofEncounter,
     patient: patientRecord,
-    totalCount: entries.length,
+    totalCount: ofEncounter.length,
+    unlinkedCount,
   };
 }
