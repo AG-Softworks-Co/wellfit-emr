@@ -46,6 +46,9 @@ const medicationOrderRecord = {
   diagnosisId: null,
   dosageForm: "tablet",
   dose: "1",
+  doseAmount: null,
+  doseAmountUnit: null,
+  dosesPerDay: null,
   doseUnit: null,
   durationText: "7 days",
   encounterId: "encounter-id",
@@ -53,6 +56,9 @@ const medicationOrderRecord = {
   genericName: "Paracetamol",
   id: "order-id",
   indications: null,
+  maxDoseCheckDetail: null,
+  maxDoseCheckStatus: "unverifiable",
+  maxDoseOverrideReason: null,
   patientId: "patient-id",
   prescriberId: "practitioner-id",
   quantityTotal: "21",
@@ -77,16 +83,36 @@ const administrationRecord = {
  * y su medicacion activa. El mock devuelve una tanda por llamada, en ese orden,
  * porque devolver siempre lo mismo haria pasar las alergias por medicamentos.
  */
+/** Fecha de nacimiento que hace adulto al paciente de las pruebas. */
+const MAX_DOSE_REJECTION = /dosis diaria maxima/i;
+
+const ADULT_BIRTH_DATE = new Date("1980-01-01T00:00:00.000Z");
+
+/**
+ * El doble de `db.select` del camino de prescripcion.
+ *
+ * Devuelve los lotes en el orden en que el router consulta: alergias,
+ * medicacion activa y paciente. El orden importa y por eso esta escrito aqui:
+ * si el router cambia de orden, estas pruebas fallan en vez de comparar contra
+ * las filas equivocadas en silencio.
+ */
 function clinicalSelect(
   allergies: unknown[],
-  activeMedications: unknown[] = []
+  activeMedications: unknown[] = [],
+  patientRows: unknown[] = [{ birthDate: ADULT_BIRTH_DATE }]
 ) {
-  const batches = [allergies, activeMedications];
+  const batches = [allergies, activeMedications, patientRows];
   let call = 0;
   return mock(() => {
     const rows = batches[call] ?? [];
     call += 1;
-    const where = mock(async () => rows);
+    // La consulta del paciente termina en `.limit(1)` y las otras dos se
+    // esperan directamente; el mismo objeto sirve para ambas formas.
+    const where = mock(() =>
+      Object.assign(Promise.resolve(rows), {
+        limit: async () => rows,
+      })
+    );
     return { from: mock(() => ({ where })) };
   });
 }
@@ -391,6 +417,177 @@ describe("medicationOrdersRouter", () => {
     // que se comprobo: queda dicho que no se pudo.
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({ allergyCheckStatus: "unverifiable" })
+    );
+  });
+
+  const paracetamolBase = {
+    atcCode: "N02BE01",
+    concentration: "1 g",
+    dosageForm: "tablet",
+    dose: "1",
+    doseAmountUnit: "mg",
+    durationText: "3 dias",
+    encounterId: "encounter-id",
+    frequencyText: "cada 4 horas",
+    genericName: "Paracetamol",
+    patientId: "patient-id",
+    prescriberId: "practitioner-id",
+    quantityTotal: "18",
+    routeCode: "oral",
+    signedAt: "2026-04-23T00:00:00.000Z",
+  };
+
+  function doseDb(activeMedications: unknown[] = [], patientRows?: unknown[]) {
+    const returning = mock(async () => [medicationOrderRecord]);
+    const values = mock(() => ({ returning }));
+    const insert = mock(() => ({ values }));
+    return {
+      db: {
+        insert,
+        select: clinicalSelect([], activeMedications, patientRows),
+        update: mock(),
+      },
+      values,
+    };
+  }
+
+  test("una pauta por encima del techo diario se rechaza", async () => {
+    const { db } = doseDb();
+    const client = createMedicationOrdersClient(db);
+
+    await expect(
+      client.medicationOrders.create({
+        ...paracetamolBase,
+        doseAmount: 1000,
+        dosesPerDay: 5,
+      })
+    ).rejects.toThrow(MAX_DOSE_REJECTION);
+  });
+
+  test("el rechazo nombra el total, el techo y pide justificacion", async () => {
+    const { db } = doseDb();
+    const client = createMedicationOrdersClient(db);
+
+    try {
+      await client.medicationOrders.create({
+        ...paracetamolBase,
+        doseAmount: 1000,
+        dosesPerDay: 5,
+      });
+      throw new Error("deberia haber sido rechazada");
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toContain("5000 mg");
+      expect(message).toContain("4000 mg");
+      expect(message).toContain("justificacion");
+    }
+  });
+
+  test("con justificacion pasa y queda escrita", async () => {
+    const { db, values } = doseDb();
+    const client = createMedicationOrdersClient(db);
+
+    await client.medicationOrders.create({
+      ...paracetamolBase,
+      doseAmount: 1000,
+      dosesPerDay: 5,
+      maxDoseOverrideReason:
+        "Paciente con dolor postoperatorio; pauta acordada con anestesiologia.",
+    });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxDoseCheckStatus: "overridden",
+        maxDoseOverrideReason:
+          "Paciente con dolor postoperatorio; pauta acordada con anestesiologia.",
+      })
+    );
+  });
+
+  test("una pauta corriente pasa y consta comprobada", async () => {
+    const { db, values } = doseDb();
+    const client = createMedicationOrdersClient(db);
+
+    await client.medicationOrders.create({
+      ...paracetamolBase,
+      doseAmount: 500,
+      dosesPerDay: 3,
+    });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxDoseCheckDetail: null,
+        maxDoseCheckStatus: "clear",
+      })
+    );
+  });
+
+  test("dos recetas correctas por separado se suman y bloquean", async () => {
+    // El caso que de verdad mata: paracetamol de urgencias mas paracetamol de
+    // planta. Ninguna de las dos se pasa; la suma si.
+    const { db } = doseDb([
+      {
+        amount: 1000,
+        atcCode: "N02BE01",
+        genericName: "PARACETAMOL",
+        id: "order-activo",
+        perDay: 3,
+        unit: "mg",
+      },
+    ]);
+    const client = createMedicationOrdersClient(db);
+
+    await expect(
+      client.medicationOrders.create({
+        ...paracetamolBase,
+        doseAmount: 500,
+        dosesPerDay: 3,
+      })
+    ).rejects.toThrow(MAX_DOSE_REJECTION);
+  });
+
+  test("sin posologia estructurada no se afirma nada", async () => {
+    const { db, values } = doseDb();
+    const client = createMedicationOrdersClient(db);
+
+    await client.medicationOrders.create({ ...paracetamolBase });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ maxDoseCheckStatus: "unverifiable" })
+    );
+  });
+
+  test("a un menor no se le aplica el techo de adulto", async () => {
+    const nino = new Date();
+    nino.setFullYear(nino.getFullYear() - 6);
+    const { db, values } = doseDb([], [{ birthDate: nino }]);
+    const client = createMedicationOrdersClient(db);
+
+    // La misma pauta que a un adulto le bloquearia: aqui no se compara, porque
+    // el techo de adulto no dice nada sobre un nino de seis anos.
+    await client.medicationOrders.create({
+      ...paracetamolBase,
+      doseAmount: 1000,
+      dosesPerDay: 5,
+    });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ maxDoseCheckStatus: "unverifiable" })
+    );
+  });
+
+  test("sin paciente en la base tampoco se afirma nada", async () => {
+    const { db, values } = doseDb([], []);
+    const client = createMedicationOrdersClient(db);
+
+    await client.medicationOrders.create({
+      ...paracetamolBase,
+      doseAmount: 1000,
+      dosesPerDay: 5,
+    });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ maxDoseCheckStatus: "unverifiable" })
     );
   });
 

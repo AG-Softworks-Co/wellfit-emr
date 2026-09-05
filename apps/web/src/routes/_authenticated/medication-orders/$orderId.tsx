@@ -97,6 +97,13 @@ function MedicationOrderDetailPage() {
         { label: "Forma farmacéutica", value: order.dosageForm },
         { label: "Dosis", value: order.dose },
         { label: "Unidad", value: order.doseUnit ?? "—" },
+        {
+          label: "Dosis diaria",
+          value:
+            order.doseAmount !== null && order.dosesPerDay !== null
+              ? `${order.doseAmount} ${order.doseAmountUnit ?? ""} × ${order.dosesPerDay}/día`
+              : "Sin posología estructurada",
+        },
         { label: "Vía", value: order.routeCode },
         { label: "Frecuencia", value: order.frequencyText },
         { label: "Duración", value: order.durationText },
@@ -237,6 +244,8 @@ function MedicationOrderDetailPage() {
             </CardContent>
           </Card>
 
+          <ClinicalChecksCard order={order} />
+
           <Card className="mx-6" size="sm">
             <CardHeader>
               <CardTitle>Administraciones</CardTitle>
@@ -260,5 +269,122 @@ function MedicationOrderDetailPage() {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Lo que se comprobó al firmar esta prescripción, y lo que no.
+ *
+ * Las tres barreras clínicas guardaban su resultado en la orden desde el
+ * principio, pero **no se mostraba en ninguna pantalla**: quien leía una receta
+ * antigua no tenía forma de saber si el sistema había cotejado algo o si se
+ * había limitado a no poder. Ese es justo el modo de fallo que el tercer estado
+ * existe para evitar —confundir el silencio con la seguridad— y dejarlo sin
+ * pintar lo reintroducía por la puerta de atrás.
+ *
+ * Se muestra siempre, también cuando las tres salen limpias: una comprobación
+ * que solo aparece cuando falla no enseña que existe.
+ */
+function ClinicalChecksCard({
+  order,
+}: {
+  order: {
+    allergyCheckDetail: string | null;
+    allergyCheckStatus: string;
+    allergyOverrideReason: string | null;
+    interactionCheckDetail: string | null;
+    interactionCheckStatus: string;
+    interactionOverrideReason: string | null;
+    maxDoseCheckDetail: string | null;
+    maxDoseCheckStatus: string;
+    maxDoseOverrideReason: string | null;
+  };
+}) {
+  const checks = [
+    {
+      detail: order.allergyCheckDetail,
+      label: "Alergias",
+      reason: order.allergyOverrideReason,
+      status: order.allergyCheckStatus,
+    },
+    {
+      detail: order.interactionCheckDetail,
+      label: "Interacciones",
+      reason: order.interactionOverrideReason,
+      status: order.interactionCheckStatus,
+    },
+    {
+      detail: order.maxDoseCheckDetail,
+      label: "Dosis diaria máxima",
+      reason: order.maxDoseOverrideReason,
+      status: order.maxDoseCheckStatus,
+    },
+  ];
+
+  return (
+    <Card className="mx-6" size="sm">
+      <CardHeader>
+        <CardTitle>Comprobaciones de seguridad al firmar</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {checks.map((check) => (
+          <div className="flex gap-3" key={check.label}>
+            <div className="w-40 shrink-0">
+              <p className="font-medium text-xs">{check.label}</p>
+              <CheckStatusBadge status={check.status} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-muted-foreground text-xs">
+                {check.detail ?? CLEAR_TEXT}
+              </p>
+              {check.reason ? (
+                <p className="mt-1 text-xs">
+                  <span className="text-muted-foreground">Justificación: </span>
+                  {check.reason}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+const CLEAR_TEXT = "Se comparó y no hubo coincidencia.";
+
+const CHECK_STATUS_LABELS: Record<string, string> = {
+  clear: "Comprobado",
+  flagged: "Con hallazgo registrado",
+  overridden: "Autorizado con justificación",
+  unverifiable: "No comprobado",
+};
+
+const CHECK_STATUS_CLASSES: Record<string, string> = {
+  clear:
+    "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100",
+  flagged:
+    "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-100",
+  overridden:
+    "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-100",
+  unverifiable:
+    "border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100",
+};
+
+/**
+ * «No comprobado» no se pinta de verde ni de rojo.
+ *
+ * No es un aprobado ni un suspenso: es la ausencia de examen, y darle el color
+ * de cualquiera de los dos sería exactamente la confusión que se quiere evitar.
+ */
+function CheckStatusBadge({ status }: { status: string }) {
+  return (
+    <span
+      className={`mt-1 inline-block rounded-sm border px-1.5 py-0.5 text-[10px] ${
+        CHECK_STATUS_CLASSES[status] ?? CHECK_STATUS_CLASSES.unverifiable
+      }`}
+    >
+      {CHECK_STATUS_LABELS[status] ?? status}
+    </span>
   );
 }

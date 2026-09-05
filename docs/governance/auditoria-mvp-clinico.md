@@ -278,8 +278,12 @@ propuso esta auditoría.
 2. ~~**Interacciones.**~~ Hechas y recorridas: bloqueo en severidad alta,
    registro en moderada, cobertura declarada. **Falta que farmacia firme el
    catálogo**: once parejas propuestas no son una base de conocimiento.
-3. **Dosis máxima.** Bloqueada por el modelo: hace falta decidir si se le exige
-   a quien prescribe un campo de tomas por día. Ver §2.
+3. ~~**Dosis máxima.**~~ Hecha. La decisión de modelo se tomó: posología
+   estructurada **opcional**, cotejo por sustancia ATC de quinto nivel y suma de
+   la medicación activa. Sin ella la receta se guarda igual y queda
+   `unverifiable`, porque exigirla habría bloqueado todo lo que no se deja medir
+   así. **Falta la misma firma que las interacciones**: quince techos propuestos
+   no son un vademécum.
 4. **Recodificar las alergias ya registradas en texto libre.** Siguen viéndose y
    siguen sin comprobarse; la pantalla ya lo dice, pero decirlo no las corrige.
 5. **Cerrar GAP-GEO-001** con el padrón UBIGEO: sin distritos no hay dirección
@@ -312,7 +316,17 @@ prescripción que mata al paciente.
 real, y el silencio se acabó: la prescripción se rechaza y solo pasa con
 justificación firmada. Lo mismo para las interacciones de severidad alta.
 
-Lo que sigue faltando para hospitalización es la **dosis máxima**, y no por falta
-de trabajo sino porque el modelo no guarda tomas por día (§2). Y el catálogo de
-interacciones **sigue sin firma clínica**: el mecanismo está, el contenido lo
-tiene que respaldar farmacia.
+**Segunda actualización.** La dosis máxima ya está construida y recorrida: el
+modelo guarda posología estructurada y el cotejo suma la medicación activa de la
+misma sustancia, que es el caso —dos recetas correctas por separado— que ninguna
+de las otras dos barreras veía.
+
+Lo que sigue faltando para hospitalización no es mecanismo, es **firma**: ni las
+once parejas de interacción ni los quince techos de dosis los ha avalado un
+farmacéutico. Están declarados como propuestos y una prueba falla el día en que
+alguien los dé por validados sin firmarlos, pero eso protege del autoengaño, no
+del riesgo.
+
+Y este recorrido, que se hizo a mano, **ya está automatizado**: 49 comprobaciones
+en `packages/api/src/e2e/`, repetibles y sin dejar rastro en la base. Lo que
+antes era evidencia de un día ahora se pone rojo si alguien lo rompe.

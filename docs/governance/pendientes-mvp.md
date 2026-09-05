@@ -23,7 +23,7 @@ tenerlo**, porque un código falso pasa las validaciones y llega al regulador.
 
 | # | Qué falta | Quién lo desbloquea | Consecuencia mientras tanto |
 |---|-----------|---------------------|------------------------------|
-| 1 | **Firma farmacéutica del catálogo de interacciones** (`GAP-PHARM-002`) | Farmacia o dirección médica | El mecanismo R—09 funciona, pero son once parejas con `reviewedBy: null`. La cobertura real es la que declara `COVERED_GROUPS`; fuera de ella la respuesta es «no se comprobó», nunca «no hay interacción» |
+| 1 | **Firma farmacéutica de los catálogos de interacciones y de dosis máximas** (`GAP-PHARM-002`) | Farmacia o dirección médica | Los mecanismos R—09 y R—10 funcionan, pero son once parejas de interacción y quince techos de dosis, todos con `reviewedBy: null`. Fuera de lo declarado la respuesta es «no se comprobó», nunca «no hay problema» |
 | 2 | **Padrón INEI de provincias y distritos** (`GAP-GEO-001`) | Archivo legal del programa + Operaciones | La dirección del paciente no baja de departamento. Ningún reporte territorial es posible |
 | 3 | **Códigos MINSA de tipo de documento** (`GAP-ID-001`) | Legal | Los nombres son verificables y bastan para admitir; `minsa_code` es null en todos. Ningún reporte MINSA puede declararse correcto |
 | 4 | **Códigos SUSALUD de régimen de financiamiento** (`GAP-FIN-001`) | Legal + Facturación | Igual que el anterior, en cobertura y facturación |
@@ -51,12 +51,9 @@ listado de fármacos por el peruano (petitorio DIGEMID), no la barrera clínica.
 
 | # | Qué falta | Por qué importa | Coste |
 |---|-----------|-----------------|-------|
-| 1 | **Comprobación de dosis máxima** (`R-CLI-003`) | Es el único riesgo clínico alto sin ningún control. Hoy la receta la revisa el prescriptor y nada más | Alto — la prescripción no guarda tomas por día; hay que añadir posología estructurada |
-| 2 | **Recodificar las alergias en texto libre** | Siguen viéndose y siguen sin comprobarse. La pantalla ya lo dice (`unverifiable`), pero decirlo no las corrige | Medio |
-| 3 | **Agrupar las 21 pestañas de la atención** | Envuelven en cuatro filas; encontrar algo exige barrido visual. Agrupar por clínico / medicación / órdenes / documentos / administrativo | Bajo |
-| 4 | **Fechas en formato peruano en los filtros** | El navegador pinta `mm/dd/yyyy` en una interfaz por lo demás en español peruano. Un `03/04` ambiguo en una fecha clínica es un error esperando ocurrir | Bajo |
-| 5 | **Recordar la última sede elegida** | Un usuario sin alcance global abre Atenciones y no ve nada hasta elegir sede. Se explica, pero se explica cada vez | Bajo |
-| 6 | **Limpiar los mensajes que citan «SISPRO»** | Textos de una regulación que no es la del usuario, en pantalla | Bajo |
+| 1 | **Recodificar las alergias en texto libre** | Siguen viéndose y siguen sin comprobarse. La pantalla ya lo dice (`unverifiable`), pero decirlo no las corrige | Medio |
+| 2 | **Posología estructurada en las recetas anteriores** | Las 95 prescripciones previas guardan «1 tableta», que no se puede sumar, y quedan marcadas `unverifiable` con su motivo. Recodificarlas es lo que haría comprobable el historial, no solo lo nuevo | Medio |
+| 3 | **Cobertura E2E del resto de módulos** | El recorrido clínico, alergias, interacciones y dosis ya están automatizados (49 comprobaciones). Agenda, censo, facturación y RIPS siguen sin recorrido propio | Medio |
 
 ---
 

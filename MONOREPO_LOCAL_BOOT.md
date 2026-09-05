@@ -73,11 +73,13 @@ This creates/updates `local.db` at the repository root.
 Migrations: `bun run db:migrate` / `db:generate` are available for schema evolution; for a fresh local boot, `db:push` is the documented path.
 
 **If you already have a `local.db` from before September 2026**, it predates
-`0015_naive_doctor_faustus.sql` (allergy check) and `0016_free_tyrannus.sql`
-(interaction check), and `medication_order` will be missing six columns. `db:push` adds them, but it
-does **not** run the migration's backfill: prescriptions written before the
-check existed stay at the column default `clear`, which claims a verification
-that never happened. Apply the migration instead, or run the backfill by hand:
+`0015_naive_doctor_faustus.sql` (allergy check), `0016_free_tyrannus.sql`
+(interaction check) and `0017_fantastic_avengers.sql` (maximum daily dose), and
+`medication_order` will be missing twelve columns. `db:push` adds them, but it
+does **not** run the migrations' backfill: prescriptions written before each
+check existed stay at the column default, which for allergy and interaction is
+`clear` — claiming a verification that never happened. Apply the migrations
+instead, or run the backfill by hand:
 
 ```sql
 UPDATE medication_order
@@ -89,6 +91,10 @@ UPDATE medication_order
 SET interaction_check_status = 'unverifiable',
     interaction_check_detail = 'Prescrita antes de que existiera la comprobacion de interacciones.'
 WHERE interaction_check_detail IS NULL;
+
+UPDATE medication_order
+SET max_dose_check_detail = 'Prescrita antes de que existiera la comprobacion de dosis maxima y sin posologia estructurada.'
+WHERE max_dose_check_detail IS NULL;
 ```
 
 ## 4. Seed (synthetic data)

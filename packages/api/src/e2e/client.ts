@@ -59,12 +59,26 @@ export async function signIn(email: string): Promise<Session> {
         method: "POST",
       });
       const body = (await result.json()) as {
-        json?: { code?: string; message?: string };
+        json?: { code?: string; defined?: boolean; message?: string };
       };
 
-      // oRPC devuelve 200 con un cuerpo de error en algunos casos, asi que no
-      // basta con mirar el estado HTTP.
-      if (result.status >= 400 || body.json?.code) {
+      /*
+        oRPC devuelve 200 con un cuerpo de error en algunos casos, asi que no
+        basta con mirar el estado HTTP. Pero el marcador es `defined`, no
+        `code`: mirar `code` daba por fallida cualquier respuesta que tuviera un
+        campo llamado asi, y un diagnostico lo tiene —es el CIE-10—. El
+        recorrido moria diciendo «no pudo completarse: OK» sobre una llamada que
+        habia funcionado.
+      */
+      const isError =
+        result.status >= 400 ||
+        // `typeof` antes del `in`: hay procedimientos que devuelven un booleano
+        // —`patients/delete` responde `true`— y `in` sobre un primitivo lanza.
+        (typeof body.json === "object" &&
+          body.json !== null &&
+          "defined" in body.json);
+
+      if (isError) {
         throw new RpcError(
           body.json?.code ?? String(result.status),
           body.json?.message ?? result.statusText

@@ -71,6 +71,14 @@ const medicationOrderSchema = z.object({
   dosageForm: z.string().min(1, "Requerido"),
   dose: z.string().min(1, "Requerido"),
   doseUnit: z.string(),
+  /*
+    Posologia estructurada. Opcional a proposito: hay pautas que no se dejan
+    medir asi —una nebulizacion, una crema— y exigirla bloquearia recetas
+    legitimas. Sin ella la dosis maxima no se comprueba, y eso se dice.
+  */
+  doseAmount: z.string(),
+  doseAmountUnit: z.string(),
+  dosesPerDay: z.string(),
   routeCode: z.string().min(1, "Requerido"),
   frequencyText: z.string().min(1, "Requerido"),
   durationText: z.string().min(1, "Requerido"),
@@ -224,6 +232,9 @@ function CreateMedicationOrderForm({
       dosageForm: "",
       dose: "",
       doseUnit: "",
+      doseAmount: "",
+      doseAmountUnit: "mg",
+      dosesPerDay: "",
       routeCode: "",
       frequencyText: "",
       durationText: "",
@@ -243,6 +254,9 @@ function CreateMedicationOrderForm({
         dosageForm: value.dosageForm,
         dose: value.dose,
         doseUnit: value.doseUnit || null,
+        doseAmount: value.doseAmount ? Number(value.doseAmount) : null,
+        doseAmountUnit: value.doseAmountUnit || null,
+        dosesPerDay: value.dosesPerDay ? Number(value.dosesPerDay) : null,
         routeCode: value.routeCode,
         frequencyText: value.frequencyText,
         durationText: value.durationText,
@@ -259,6 +273,8 @@ function CreateMedicationOrderForm({
           conflict?.check === "interaction"
             ? overrideReason.trim() || null
             : null,
+        maxDoseOverrideReason:
+          conflict?.check === "maxDose" ? overrideReason.trim() || null : null,
         atcCode: value.atcCode,
         validUntil: null,
       });
@@ -637,6 +653,96 @@ function CreateMedicationOrderForm({
             )}
           </form.Field>
 
+          {/*
+            Los tres campos que hacen comprobable la dosis maxima. Van juntos y
+            con una explicacion, porque pedir «cantidad por toma» junto a un
+            campo «dosis» que ya existe se lee como una duplicidad si no se dice
+            para que sirve cada uno: «1 tableta» no permite sumar, «500 mg» si.
+          */}
+          <div className="space-y-1 md:col-span-2">
+            <Label>Posología para la comprobación de dosis</Label>
+            <div className="flex flex-wrap items-end gap-2">
+              <form.Field name="doseAmount">
+                {(field) => (
+                  <div className="space-y-1">
+                    <Label
+                      className="text-[11px] text-muted-foreground"
+                      htmlFor={field.name}
+                    >
+                      Cantidad por toma
+                    </Label>
+                    <Input
+                      className="w-32"
+                      id={field.name}
+                      inputMode="decimal"
+                      name={field.name}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      placeholder="500"
+                      value={field.state.value}
+                    />
+                  </div>
+                )}
+              </form.Field>
+
+              <form.Field name="doseAmountUnit">
+                {(field) => (
+                  <div className="space-y-1">
+                    <Label
+                      className="text-[11px] text-muted-foreground"
+                      htmlFor={field.name}
+                    >
+                      Unidad
+                    </Label>
+                    <Select
+                      onValueChange={(v) => field.handleChange(v as string)}
+                      value={field.state.value}
+                    >
+                      <SelectTrigger className="h-9 w-28" id={field.name}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="mg">mg</SelectItem>
+                        <SelectItem value="g">g</SelectItem>
+                        <SelectItem value="mcg">mcg</SelectItem>
+                        <SelectItem value="UI">UI</SelectItem>
+                        <SelectItem value="mL">mL</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </form.Field>
+
+              <form.Field name="dosesPerDay">
+                {(field) => (
+                  <div className="space-y-1">
+                    <Label
+                      className="text-[11px] text-muted-foreground"
+                      htmlFor={field.name}
+                    >
+                      Tomas al día
+                    </Label>
+                    <Input
+                      className="w-28"
+                      id={field.name}
+                      inputMode="numeric"
+                      name={field.name}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      placeholder="3"
+                      value={field.state.value}
+                    />
+                  </div>
+                )}
+              </form.Field>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Cantidad de principio activo, no de comprimidos. Sin estos datos
+              la prescripción se guarda igual, pero la dosis máxima queda{" "}
+              <strong>sin comprobar</strong>, que no es lo mismo que correcta.
+            </p>
+          </div>
+
           <form.Field name="routeCode">
             {(field) => (
               <div className="space-y-1">
@@ -870,25 +976,43 @@ function submitLabel(
   if (conflict === "interaction") {
     return "Prescribir pese a la interacción";
   }
+  if (conflict === "maxDose") {
+    return "Prescribir por encima del techo";
+  }
   return "Guardar prescripción";
 }
 
+const CONFLICT_COPY: Record<
+  ClinicalCheck,
+  { heading: string; noun: string; placeholder: string }
+> = {
+  allergy: {
+    heading: "Alergia documentada",
+    noun: "la alergia detectada",
+    placeholder: "Por qué se mantiene la prescripción pese a la alergia",
+  },
+  interaction: {
+    heading: "Interacción con la medicación activa",
+    noun: "la interacción detectada",
+    placeholder: "Por qué se mantiene la prescripción pese a la interacción",
+  },
+  maxDose: {
+    heading: "Por encima de la dosis diaria máxima",
+    noun: "el exceso sobre el techo diario",
+    placeholder: "Por qué se prescribe por encima del techo diario",
+  },
+};
+
 function conflictHeading(check: ClinicalCheck): string {
-  return check === "allergy"
-    ? "Alergia documentada"
-    : "Interacción con la medicación activa";
+  return CONFLICT_COPY[check].heading;
 }
 
 function conflictPlaceholder(check: ClinicalCheck): string {
-  return check === "allergy"
-    ? "Por qué se mantiene la prescripción pese a la alergia"
-    : "Por qué se mantiene la prescripción pese a la interacción";
+  return CONFLICT_COPY[check].placeholder;
 }
 
 function conflictNoun(check: ClinicalCheck): string {
-  return check === "allergy"
-    ? "la alergia detectada"
-    : "la interacción detectada";
+  return CONFLICT_COPY[check].noun;
 }
 
 function MedicationOrderRowActions({

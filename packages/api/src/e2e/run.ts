@@ -1,6 +1,8 @@
 import { runAllergyCheckScenario } from "./allergy-check.e2e";
 import type { Scenario } from "./client";
+import { runClinicalJourneyScenario } from "./clinical-journey.e2e";
 import { runInteractionCheckScenario } from "./interaction-check.e2e";
+import { runMaxDoseCheckScenario } from "./max-dose-check.e2e";
 
 /**
  * Ejecuta los recorridos E2E contra la pila local levantada.
@@ -13,8 +15,12 @@ import { runInteractionCheckScenario } from "./interaction-check.e2e";
  */
 
 const scenarios: (() => Promise<Scenario>)[] = [
+  // El recorrido completo va primero: si la admision esta rota, saberlo antes
+  // de pasar veinte comprobaciones de detalle ahorra leer el informe entero.
+  runClinicalJourneyScenario,
   runAllergyCheckScenario,
   runInteractionCheckScenario,
+  runMaxDoseCheckScenario,
 ];
 
 let failures = 0;

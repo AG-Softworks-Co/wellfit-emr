@@ -1,10 +1,11 @@
 # Invariantes clínicas · estado verificado
 
-Estado de las nueve reglas del modelo, con la evidencia concreta en el código.
+Estado de las diez reglas del modelo, con la evidencia concreta en el código.
 Cada veredicto se comprobó leyendo la implementación y ejecutando sus pruebas,
 no a partir de la intención del diseño.
 
-Última verificación: **5 de septiembre de 2026** · 890 pruebas en verde.
+Última verificación: **5 de septiembre de 2026** · 932 pruebas en verde y 49
+comprobaciones E2E contra la pila levantada.
 
 | Regla | Enunciado | Estado |
 | --- | --- | --- |
@@ -17,6 +18,7 @@ no a partir de la intención del diseño.
 | R—07 | El registro clínico es inmutable y auditable | Cumple |
 | R—08 | No se prescribe contra una alergia activa sin justificación | Cumple |
 | R—09 | No se prescribe contra una interacción grave sin justificación | Cumple en mecanismo |
+| R—10 | No se prescribe por encima de la dosis diaria máxima sin justificación | Cumple en mecanismo |
 
 ---
 
@@ -248,13 +250,76 @@ ninguna pareja de las cubiertas aplicaba.
 - `packages/api/src/clinical/interaction-catalog.ts` (11 parejas, 15 grupos en `COVERED_GROUPS`)
 - `packages/api/src/e2e/interaction-check.e2e.ts`
 
+## R—10 · No se prescribe por encima de la dosis diaria máxima sin justificación — Cumple en mecanismo
+
+Era el último riesgo clínico alto **sin ningún control**: `R-CLI-003` decía
+«Ninguno. No es implementable con el modelo actual», y era cierto — la receta
+guardaba `dose: "1"` y `doseUnit: "tableta"`, una cuenta de comprimidos con la
+que no se puede saber cuánto principio activo recibe el paciente al día.
+
+**Lo que hizo falta primero: posología estructurada.** Tres columnas nuevas
+—`dose_amount`, `dose_amount_unit`, `doses_per_day`— que **no sustituyen** al
+texto libre, porque el texto sigue siendo lo que lee quien administra. Existen
+solo para poder sumar, que es algo que una frase no permite hacer. Son
+**opcionales a propósito**: exigirlas bloquearía todo lo que no se deja medir
+así —una nebulización, una crema— y una receta que no se puede firmar se acaba
+firmando por otro sitio.
+
+**Vocabulario: ATC de quinto nivel, no de cuarto.** Aquí la decisión es la
+contraria a la de R—08, y por una razón concreta: dentro de `J01C` conviven la
+amoxicilina, que se mide en gramos al día, y la bencilpenicilina, que se mide en
+millones de unidades internacionales. Un techo de familia sería a la vez absurdo
+para una y peligroso para la otra. La alergia se hereda por familia; la dosis,
+no.
+
+**Se suma la medicación activa de la misma sustancia.** El caso que de verdad
+mata no suele ser una receta excesiva sino **dos correctas**: paracetamol pautado
+en urgencias y paracetamol pautado en planta. Como en R—09, se mira la medicación
+del paciente y no la del episodio. Es lo que ninguna receta leída por separado
+detecta.
+
+**Los cuatro motivos de «no se comprobó».** Aquí el tercer estado pesa más que en
+las otras dos barreras, porque hay cuatro causas distintas y las cuatro son
+corrientes: la receta no trae posología estructurada; el catálogo no cubre la
+sustancia; las unidades no son comparables (una pauta en mL contra un techo en
+mg, que no se convierte sin conocer la concentración); o **el paciente no es
+adulto**. Ese último importa: aplicarle a un niño de doce kilos el techo de
+paracetamol de un adulto convertiría una sobredosis real en un `clear`, que es
+exactamente el modo de fallo que estas barreras existen para evitar.
+
+**Lo que se deja fuera a propósito.** Warfarina —la dosis la fija el INR—,
+morfina en dolor oncológico —la titulación no tiene techo— y corticoides
+sistémicos —la pauta depende de la indicación—. Ninguno está en el catálogo, así
+que prescribirlos devuelve «no se comprobó», que es la verdad, y no «está bien»,
+que sería una afirmación que nadie ha hecho.
+
+**Por qué «en mecanismo» y no «sin matiz».** Igual que R—09: el mecanismo está
+construido, probado y recorrido en la pantalla real, pero las **quince
+sustancias** del catálogo llevan `reviewedBy: null`. Es la misma brecha
+`GAP-PHARM-002` y se cierra con la misma firma.
+
+Verificado contra la pila levantada: 5 g/día de paracetamol se rechazan nombrando
+total y techo; con justificación se guarda como `overridden` con acta; una
+segunda receta correcta se suma a la activa y también se rechaza; sin posología
+queda `unverifiable`. Y recorrido en pantalla: el panel rojo «Por encima de la
+dosis diaria máxima», el botón que dice «Prescribir por encima del techo» y la
+ficha de la prescripción mostrando las tres comprobaciones.
+
+- `packages/api/src/clinical/max-dose-catalog.ts` (15 sustancias)
+- `packages/api/src/clinical/max-dose-check.ts`
+- `packages/api/src/clinical/max-dose-check.test.ts` (33 pruebas)
+- `packages/api/src/e2e/max-dose-check.e2e.ts` (11 comprobaciones)
+- Migración `0017_fantastic_avengers` con el relleno retroactivo
+
 ---
 
 ## Lo siguiente, por valor
 
-Siete de las nueve se cumplen sin matiz. R—01 sigue parcial —mide pero no
-impide— y R—09 cumple en mecanismo con un catálogo de once parejas que ningún
-farmacéutico ha firmado todavía.
+Siete de las diez se cumplen sin matiz. R—01 sigue parcial —mide pero no
+impide—, y R—09 y R—10 cumplen en mecanismo: sus catálogos —once parejas de
+interacción y quince techos de dosis— no los ha firmado ningún farmacéutico
+todavía. El mecanismo no es el contenido, y decir lo contrario sería exactamente
+la confianza mal puesta que estas reglas evitan.
 
 1. **R—01** es la única parcial: el aviso mide pero no impide. Decidir con la
    operación si algún patrón concreto —el código diagnóstico es el candidato—

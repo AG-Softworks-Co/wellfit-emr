@@ -128,12 +128,16 @@ export async function runAllergyCheckScenario(): Promise<Scenario> {
       })
   );
 
+  /** Órdenes creadas por el recorrido, para retirarlas al terminar. */
+  const created: string[] = [];
+
   const other = await session.rpc<OrderResult>("medicationOrders/create", {
     ...prescription,
     atcCode: GENTAMICIN,
     concentration: "40 mg",
     genericName: "Gentamicina",
   });
+  created.push(other.id);
   scenario.record(
     "otro grupo terapéutico pasa y queda comprobado",
     other.allergyCheckStatus === "clear",
@@ -148,6 +152,7 @@ export async function runAllergyCheckScenario(): Promise<Scenario> {
       genericName: "Medicamento sin codificar",
     }
   );
+  created.push(handwritten.id);
   scenario.record(
     "sin ATC no se afirma que se comprobó: queda «no verificable»",
     handwritten.allergyCheckStatus === "unverifiable",
@@ -159,6 +164,7 @@ export async function runAllergyCheckScenario(): Promise<Scenario> {
     allergyOverrideReason: JUSTIFICATION,
     atcCode: PENICILLIN_G,
   });
+  created.push(overridden.id);
   scenario.record(
     "con justificación clínica pasa, y la justificación queda escrita",
     overridden.allergyCheckStatus === "overridden" &&
@@ -193,6 +199,18 @@ export async function runAllergyCheckScenario(): Promise<Scenario> {
     ),
     authorized?.reasonCode ?? "sin acta"
   );
+
+  /*
+    Se retiran las ordenes que este recorrido creo. Sin esto la base acumula una
+    prescripcion de penicilina autorizada por cada ejecucion, y los recorridos
+    siguientes cotejan contra la basura del anterior en vez de contra un estado
+    conocido.
+  */
+  for (const id of created) {
+    await session.rpc("medicationOrders/delete", { id }).catch(() => {
+      scenario.record(`no se pudo retirar la orden ${id}`, false);
+    });
+  }
 
   return scenario;
 }

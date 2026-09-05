@@ -3,6 +3,7 @@ import {
   encounter,
   medicationAdministration,
   medicationOrder,
+  patient,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
@@ -23,6 +24,13 @@ import {
   requiresJustification,
   validateInteractionOverride,
 } from "../clinical/interaction-check";
+import {
+  checkMaxDose,
+  describeExcess,
+  describeMaxDoseCheck,
+  requiresJustification as maxDoseRequiresJustification,
+  validateMaxDoseOverride,
+} from "../clinical/max-dose-check";
 import { normalizeForComparison, uniqueBy } from "../clinical/text";
 import {
   recordAuditEventSafe,
@@ -51,6 +59,9 @@ const medicationOrderSchema = z.object({
   diagnosisId: z.string().nullable(),
   dosageForm: z.string(),
   dose: z.string(),
+  doseAmount: z.number().nullable(),
+  doseAmountUnit: z.string().nullable(),
+  dosesPerDay: z.number().nullable(),
   doseUnit: z.string().nullable(),
   durationText: z.string(),
   encounterId: z.string(),
@@ -61,6 +72,9 @@ const medicationOrderSchema = z.object({
   interactionCheckDetail: z.string().nullable(),
   interactionCheckStatus: z.string(),
   interactionOverrideReason: z.string().nullable(),
+  maxDoseCheckDetail: z.string().nullable(),
+  maxDoseCheckStatus: z.string(),
+  maxDoseOverrideReason: z.string().nullable(),
   patientId: z.string(),
   prescriberId: z.string(),
   quantityTotal: z.string(),
@@ -84,6 +98,13 @@ const createMedicationOrderSchema = z.object({
   diagnosisId: optionalNullableStringSchema,
   dosageForm: nonEmptyStringSchema,
   dose: nonEmptyStringSchema,
+  /**
+   * Posologia estructurada. Opcional a proposito: ver el comentario del esquema
+   * de base de datos. Sin ella el cotejo de dosis maxima no afirma nada.
+   */
+  doseAmount: z.number().positive().nullable().optional(),
+  doseAmountUnit: optionalNullableStringSchema,
+  dosesPerDay: z.number().int().positive().nullable().optional(),
   doseUnit: optionalNullableStringSchema,
   durationText: nonEmptyStringSchema,
   encounterId: nonEmptyStringSchema,
@@ -92,6 +113,8 @@ const createMedicationOrderSchema = z.object({
   indications: optionalNullableStringSchema,
   /** Justificacion clinica para prescribir pese a una interaccion alta. */
   interactionOverrideReason: optionalNullableStringSchema,
+  /** Justificacion clinica para prescribir por encima del techo diario. */
+  maxDoseOverrideReason: optionalNullableStringSchema,
   patientId: nonEmptyStringSchema,
   prescriberId: nonEmptyStringSchema,
   quantityTotal: nonEmptyStringSchema,
@@ -161,6 +184,53 @@ function throwCreateError(recordName: string): never {
   });
 }
 
+/**
+ * La ceremonia comun de las tres barreras clinicas.
+ *
+ * Alergia, interaccion y dosis maxima hacen exactamente lo mismo cuando frenan
+ * una prescripcion: dejan acta del intento, y rechazan explicando el hecho
+ * clinico y que hace falta para sostenerlo. Escrita tres veces, la tercera
+ * copia se desviaba de las otras dos en detalles que importan —un `data.check`
+ * distinto, un acta que no se registraba—, asi que esta una sola vez.
+ *
+ * No hace nada si la justificacion es valida: el que decide si la barrera se
+ * levanta es quien prescribe, no esta funcion.
+ */
+function enforceBarrier(params: {
+  check: "allergy" | "interaction" | "maxDose";
+  context: Parameters<typeof recordAuditEventSafe>[0];
+  deniedActionCode: string;
+  detail: string;
+  encounterId: string;
+  overrideError: { message: string } | null;
+  patientId: string;
+  summary: string;
+}): void {
+  if (!params.overrideError) {
+    return;
+  }
+
+  // El rechazo queda registrado igual que el acto: si no, la unica huella de
+  // que se intento prescribir contra un aviso grave seria que no hay huella.
+  recordAuditEventSafe(params.context, {
+    actionCode: params.deniedActionCode,
+    encounterId: params.encounterId,
+    entityId: null,
+    entityType: "medication_order",
+    patientId: params.patientId,
+    reasonCode: params.detail,
+    resultCode: "denied",
+  });
+
+  throw new ORPCError("CONFLICT", {
+    // La pantalla necesita saber cual de las tres comprobaciones freno la
+    // prescripcion para pedir la justificacion en el campo correcto. Deducirlo
+    // del texto del mensaje ataria la pantalla a la redaccion.
+    data: { check: params.check },
+    message: `${params.summary}: ${params.detail} ${params.overrideError.message}`,
+  });
+}
+
 const createMedicationOrderProcedure = permissionProcedure(
   PERMISSIONS.CLINICAL_RECORDS_WRITE
 )
@@ -174,8 +244,12 @@ const createMedicationOrderProcedure = permissionProcedure(
   )
   .output(medicationOrderSchema)
   .handler(async ({ context, input }) => {
-    const { allergyOverrideReason, interactionOverrideReason, ...order } =
-      input;
+    const {
+      allergyOverrideReason,
+      interactionOverrideReason,
+      maxDoseOverrideReason,
+      ...order
+    } = input;
 
     const allergies = await context.db
       .select({
@@ -192,31 +266,16 @@ const createMedicationOrderProcedure = permissionProcedure(
     const check = checkAllergies({ allergies, atcCode: order.atcCode });
 
     if (check.status === "conflict") {
-      const detail = describeConflicts(check.conflicts);
-      const overrideError = validateAllergyOverride(allergyOverrideReason);
-
-      if (overrideError) {
-        // El rechazo queda registrado igual que el acto: si no, la unica
-        // huella de que se intento prescribir contra una alergia grave seria
-        // que no hay huella.
-        recordAuditEventSafe(context, {
-          actionCode: "medication_order.allergy_conflict.denied",
-          encounterId: order.encounterId,
-          entityId: null,
-          entityType: "medication_order",
-          patientId: order.patientId,
-          reasonCode: detail,
-          resultCode: "denied",
-        });
-
-        throw new ORPCError("CONFLICT", {
-          // La pantalla necesita saber cual de las dos comprobaciones frenó la
-          // prescripcion para pedir la justificacion en el campo correcto.
-          // Deducirlo del texto del mensaje ataria la pantalla a la redaccion.
-          data: { check: "allergy" },
-          message: `${order.genericName} pertenece a un grupo al que el paciente tiene alergia activa: ${detail}. ${overrideError.message}`,
-        });
-      }
+      enforceBarrier({
+        check: "allergy",
+        context,
+        deniedActionCode: "medication_order.allergy_conflict.denied",
+        detail: describeConflicts(check.conflicts),
+        encounterId: order.encounterId,
+        overrideError: validateAllergyOverride(allergyOverrideReason),
+        patientId: order.patientId,
+        summary: `${order.genericName} pertenece a un grupo al que el paciente tiene alergia activa`,
+      });
     }
 
     // Las interacciones se cotejan contra la medicacion activa del paciente y
@@ -224,9 +283,16 @@ const createMedicationOrderProcedure = permissionProcedure(
     // farmacos se prescribieran en atenciones distintas.
     const activeMedications = await context.db
       .select({
+        // La posologia estructurada viaja en la misma consulta: el cotejo de
+        // dosis maxima necesita sumar lo que ya aportan las recetas activas de
+        // la misma sustancia, y pedirlo aparte seria una segunda vuelta a la
+        // misma tabla por las mismas filas.
+        amount: medicationOrder.doseAmount,
         atcCode: medicationOrder.atcCode,
         genericName: medicationOrder.genericName,
         id: medicationOrder.id,
+        perDay: medicationOrder.dosesPerDay,
+        unit: medicationOrder.doseAmountUnit,
       })
       .from(medicationOrder)
       .where(
@@ -243,27 +309,55 @@ const createMedicationOrderProcedure = permissionProcedure(
     const interactionBlocks = requiresJustification(interactions);
 
     if (interactionBlocks) {
-      const detail = describeInteractions(interactions.findings);
-      const overrideError = validateInteractionOverride(
-        interactionOverrideReason
-      );
+      enforceBarrier({
+        check: "interaction",
+        context,
+        deniedActionCode: "medication_order.interaction_conflict.denied",
+        detail: describeInteractions(interactions.findings),
+        encounterId: order.encounterId,
+        overrideError: validateInteractionOverride(interactionOverrideReason),
+        patientId: order.patientId,
+        summary: `${order.genericName} interacciona con la medicacion activa del paciente`,
+      });
+    }
 
-      if (overrideError) {
-        recordAuditEventSafe(context, {
-          actionCode: "medication_order.interaction_conflict.denied",
-          encounterId: order.encounterId,
-          entityId: null,
-          entityType: "medication_order",
-          patientId: order.patientId,
-          reasonCode: detail,
-          resultCode: "denied",
-        });
+    /*
+      La dosis maxima se coteja contra la edad del paciente porque los techos
+      del catalogo son de adulto. Sin la edad, o con un menor, el cotejo se
+      declara no comprobable en vez de comparar contra un numero que no le
+      corresponde: aplicarle a un nino el techo de un adulto convertiria una
+      sobredosis real en un «clear», que es exactamente el modo de fallo que
+      estas barreras existen para evitar.
+    */
+    const [patientRow] = await context.db
+      .select({ birthDate: patient.birthDate })
+      .from(patient)
+      .where(eq(patient.id, order.patientId))
+      .limit(1);
 
-        throw new ORPCError("CONFLICT", {
-          data: { check: "interaction" },
-          message: `${order.genericName} interacciona con la medicacion activa del paciente. ${detail} ${overrideError.message}`,
-        });
-      }
+    const maxDose = checkMaxDose({
+      activeMedications,
+      atcCode: order.atcCode,
+      dose: {
+        amount: order.doseAmount,
+        perDay: order.dosesPerDay,
+        unit: order.doseAmountUnit,
+      },
+      patientAgeYears: ageInYears(patientRow?.birthDate ?? null),
+    });
+    const maxDoseBlocks = maxDoseRequiresJustification(maxDose);
+
+    if (maxDoseBlocks) {
+      enforceBarrier({
+        check: "maxDose",
+        context,
+        deniedActionCode: "medication_order.max_dose_exceeded.denied",
+        detail: describeExcess(maxDose),
+        encounterId: order.encounterId,
+        overrideError: validateMaxDoseOverride(maxDoseOverrideReason),
+        patientId: order.patientId,
+        summary: `${order.genericName} supera la dosis diaria maxima`,
+      });
     }
 
     const [created] = await context.db
@@ -285,40 +379,79 @@ const createMedicationOrderProcedure = permissionProcedure(
         interactionOverrideReason: interactionBlocks
           ? (interactionOverrideReason ?? null)
           : null,
+        maxDoseCheckDetail: describeMaxDoseCheck(maxDose),
+        maxDoseCheckStatus: maxDoseBlocks ? "overridden" : maxDose.status,
+        maxDoseOverrideReason: maxDoseBlocks
+          ? (maxDoseOverrideReason ?? null)
+          : null,
       })
       .returning();
 
     const persisted = created ?? throwCreateError("medication order");
 
-    if (check.status === "conflict") {
-      // Quien autorizo, cuando, que medicamento, contra que alergia y con que
-      // justificacion: los cinco datos que hacen falta para responder despues
-      // por esta prescripcion.
-      recordAuditEventSafe(context, {
+    /*
+      Quien autorizo, cuando, que medicamento, contra que aviso y con que
+      justificacion: los cinco datos que hacen falta para responder despues por
+      esta prescripcion. Se recorren las tres barreras juntas porque una que se
+      levantara sin dejar acta seria indistinguible de una que nunca salto.
+    */
+    const overrides: {
+      actionCode: string;
+      blocked: boolean;
+      detail: string;
+      reason: string | null | undefined;
+    }[] = [
+      {
         actionCode: "medication_order.allergy_conflict.overridden",
-        encounterId: persisted.encounterId,
-        entityId: persisted.id,
-        entityType: "medication_order",
-        patientId: persisted.patientId,
-        reasonCode: `${persisted.genericName} (${persisted.atcCode ?? "sin ATC"}) pese a ${describeConflicts(check.conflicts)}. Justificacion: ${allergyOverrideReason?.trim() ?? ""}`,
-        resultCode: "success",
-      });
-    }
-
-    if (interactionBlocks) {
-      recordAuditEventSafe(context, {
+        blocked: check.status === "conflict",
+        detail: describeConflicts(check.conflicts),
+        reason: allergyOverrideReason,
+      },
+      {
         actionCode: "medication_order.interaction_conflict.overridden",
+        blocked: interactionBlocks,
+        detail: describeInteractions(interactions.findings),
+        reason: interactionOverrideReason,
+      },
+      {
+        actionCode: "medication_order.max_dose_exceeded.overridden",
+        blocked: maxDoseBlocks,
+        detail: describeExcess(maxDose),
+        reason: maxDoseOverrideReason,
+      },
+    ];
+
+    for (const override of overrides.filter((item) => item.blocked)) {
+      recordAuditEventSafe(context, {
+        actionCode: override.actionCode,
         encounterId: persisted.encounterId,
         entityId: persisted.id,
         entityType: "medication_order",
         patientId: persisted.patientId,
-        reasonCode: `${persisted.genericName} (${persisted.atcCode ?? "sin ATC"}) pese a ${describeInteractions(interactions.findings)} Justificacion: ${interactionOverrideReason?.trim() ?? ""}`,
+        reasonCode: `${persisted.genericName} (${persisted.atcCode ?? "sin ATC"}) pese a ${override.detail} Justificacion: ${override.reason?.trim() ?? ""}`,
         resultCode: "success",
       });
     }
 
     return persisted;
   });
+
+/** Años cumplidos, o `null` si no consta la fecha de nacimiento. */
+function ageInYears(birthDate: Date | null): number | null {
+  if (!birthDate) {
+    return null;
+  }
+  const now = new Date();
+  let age = now.getFullYear() - birthDate.getFullYear();
+  const monthDiff = now.getMonth() - birthDate.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && now.getDate() < birthDate.getDate())
+  ) {
+    age -= 1;
+  }
+  return age < 0 ? null : age;
+}
 
 /**
  * Deja por escrito lo que el cotejo comprobo, o lo que no pudo comprobar.

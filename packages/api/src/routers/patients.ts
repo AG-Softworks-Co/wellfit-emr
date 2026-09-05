@@ -1,8 +1,18 @@
-import { patient, patientContact } from "@ibt-his-platform/db/schema/clinical";
+import {
+  appointment,
+  clinicalDocument,
+  encounter,
+  medicationOrder,
+  notification,
+  patient,
+  patientContact,
+  referral,
+} from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
+import type { Context } from "../context";
 import {
   isKnownResidenceZone,
   isKnownSex,
@@ -177,6 +187,30 @@ const createPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
       );
     }
 
+    /*
+      El documento es unico en la base, y hasta aqui el choque salia como error
+      interno: quien lo veia leia «algo se rompio» cuando lo que pasaba es que
+      esa persona ya estaba registrada. La pantalla de alta hace su propia
+      comprobacion de duplicados, pero la pantalla no es la barrera —el mismo
+      endpoint lo llama la importacion, el asistente y cualquier integracion—.
+    */
+    const [duplicate] = await context.db
+      .select({ id: patient.id })
+      .from(patient)
+      .where(
+        and(
+          eq(patient.primaryDocumentType, input.primaryDocumentType),
+          eq(patient.primaryDocumentNumber, input.primaryDocumentNumber)
+        )
+      )
+      .limit(1);
+
+    if (duplicate) {
+      throw new ORPCError("CONFLICT", {
+        message: `Ya existe un paciente con ${input.primaryDocumentType} ${input.primaryDocumentNumber}. Abra su ficha en vez de crear una segunda: dos historias para la misma persona reparten sus antecedentes entre las dos.`,
+      });
+    }
+
     const [createdPatient] = await context.db
       .insert(patient)
       .values({
@@ -277,6 +311,68 @@ const deletePatientSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
+/**
+ * Impide borrar a un paciente que ya tiene historia clínica.
+ *
+ * R—07 dice que el registro clínico es inmutable y auditable; borrar a la
+ * persona se lleva por delante todo lo que se escribió sobre ella, que es la
+ * forma más completa de mutarlo. Un paciente creado por error y sin ningún acto
+ * clínico sí se retira: ahí no hay historia que preservar, solo una ficha mal
+ * tecleada.
+ *
+ * Antes de esto el borrado no distinguía: o destruía la historia en silencio, o
+ * —cuando la clave ajena lo frenaba— devolvía un error interno que no explicaba
+ * nada. Ninguna de las dos cosas es una respuesta.
+ */
+async function assertNoClinicalHistory(
+  db: Context["db"],
+  patientId: string
+): Promise<void> {
+  const checks: { label: string; rows: { id: string }[] }[] = [
+    {
+      label: "atenciones",
+      rows: await db
+        .select({ id: encounter.id })
+        .from(encounter)
+        .where(eq(encounter.patientId, patientId))
+        .limit(1),
+    },
+    {
+      label: "documentos clínicos",
+      rows: await db
+        .select({ id: clinicalDocument.id })
+        .from(clinicalDocument)
+        .where(eq(clinicalDocument.patientId, patientId))
+        .limit(1),
+    },
+    {
+      label: "prescripciones",
+      rows: await db
+        .select({ id: medicationOrder.id })
+        .from(medicationOrder)
+        .where(eq(medicationOrder.patientId, patientId))
+        .limit(1),
+    },
+    {
+      label: "referencias",
+      rows: await db
+        .select({ id: referral.id })
+        .from(referral)
+        .where(eq(referral.patientId, patientId))
+        .limit(1),
+    },
+  ];
+
+  const found = checks.filter((check) => check.rows.length > 0);
+  if (found.length === 0) {
+    return;
+  }
+
+  throw new ORPCError("CONFLICT", {
+    message: `Este paciente tiene ${found.map((check) => check.label).join(", ")} registradas y no puede borrarse: la historia clínica se conserva aunque la ficha se haya creado por error. Si los datos de identidad son incorrectos, corríjalos; si la ficha está duplicada, únala en vez de borrarla.`,
+  });
+}
+
 const deletePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
   .input(deletePatientSchema)
   .use(
@@ -298,6 +394,22 @@ const deletePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
         message: "Patient not found.",
       });
     }
+
+    await assertNoClinicalHistory(context.db, input.id);
+
+    /*
+      Lo administrativo si se retira con el paciente. Una cita no es un registro
+      clinico —es justo lo que dice R—01, que la cita no guarda datos clinicos—,
+      asi que borrar a quien se creo por error con un documento mal tecleado no
+      destruye nada que haya que conservar. Antes esto no se hacia y la clave
+      ajena reventaba en la cara del usuario con un error interno.
+    */
+    await context.db
+      .delete(notification)
+      .where(eq(notification.patientId, input.id));
+    await context.db
+      .delete(appointment)
+      .where(eq(appointment.patientId, input.id));
 
     await context.db.delete(patient).where(eq(patient.id, input.id));
     return true;

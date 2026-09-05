@@ -63,6 +63,9 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
     signedAt: new Date().toISOString(),
   };
 
+  /** Órdenes creadas por el recorrido, para retirarlas al terminar. */
+  const created: string[] = [];
+
   const { items } = await session.rpc<{ items: OrderResult[] }>(
     "medicationOrders/list",
     { limit: 100, offset: 0, patientId: encounter.patientId }
@@ -70,11 +73,23 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
   const warfarinActive = items.some((item) => item.atcCode === WARFARIN);
 
   if (!warfarinActive) {
-    await session.rpc<OrderResult>("medicationOrders/create", {
-      ...base,
-      atcCode: WARFARIN,
-      genericName: "Warfarina",
-    });
+    /*
+      El montaje lleva justificacion porque el paciente sembrado ya puede tener
+      un AINE activo, y entonces la propia barrera que este recorrido va a
+      probar bloquea su preparacion. Justificar aqui no debilita nada: lo que se
+      comprueba son las aserciones de despues, no el andamio.
+    */
+    const anticoagulant = await session.rpc<OrderResult>(
+      "medicationOrders/create",
+      {
+        ...base,
+        atcCode: WARFARIN,
+        genericName: "Warfarina",
+        interactionOverrideReason:
+          "Montaje del recorrido E2E: se necesita un anticoagulante activo para probar la barrera.",
+      }
+    );
+    created.push(anticoagulant.id);
   }
   scenario.record(
     "el paciente tiene un anticoagulante activo",
@@ -112,6 +127,7 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
     ...nsaid,
     interactionOverrideReason: JUSTIFICATION,
   });
+  created.push(overridden.id);
   scenario.record(
     "con justificación clínica pasa, y la justificación queda escrita",
     overridden.interactionCheckStatus === "overridden" &&
@@ -126,6 +142,7 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
     atcCode: ENALAPRIL,
     genericName: "Enalapril",
   });
+  created.push(moderate.id);
   scenario.record(
     "una interacción moderada se registra pero no bloquea",
     moderate.interactionCheckStatus === "flagged" &&
@@ -140,6 +157,7 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
     atcCode: "H03AA01",
     genericName: "Levotiroxina",
   });
+  created.push(uncovered.id);
   scenario.record(
     "un grupo fuera del catálogo queda «no verificable», no «sin interacción»",
     uncovered.interactionCheckStatus === "unverifiable",
@@ -168,6 +186,21 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
     Boolean(authorized?.reasonCode?.includes(JUSTIFICATION)),
     authorized?.reasonCode ?? "sin acta"
   );
+
+  /*
+    Se retiran las ordenes que este recorrido creo.
+
+    Sin esto no era repetible: dejaba warfarina e ibuprofeno activos, y la
+    siguiente ejecucion chocaba contra su propia basura —la warfarina de la
+    segunda vuelta interaccionaba con el ibuprofeno de la primera— y moria antes
+    de comprobar nada. Un E2E que solo pasa la primera vez es un E2E que miente
+    la segunda.
+  */
+  for (const id of created) {
+    await session.rpc("medicationOrders/delete", { id }).catch(() => {
+      scenario.record(`no se pudo retirar la orden ${id}`, false);
+    });
+  }
 
   return scenario;
 }

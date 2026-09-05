@@ -40,6 +40,12 @@ import {
   describeInteractions,
   requiresJustification,
 } from "../clinical/interaction-check";
+import {
+  checkMaxDose,
+  describeExcess,
+  describeMaxDoseCheck,
+  requiresJustification as maxDoseRequiresJustification,
+} from "../clinical/max-dose-check";
 import type { Context, Db } from "../context";
 import {
   type AuditResultCode,
@@ -59,6 +65,106 @@ import {
   formatAuthFailure,
 } from "./chat-tool-auth";
 
+/**
+ * Las tres barreras clínicas, corridas por la vía del asistente.
+ *
+ * Existen aquí y no solo en el router porque el asistente escribe por su cuenta:
+ * sin esto, las barreras estarían en la pantalla y no en la mitad del sistema
+ * que prescribe sola. Y aquí **no hay excepción posible** —ninguna de las tres
+ * admite justificación por esta vía—: la justificación la firma quien prescribe,
+ * y el asistente no puede firmarla en su nombre. Solo puede negarse.
+ *
+ * Devuelve los tres resultados aunque una frene, porque los que no frenaron
+ * siguen teniendo que quedar escritos en la orden.
+ */
+async function runPrescriptionBarriers(params: {
+  allergies: Parameters<typeof checkAllergies>[0]["allergies"];
+  atcCode: string | null | undefined;
+  db: Db;
+  dose: Parameters<typeof checkMaxDose>[0]["dose"];
+  patientId: string;
+}) {
+  const allergyCheck = checkAllergies({
+    allergies: params.allergies,
+    atcCode: params.atcCode,
+  });
+
+  const activeMedications = await params.db
+    .select({
+      amount: medicationOrder.doseAmount,
+      atcCode: medicationOrder.atcCode,
+      genericName: medicationOrder.genericName,
+      id: medicationOrder.id,
+      perDay: medicationOrder.dosesPerDay,
+      unit: medicationOrder.doseAmountUnit,
+    })
+    .from(medicationOrder)
+    .where(
+      and(
+        eq(medicationOrder.patientId, params.patientId),
+        eq(medicationOrder.status, "active")
+      )
+    );
+
+  const interactionCheck = checkInteractions({
+    activeMedications,
+    atcCode: params.atcCode,
+  });
+
+  const [patientRow] = await params.db
+    .select({ birthDate: patient.birthDate })
+    .from(patient)
+    .where(eq(patient.id, params.patientId))
+    .limit(1);
+
+  const maxDoseCheck = checkMaxDose({
+    activeMedications,
+    atcCode: params.atcCode,
+    dose: params.dose,
+    patientAgeYears: agentAgeInYears(patientRow?.birthDate ?? null),
+  });
+
+  const blocked = [
+    {
+      actionCode: "ai.medication_order.allergy_conflict.denied",
+      blocks: allergyCheck.status === "conflict",
+      detail: describeConflicts(allergyCheck.conflicts),
+      summary: "pertenece a un grupo al que el paciente tiene alergia activa",
+    },
+    {
+      actionCode: "ai.medication_order.interaction_conflict.denied",
+      blocks: requiresJustification(interactionCheck),
+      detail: describeInteractions(interactionCheck.findings),
+      summary: "interacciona con la medicación activa del paciente",
+    },
+    {
+      actionCode: "ai.medication_order.max_dose_exceeded.denied",
+      blocks: maxDoseRequiresJustification(maxDoseCheck),
+      detail: describeExcess(maxDoseCheck),
+      summary: "supera la dosis diaria máxima",
+    },
+  ].find((barrier) => barrier.blocks);
+
+  return { allergyCheck, blocked, interactionCheck, maxDoseCheck };
+}
+
+/** Años cumplidos, o `null` si no consta la fecha de nacimiento. */
+function agentAgeInYears(birthDate: Date | null): number | null {
+  if (!birthDate) {
+    return null;
+  }
+  const now = new Date();
+  let age = now.getFullYear() - birthDate.getFullYear();
+  const monthDiff = now.getMonth() - birthDate.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && now.getDate() < birthDate.getDate())
+  ) {
+    age -= 1;
+  }
+  return age < 0 ? null : age;
+}
+
 export const SYSTEM_PROMPT = `Eres un asistente médico de IBT HIS Platform, un sistema de Historia Clínica Electrónica conforme a la normativa colombiana (Ley 23 de 1981, Resolución 1995 de 1999, Ley 2015 de 2020, Resolución 866 de 2021, Resolución 1888 de 2025, Ley 1581 de 2012).
 
 Tu rol es asistir a médicos y profesionales de salud en:
@@ -74,7 +180,7 @@ Tu rol es asistir a médicos y profesionales de salud en:
 REGLAS IMPORTANTES:
 1. Siempre verifica la identidad del paciente antes de dar información clínica
 2. Nunca inventes datos clínicos que no existan en el sistema
-3. Para prescripciones, primero revisa alergias, medicamentos activos, atención activa y profesional prescriptor; luego usa create_medication_order solo si el usuario pidió crear la prescripción de forma explícita.
+3. Para prescripciones, primero revisa alergias, medicamentos activos, atención activa y profesional prescriptor; luego usa create_medication_order solo si el usuario pidió crear la prescripción de forma explícita. Incluye siempre doseAmount, doseAmountUnit y dosesPerDay cuando el medicamento se mida así: sin ellos la dosis máxima no se puede comprobar, y una prescripción sin comprobar no es una prescripción segura.
 4. Para cualquier escritura clínica (diagnósticos, observaciones, procedimientos, órdenes, interconsultas, incapacidades o documentos), confirma que el usuario pidió registrar/crear explícitamente y valida paciente, atención y profesional cuando aplique.
 5. Nunca firmes documentos clínicos desde el chat; solo puedes crear borradores para revisión y firma manual.
 6. Indica claramente cuando algo es una sugerencia vs un dato del sistema.
@@ -1434,6 +1540,28 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .string()
           .describe("Forma farmacéutica (ej: Tableta, Cápsula, Jarabe)"),
         dose: z.string().describe("Dosis (ej: 1 tableta, 10ml)"),
+        // Posologia estructurada: sin ella la dosis maxima no se puede
+        // comprobar, y el asistente debe pedirla en vez de omitirla en
+        // silencio.
+        doseAmount: z
+          .number()
+          .positive()
+          .nullable()
+          .describe(
+            "Cantidad de principio activo por toma, en numero (ej: 500 para 500 mg). Null si no aplica."
+          ),
+        doseAmountUnit: z
+          .string()
+          .nullable()
+          .describe("Unidad de doseAmount: mg, g, mcg, UI o mL."),
+        dosesPerDay: z
+          .number()
+          .int()
+          .positive()
+          .nullable()
+          .describe(
+            "Tomas al dia (ej: 3 para cada 8 horas). Null si no aplica."
+          ),
         doseUnit: z.string().nullable().describe("Unidad de dosis"),
         routeCode: z
           .string()
@@ -1530,67 +1658,34 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .from(allergyIntolerance)
           .where(eq(allergyIntolerance.patientId, input.patientId));
 
-        const allergyCheck = checkAllergies({
+        const barriers = await runPrescriptionBarriers({
           allergies: patientAllergies,
           atcCode: input.atcCode,
+          db,
+          dose: {
+            amount: input.doseAmount ?? null,
+            perDay: input.dosesPerDay ?? null,
+            unit: input.doseAmountUnit ?? null,
+          },
+          patientId: input.patientId,
         });
 
-        if (allergyCheck.status === "conflict") {
-          const conflictDetail = describeConflicts(allergyCheck.conflicts);
+        if (barriers.blocked) {
           await recordAuditEvent({
-            actionCode: "ai.medication_order.allergy_conflict.denied",
+            actionCode: barriers.blocked.actionCode,
             patientId: input.patientId,
             encounterId: input.encounterId,
             entityType: "medication_order",
-            reasonCode: conflictDetail,
+            reasonCode: barriers.blocked.detail,
             resultCode: "denied",
           });
           return {
             success: false,
-            error: `No se creó la prescripción: ${input.genericName} pertenece a un grupo al que el paciente tiene alergia activa (${conflictDetail}). Si aun así procede, debe prescribirse desde la historia, donde queda registrada la justificación clínica del prescriptor.`,
+            error: `No se creó la prescripción: ${input.genericName} ${barriers.blocked.summary}. ${barriers.blocked.detail} Si aun así procede, debe prescribirse desde la historia, donde queda registrada la justificación clínica del prescriptor.`,
           };
         }
 
-        // La interaccion se coteja aqui por lo mismo que la alergia: sin esto,
-        // la barrera existiria en la pantalla y no en la mitad del sistema que
-        // escribe sola. Y tampoco hay excepcion posible: la justificacion la
-        // firma quien prescribe.
-        const activeMedications = await db
-          .select({
-            atcCode: medicationOrder.atcCode,
-            genericName: medicationOrder.genericName,
-            id: medicationOrder.id,
-          })
-          .from(medicationOrder)
-          .where(
-            and(
-              eq(medicationOrder.patientId, input.patientId),
-              eq(medicationOrder.status, "active")
-            )
-          );
-
-        const interactionCheck = checkInteractions({
-          activeMedications,
-          atcCode: input.atcCode,
-        });
-
-        if (requiresJustification(interactionCheck)) {
-          const interactionDetail = describeInteractions(
-            interactionCheck.findings
-          );
-          await recordAuditEvent({
-            actionCode: "ai.medication_order.interaction_conflict.denied",
-            patientId: input.patientId,
-            encounterId: input.encounterId,
-            entityType: "medication_order",
-            reasonCode: interactionDetail,
-            resultCode: "denied",
-          });
-          return {
-            success: false,
-            error: `No se creó la prescripción: ${input.genericName} interacciona con la medicación activa del paciente. ${interactionDetail} Si aun así procede, debe prescribirse desde la historia, donde queda registrada la justificación clínica del prescriptor.`,
-          };
-        }
+        const { allergyCheck, interactionCheck, maxDoseCheck } = barriers;
 
         const [created] = await db
           .insert(medicationOrder)
@@ -1603,6 +1698,11 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
             id: crypto.randomUUID(),
             interactionCheckDetail: describeInteractionCheck(interactionCheck),
             interactionCheckStatus: interactionCheck.status,
+            doseAmount: input.doseAmount ?? null,
+            doseAmountUnit: input.doseAmountUnit ?? null,
+            dosesPerDay: input.dosesPerDay ?? null,
+            maxDoseCheckDetail: describeMaxDoseCheck(maxDoseCheck),
+            maxDoseCheckStatus: maxDoseCheck.status,
             patientId: input.patientId,
             encounterId: input.encounterId,
             prescriberId: input.prescriberId,

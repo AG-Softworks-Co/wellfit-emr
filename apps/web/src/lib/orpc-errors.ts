@@ -28,7 +28,7 @@ export const ACCESS_DENIED_TOAST =
   "Acceso denegado. No tiene permisos para realizar esta acción.";
 
 /** Comprobación clínica que frenó una prescripción. */
-export type ClinicalCheck = "allergy" | "interaction";
+export type ClinicalCheck = "allergy" | "interaction" | "maxDose";
 
 /**
  * Devuelve qué comprobación rechazó la prescripción, o `null` si el error es
@@ -38,7 +38,7 @@ export type ClinicalCheck = "allergy" | "interaction";
  * anuncian y se van, y este abre un campo para justificar. Un aviso que
  * desaparece solo no es una barrera.
  *
- * Cuál de las dos fue viene en `data.check`, puesto por el servidor. Deducirlo
+ * Cuál de las tres fue viene en `data.check`, puesto por el servidor. Deducirlo
  * del texto del mensaje ataría la pantalla a la redacción: cambiar una palabra
  * del aviso rompería el formulario en silencio.
  */
@@ -54,5 +54,8 @@ export function clinicalConflictOf(error: unknown): ClinicalCheck | null {
     return null;
   }
   const check = record.data?.check;
-  return check === "allergy" || check === "interaction" ? check : null;
+  if (check === "allergy" || check === "interaction" || check === "maxDose") {
+    return check;
+  }
+  return null;
 }

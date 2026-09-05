@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -1059,9 +1060,7 @@ export const medicationOrder = sqliteTable(
      * comprobar— en el momento de firmar. Si se recalculara, codificar la
      * alergia manana cambiaria retroactivamente lo que consta que se verifico.
      */
-    allergyCheckStatus: text("allergy_check_status")
-      .notNull()
-      .default("clear"),
+    allergyCheckStatus: text("allergy_check_status").notNull().default("clear"),
     /** Alergias que coincidieron, o las que quedaron sin comprobar. */
     allergyCheckDetail: text("allergy_check_detail"),
     /** Justificacion clinica para prescribir pese al aviso. */
@@ -1083,6 +1082,37 @@ export const medicationOrder = sqliteTable(
     interactionCheckDetail: text("interaction_check_detail"),
     /** Justificacion clinica para prescribir pese a una interaccion alta. */
     interactionOverrideReason: text("interaction_override_reason"),
+    /**
+     * Posologia estructurada: cantidad por toma, su unidad y tomas al dia.
+     *
+     * No sustituye a `dose`, `doseUnit` ni `frequencyText`, que siguen siendo lo
+     * que lee quien administra. Existen porque una frase no se puede sumar: los
+     * datos reales guardaban `dose: "1"` y `doseUnit: "tableta"` —una cuenta de
+     * comprimidos, no una cantidad de farmaco—, con lo que no habia forma de
+     * saber cuanto principio activo recibia el paciente al dia.
+     *
+     * Son opcionales a proposito. Exigirlas bloquearia la prescripcion de todo
+     * lo que no se deja medir asi —una nebulizacion, una crema—, y una receta
+     * que no se puede firmar se acaba firmando por otro sitio. Sin ellas el
+     * cotejo devuelve `unverifiable`, que es la verdad.
+     */
+    doseAmount: real("dose_amount"),
+    doseAmountUnit: text("dose_amount_unit"),
+    dosesPerDay: integer("doses_per_day"),
+    /**
+     * Resultado del cotejo de dosis maxima diaria: `clear`, `unverifiable` u
+     * `overridden`.
+     *
+     * Se persiste por lo mismo que los otros dos cotejos: lo que consta no es lo
+     * que el catalogo diria hoy, sino lo que se comprobo al firmar.
+     */
+    maxDoseCheckStatus: text("max_dose_check_status")
+      .notNull()
+      .default("unverifiable"),
+    /** El exceso encontrado, o el motivo por el que no se pudo comprobar. */
+    maxDoseCheckDetail: text("max_dose_check_detail"),
+    /** Justificacion clinica para prescribir por encima del techo diario. */
+    maxDoseOverrideReason: text("max_dose_override_reason"),
   },
   (table) => [
     index("medication_order_encounter_prescriber_idx").on(
