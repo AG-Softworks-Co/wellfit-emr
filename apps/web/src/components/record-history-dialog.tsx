@@ -13,7 +13,8 @@ type RecordEntityType =
   | "diagnosis"
   | "observation"
   | "procedure_record"
-  | "allergy_intolerance";
+  | "allergy_intolerance"
+  | "interconsultation";
 
 const FIELD_LABELS: Record<string, string> = {
   certainty: "Certeza",
@@ -29,6 +30,7 @@ const FIELD_LABELS: Record<string, string> = {
   performerId: "Profesional",
   rank: "Orden",
   reactionText: "Reacción",
+  responseDocumentId: "Documento de respuesta",
   status: "Estado",
   substanceCode: "Sustancia",
   valueNum: "Valor numérico",

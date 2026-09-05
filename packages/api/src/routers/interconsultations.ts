@@ -7,6 +7,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
+import { describeTransition } from "../clinical/record-revision";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
   requireEncounterAccess,
@@ -18,6 +19,7 @@ import {
   encounterScopedProcedure,
   permissionProcedure,
 } from "../security/procedures";
+import { recordCorrectionRevision } from "../services/record-revisions";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -176,7 +178,7 @@ const respondInterconsultationProcedure = permissionProcedure(
     const { id, ...data } = input;
 
     const [existing] = await context.db
-      .select({ encounterId: interconsultation.encounterId })
+      .select()
       .from(interconsultation)
       .where(eq(interconsultation.id, id))
       .limit(1);
@@ -189,11 +191,52 @@ const respondInterconsultationProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, existing.encounterId, "write");
 
-    const [updated] = await context.db
-      .update(interconsultation)
-      .set(data)
-      .where(eq(interconsultation.id, id))
-      .returning();
+    // La interconsulta no guarda el paciente; la revision lo exige.
+    const [owner] = await context.db
+      .select({ patientId: encounter.patientId })
+      .from(encounter)
+      .where(eq(encounter.id, existing.encounterId))
+      .limit(1);
+    if (!owner) {
+      throw new ORPCError("NOT_FOUND", { message: "Episodio no encontrado." });
+    }
+
+    // La transicion queda encadenada como el resto de la historia (R—07), en la
+    // misma transaccion que la escribe. El motivo lo redacta el sistema: esto es
+    // avanzar un flujo, no corregir un dato, y pedir una justificacion que no
+    // existe solo produciria texto vacio.
+    const updated = await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(interconsultation)
+        .set(data)
+        .where(eq(interconsultation.id, id))
+        .returning();
+      if (!row) {
+        return null;
+      }
+      await recordCorrectionRevision(tx, {
+        author: {
+          practitionerId: context.actor?.practitionerId ?? null,
+          userId: context.session.user.id,
+        },
+        before: {
+          responseDocumentId: existing.responseDocumentId,
+          status: existing.status,
+        },
+        changeReason: describeTransition(existing.status, row.status),
+        payload: {
+          responseDocumentId: row.responseDocumentId,
+          status: row.status,
+        },
+        target: {
+          encounterId: row.encounterId,
+          entityId: row.id,
+          entityType: "interconsultation",
+          patientId: owner.patientId,
+        },
+      });
+      return row;
+    });
 
     if (!updated) {
       throw new ORPCError("NOT_FOUND", {

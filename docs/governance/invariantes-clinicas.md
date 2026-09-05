@@ -4,17 +4,17 @@ Estado de las siete reglas del modelo, con la evidencia concreta en el código.
 Cada veredicto se comprobó leyendo la implementación y ejecutando sus pruebas,
 no a partir de la intención del diseño.
 
-Última verificación: **5 de septiembre de 2026** · 824 pruebas en verde.
+Última verificación: **5 de septiembre de 2026** · 834 pruebas en verde.
 
 | Regla | Enunciado | Estado |
 | --- | --- | --- |
 | R—01 | Una cita no contiene datos clínicos | Parcial |
 | R—02 | Un traslado nunca cierra un episodio | Cumple |
 | R—03 | Una devolución exige causa clínica tipificada | Cumple |
-| R—04 | La admisión es un servicio, no un tipo de episodio | Parcial |
+| R—04 | La admisión es un servicio, no un tipo de episodio | Cumple |
 | R—05 | El profesional es independiente de la cita | Cumple |
 | R—06 | La facturación se deriva del acto clínico | Cumple |
-| R—07 | El registro clínico es inmutable y auditable | Parcial |
+| R—07 | El registro clínico es inmutable y auditable | Cumple |
 
 ---
 
@@ -74,15 +74,20 @@ justo la presión que produce devoluciones administrativas.
 - `packages/api/src/master-data/demographics.ts` (guarda `FORBIDDEN_ADMIN_CAUSE`)
 - `packages/api/src/clinical/medication-dispense.test.ts`
 
-## R—04 · La admisión es un servicio, no un tipo de episodio — Parcial
+## R—04 · La admisión es un servicio, no un tipo de episodio — Cumple
 
 El episodio lleva `encounterClass` FHIR (AMB/EMER/IMP/OBSENC) y `serviceUnitId`
 por separado, así que hospitalizar no crea un episodio de otra naturaleza: es
-un traslado a una unidad con una clase distinta, sobre el mismo episodio.
+un traslado a una unidad con otro nivel de atención, sobre el mismo episodio.
 
-**Qué falta.** No hay una prueba que fije la invariante en sí. El caso
-urgencias → UCI funciona y está cubierto por R—02, pero nada impide que alguien
-introduzca un tipo de episodio «admisión» en el futuro.
+Ahora hay pruebas que lo fijan. Comprueban que las clases siguen siendo cuatro
+niveles de atención y no destinos administrativos, que `ADMISION`,
+`HOSPITALIZACION` o `INGRESO` se rechazan como clase, que una clase inventada
+se ignora en vez de escribirse, y —lo más fuerte— que el contrato del plan de
+traslado **no expone ningún campo capaz de cerrar el episodio**: para que un
+traslado cerrara uno habría que cambiar el tipo, no solo la implementación.
+
+- `packages/api/src/clinical/admission-as-service.test.ts` (7 pruebas)
 
 ## R—05 · El profesional es independiente de la cita — Cumple
 
@@ -126,28 +131,35 @@ código haría invisible el segundo.
 - `packages/api/src/routers/billing-items.ts` (`assertActLink`, `reconcile`)
 - `apps/web/src/components/billing-reconciliation-panel.tsx`
 
-## R—07 · El registro clínico es inmutable y auditable — Parcial
+## R—07 · El registro clínico es inmutable y auditable — Cumple
 
-**Qué hay.** Diagnósticos, observaciones, procedimientos y alergias escriben
+Diagnósticos, observaciones, procedimientos, alergias e interconsultas escriben
 una revisión inmutable en cada cambio, encadenada por hash SHA-256.
 `verifyRevisionChain` detecta por separado editar una revisión pasada, borrar
 una intermedia y reordenar o insertar; el índice único
-`(entity_type, entity_id, revision_no)` cierra la cuarta vía.
+`(entity_type, entity_id, revision_no)` cierra la cuarta vía. Los documentos
+clínicos ya tenían su propio versionado con firma.
 
-Corregir exige motivo, comprobado **antes** del UPDATE, y la revisión se
-escribe en la misma transacción que el cambio. Los documentos clínicos ya
-tenían su propio versionado con firma.
+**Corregir** exige motivo, comprobado antes del UPDATE, y la revisión se escribe
+en la misma transacción que el cambio.
+
+**Transicionar no es corregir.** Responder una interconsulta avanza un flujo;
+pedir ahí un «motivo de la corrección» obligaría a inventar una justificación
+que no existe y llenaría el historial de texto vacío. El motivo lo redacta el
+sistema («Cambio de estado: Solicitada → Respondida») y el resumen no dice «se
+corrigió». Los estados se traducen en el motivo porque lo lee una persona; el
+valor de máquina sigue intacto en el payload de la revisión.
 
 La pantalla de historial no afirma integridad sobre una cadena vacía: un
 registro anterior al versionado dice «sin historial verificable», porque una
 cadena de cero revisiones se verifica sola.
 
-**Qué falta.** `interconsultation` sigue actualizándose en sitio. Las
-prescripciones y órdenes de servicio no se corrigen desde la interfaz, así que
-hoy no hay ruta de mutación, pero tampoco cadena que lo garantice.
+**Qué vigilar.** Prescripciones y órdenes de servicio no tienen hoy ruta de
+mutación —no se corrigen desde ninguna pantalla— así que no hay nada que
+encadenar. El día que se añada una, debe añadirse su revisión con ella.
 
 - `packages/api/src/clinical/record-revision.ts`
-- `packages/api/src/clinical/record-revision.test.ts` (20 pruebas)
+- `packages/api/src/clinical/record-revision.test.ts` (23 pruebas)
 - `packages/api/src/clinical/record-revision.integration.test.ts` (7 pruebas,
   incluida la atomicidad: si la revisión no entra, la corrección tampoco queda)
 - `apps/web/src/components/record-history-dialog.tsx`
@@ -156,8 +168,12 @@ hoy no hay ruta de mutación, pero tampoco cadena que lo garantice.
 
 ## Lo siguiente, por valor
 
-1. **R—07 en interconsultas**, la única mutación en sitio que queda sin cadena.
-2. **R—04**, fijar la invariante con una prueba antes de que alguien la rompa.
-3. **R—01**, decidir con la operación si el aviso debe convertirse en bloqueo
-   para algún patrón concreto —el código diagnóstico es el candidato— una vez
-   haya datos de cuántas veces se cruza la frontera.
+Las siete invariantes se cumplen; queda una con matiz y dos cosas que vigilar.
+
+1. **R—01** es la única parcial: el aviso mide pero no impide. Decidir con la
+   operación si algún patrón concreto —el código diagnóstico es el candidato—
+   debe pasar a bloqueo, una vez haya datos de cuántas veces se cruza.
+2. **R—07**: cualquier ruta de mutación nueva (prescripciones, órdenes) debe
+   nacer con su cadena.
+3. **R—06**: la conciliación señala discrepancias por episodio; falta una vista
+   agregada por sede y periodo para dirigir el trabajo de facturación.

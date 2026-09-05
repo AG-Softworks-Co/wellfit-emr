@@ -4,6 +4,8 @@ import {
   changedFields,
   computeRevisionHash,
   describeChange,
+  describeTransition,
+  isTransitionReason,
   type RecordSnapshot,
   type RevisionInput,
   type StoredRevision,
@@ -217,5 +219,27 @@ describe("redacción del cambio", () => {
 
   test("un campo sin etiqueta se muestra tal cual", () => {
     expect(describeChange(["campoRaro"])).toContain("campoRaro");
+  });
+});
+
+describe("una transición de flujo no es una corrección", () => {
+  test("el motivo lo redacta el sistema, en castellano", () => {
+    // Los estados se guardan en inglés; este texto lo lee una persona. El valor
+    // crudo no se pierde: sigue en el payload de la revisión.
+    expect(describeTransition("requested", "completed")).toBe(
+      "Cambio de estado: Solicitada → Respondida"
+    );
+  });
+
+  test("un estado desconocido se muestra tal cual en vez de ocultarse", () => {
+    expect(describeTransition("requested", "raro")).toContain("raro");
+  });
+
+  test("se distingue de una corrección por su prefijo", () => {
+    expect(
+      isTransitionReason(describeTransition("requested", "completed"))
+    ).toBe(true);
+    expect(isTransitionReason("Error de digitación en el código")).toBe(false);
+    expect(isTransitionReason(null)).toBe(false);
   });
 });

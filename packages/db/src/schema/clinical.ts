@@ -901,6 +901,7 @@ export const clinicalRecordRevision = sqliteTable(
         "observation",
         "procedure_record",
         "allergy_intolerance",
+        "interconsultation",
       ],
     }).notNull(),
     entityId: text("entity_id").notNull(),

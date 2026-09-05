@@ -22,6 +22,7 @@ export const RECORD_ENTITY_TYPES = [
   "observation",
   "procedure_record",
   "allergy_intolerance",
+  "interconsultation",
 ] as const;
 
 export type RecordEntityType = (typeof RECORD_ENTITY_TYPES)[number];
@@ -228,6 +229,39 @@ export async function verifyRevisionChain(
   }
 
   return problems;
+}
+
+/** Prefijo que marca una revision como transicion de flujo, no correccion. */
+export const TRANSITION_PREFIX = "Cambio de estado";
+
+const WORKFLOW_STATUS_LABELS: Record<string, string> = {
+  cancelled: "Cancelada",
+  completed: "Respondida",
+  in_progress: "En curso",
+  requested: "Solicitada",
+};
+
+/**
+ * Redaccion automatica de una transicion de estado.
+ *
+ * Responder una interconsulta no es corregir un dato: es avanzar un flujo. Pedir
+ * ahi un «motivo de la correccion» obligaria a inventar una justificacion que no
+ * existe —«porque me respondieron»— y ensuciaria el historial con texto vacio.
+ * El motivo lo redacta el sistema y describe el hecho.
+ *
+ * Los estados se traducen aqui porque este texto lo lee una persona. El valor
+ * crudo no se pierde: sigue en el payload de la revision, que es donde debe
+ * estar la verdad de maquina.
+ */
+export function describeTransition(from: string, to: string): string {
+  const desde = WORKFLOW_STATUS_LABELS[from] ?? from;
+  const hasta = WORKFLOW_STATUS_LABELS[to] ?? to;
+  return `${TRANSITION_PREFIX}: ${desde} → ${hasta}`;
+}
+
+/** Una transicion no se resume con «se corrigio»: el motivo ya la describe. */
+export function isTransitionReason(reason: string | null): boolean {
+  return reason?.startsWith(TRANSITION_PREFIX) ?? false;
 }
 
 /** Etiquetas legibles de los campos, para mostrar que cambio. */

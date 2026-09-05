@@ -1,11 +1,27 @@
 import { Button } from "@ibt-his-platform/ui/components/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Mail, Trash2 } from "lucide-react";
+import { History, Mail, MailCheck, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
+import { RecordHistoryDialog } from "@/components/record-history-dialog";
 import { orpc } from "@/utils/orpc";
+
+/**
+ * Estados de una interconsulta, en castellano.
+ *
+ * La tabla mostraba el valor crudo («requested», «completed»). Un estado que se
+ * lee en inglés en una pantalla en castellano obliga a traducir mentalmente y
+ * es donde primero se cuela un error de lectura.
+ */
+const STATUS_LABELS: Record<string, string> = {
+  cancelled: "Cancelada",
+  completed: "Respondida",
+  in_progress: "En curso",
+  requested: "Solicitada",
+};
 
 export function InterconsultationsTab({
   encounterId,
@@ -13,6 +29,7 @@ export function InterconsultationsTab({
   encounterId: string;
 }) {
   const queryClient = useQueryClient();
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const { data, isLoading } = useQuery(
     orpc.interconsultations.list.queryOptions({
       input: {
@@ -34,6 +51,15 @@ export function InterconsultationsTab({
     },
     onError: (error: Error) => {
       toast.error(error.message || "Error al eliminar interconsulta");
+    },
+  });
+
+  const respond = useMutation({
+    ...orpc.interconsultations.respond.mutationOptions(),
+    onError: (error: Error) => toast.error(error.message),
+    onSuccess: () => {
+      toast.success("Interconsulta marcada como respondida");
+      queryClient.invalidateQueries();
     },
   });
 
@@ -59,7 +85,7 @@ export function InterconsultationsTab({
                 : "border-slate-200 bg-slate-50 text-slate-700"
           }`}
         >
-          {row.status}
+          {STATUS_LABELS[row.status] ?? row.status}
         </span>
       ),
     },
@@ -75,21 +101,48 @@ export function InterconsultationsTab({
     {
       header: "",
       accessor: (row: NonNullable<typeof data>["items"][0]) => (
-        <Button
-          aria-label="Eliminar interconsulta"
-          disabled={deleteMutation.isPending}
-          onClick={() => {
-            if (confirm("¿Eliminar esta interconsulta permanentemente?")) {
-              deleteMutation.mutate({ id: row.id });
-            }
-          }}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Trash2 size={14} />
-        </Button>
+        <div className="flex gap-0.5">
+          {row.status === "completed" ? null : (
+            <Button
+              aria-label="Marcar como respondida"
+              disabled={respond.isPending}
+              onClick={() =>
+                respond.mutate({
+                  id: row.id,
+                  responseDocumentId: row.responseDocumentId,
+                  status: "completed",
+                })
+              }
+              size="icon-xs"
+              variant="ghost"
+            >
+              <MailCheck size={14} />
+            </Button>
+          )}
+          <Button
+            aria-label="Ver historial"
+            onClick={() => setHistoryId(row.id)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <History size={14} />
+          </Button>
+          <Button
+            aria-label="Eliminar interconsulta"
+            disabled={deleteMutation.isPending}
+            onClick={() => {
+              if (confirm("¿Eliminar esta interconsulta permanentemente?")) {
+                deleteMutation.mutate({ id: row.id });
+              }
+            }}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Trash2 size={14} />
+          </Button>
+        </div>
       ),
-      className: "w-16",
+      className: "w-28",
     },
   ];
 
@@ -110,6 +163,18 @@ export function InterconsultationsTab({
         emptyTitle="Sin interconsultas"
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
+      />
+
+      <RecordHistoryDialog
+        entityId={historyId}
+        entityType="interconsultation"
+        onOpenChange={(open) => {
+          if (!open) {
+            setHistoryId(null);
+          }
+        }}
+        open={historyId !== null}
+        title="Historial de la interconsulta"
       />
     </div>
   );

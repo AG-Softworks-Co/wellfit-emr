@@ -2,6 +2,7 @@ import {
   allergyIntolerance,
   diagnosis,
   encounter,
+  interconsultation,
   observation,
   procedureRecord,
 } from "@ibt-his-platform/db/schema/clinical";
@@ -14,6 +15,7 @@ import { z } from "zod";
 import {
   changedFields,
   describeChange,
+  isTransitionReason,
   type RecordEntityType,
   type RecordSnapshot,
   validateCorrection,
@@ -854,6 +856,7 @@ const RECORD_ENTITY_VALUES = [
   "observation",
   "procedure_record",
   "allergy_intolerance",
+  "interconsultation",
 ] as const;
 
 /** Localiza el registro y comprueba que quien pregunta puede verlo. */
@@ -877,6 +880,7 @@ async function authorizeRecordRead(
 
   const TABLES = {
     diagnosis,
+    interconsultation,
     observation,
     procedure_record: procedureRecord,
   } as const;
@@ -891,6 +895,20 @@ async function authorizeRecordRead(
     throw new ORPCError("NOT_FOUND", { message: "Registro no encontrado." });
   }
   await requireEncounterAccess(context, row.encounterId, "read");
+}
+
+/** Resume una revision segun lo que fue: creacion, transicion o correccion. */
+function describeRevision(
+  changeReason: string | null,
+  changedFieldList: string[]
+): string {
+  if (!changeReason) {
+    return "Registro creado";
+  }
+  if (isTransitionReason(changeReason)) {
+    return changeReason;
+  }
+  return describeChange(changedFieldList);
 }
 
 /**
@@ -954,10 +972,12 @@ const recordHistoryProcedure = permissionProcedure(
         changeReason: revision.changeReason,
         // Se decide por el motivo, no por el numero: un registro anterior al
         // versionado abre su cadena con una correccion, y esa revision 1 no es
-        // una creacion aunque lo parezca por el numero.
-        changeSummary: revision.changeReason
-          ? describeChange(revision.changedFieldList)
-          : "Registro creado",
+        // una creacion aunque lo parezca por el numero. Una transicion de flujo
+        // tampoco es una correccion, y su propio motivo ya la describe.
+        changeSummary: describeRevision(
+          revision.changeReason,
+          revision.changedFieldList
+        ),
         hashSha256: revision.hashSha256,
         id: revision.id,
         occurredAt: revision.occurredAt,
