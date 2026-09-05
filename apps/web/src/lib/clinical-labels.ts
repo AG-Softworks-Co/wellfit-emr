@@ -22,9 +22,44 @@ export const ENCOUNTER_CLASS_LABELS: Record<string, string> = {
   virtual: "Virtual",
 };
 
+/**
+ * Modalidad de atencion.
+ *
+ * Las claves numericas son los codigos que el modelo guarda, tomados del
+ * catalogo `ModalidadAtencion`; las palabras son formas antiguas que aun
+ * quedan en filas creadas antes. Sin los codigos, la pantalla mostraba «01».
+ */
+/**
+ * Rol de un participante en la atencion.
+ *
+ * Son los mismos valores que ofrece el formulario de participantes; tenerlos
+ * aqui evita que una pantalla muestre `primary` mientras otra dice «Medico
+ * tratante» para el mismo dato.
+ */
+export const PARTICIPANT_ROLE_LABELS: Record<string, string> = {
+  anesthesiologist: "Anestesiologo",
+  assistant: "Asistente",
+  consultant: "Consultor",
+  nurse: "Enfermeria",
+  primary: "Medico tratante",
+  resident: "Residente",
+};
+
+export function participantRoleLabel(code: string): string {
+  return PARTICIPANT_ROLE_LABELS[code] ?? code;
+}
+
 export const CARE_MODALITY_LABELS: Record<string, string> = {
-  intramural: "Intramural",
+  "01": "Intramural",
+  "02": "Extramural unidad movil",
+  "03": "Extramural domiciliaria",
+  "04": "Extramural jornada de salud",
+  "06": "Telemedicina interactiva",
+  "07": "Telemedicina no interactiva",
+  "08": "Telemedicina telexperticia",
+  "09": "Telemedicina telemonitoreo",
   extramural: "Extramural",
+  intramural: "Intramural",
   telemedicina: "Telemedicina",
 };
 

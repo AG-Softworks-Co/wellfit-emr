@@ -15,7 +15,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ibt-his-platform/ui/components/select";
-import { Skeleton } from "@ibt-his-platform/ui/components/skeleton";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -80,26 +79,6 @@ const encounterSchema = z.object({
   finalidadConsultaCode: z.string(),
   modalidadAtencionCode: z.string(),
 });
-
-function PatientName({ patientId }: { patientId: string }) {
-  const { data, isLoading } = useQuery({
-    ...orpc.patients.get.queryOptions({ input: { id: patientId } }),
-    enabled: !!patientId,
-  });
-  if (isLoading) {
-    return <Skeleton className="h-3 w-20" />;
-  }
-  if (!data) {
-    return (
-      <span className="text-[10px] text-muted-foreground">{patientId}</span>
-    );
-  }
-  return (
-    <span>
-      {data.firstName} {data.lastName1}
-    </span>
-  );
-}
 
 interface EncounterRow {
   admissionSource: string | null;

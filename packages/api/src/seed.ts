@@ -2071,7 +2071,7 @@ async function createEncounterBundle(
   // dice nada acaba estorbando mas que ayudando.
   await client.encounterParticipants.create({
     encounterId: encounter.id,
-    participantRole: "responsible",
+    participantRole: "primary",
     practitionerId: practitioner.id,
     startedAt,
   });
@@ -3076,7 +3076,7 @@ async function seedTriage(facility: FacilityContext): Promise<number> {
     await db.insert(encounterParticipant).values({
       encounterId: id,
       id: crypto.randomUUID(),
-      participantRole: "responsible",
+      participantRole: "primary",
       practitionerId: prescriber.id,
       startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
     });
@@ -3474,7 +3474,7 @@ async function seedOperationalAmbulatoryDemo(
         await db.insert(encounterParticipant).values({
           encounterId,
           id: crypto.randomUUID(),
-          participantRole: "responsible",
+          participantRole: "primary",
           practitionerId: slot.practitionerId,
           startedAt,
         });

@@ -1,10 +1,5 @@
 import { Button } from "@ibt-his-platform/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@ibt-his-platform/ui/components/card";
+import { Card, CardContent } from "@ibt-his-platform/ui/components/card";
 import { Skeleton } from "@ibt-his-platform/ui/components/skeleton";
 import {
   Tabs,
@@ -15,7 +10,6 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
-  Link,
   useNavigate,
   useParams,
 } from "@tanstack/react-router";
@@ -47,13 +41,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
-import {
-  careModalityLabel,
-  encounterClassLabel,
-  sexLabel,
-} from "@/lib/clinical-labels";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
-import { formatAge } from "@/utils/age";
 import { orpc, queryClient } from "@/utils/orpc";
 
 import { AllergiesTab } from "./-components/allergies-tab";
@@ -65,6 +53,8 @@ import { DiagnosesTab } from "./-components/diagnoses-tab";
 import { DiagnosticReportsTab } from "./-components/diagnostic-reports-tab";
 import { DischargeTab } from "./-components/discharge-tab";
 import { EncounterParticipantsTab } from "./-components/encounter-participants-tab";
+import { EncounterPatientHeader } from "./-components/encounter-patient-header";
+import { EncounterSidebar } from "./-components/encounter-sidebar";
 import { EvolutionTab } from "./-components/evolution-tab";
 import { IncapacityCertificatesTab } from "./-components/incapacity-certificates-tab";
 import { InterconsultationsTab } from "./-components/interconsultations-tab";
@@ -162,13 +152,6 @@ function EncounterDetailPage() {
   } = useQuery(
     orpc.encounters.get.queryOptions({ input: { id: encounterId } })
   );
-
-  const { data: patient } = useQuery({
-    ...orpc.patients.get.queryOptions({
-      input: { id: encounter?.patientId ?? "" },
-    }),
-    enabled: !!encounter?.patientId,
-  });
 
   const deleteMutation = useMutation({
     ...orpc.encounters.delete.mutationOptions(),
@@ -300,289 +283,157 @@ function EncounterDetailPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 px-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Información general</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-3 text-xs">
-            {encounterLoading ? (
-              Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton className="h-4 w-full" key={i} />
-              ))
-            ) : encounter ? (
-              [
-                {
-                  label: "Tipo",
-                  value: isDocumentary
-                    ? "Documental / no facturable"
-                    : "Clínica",
-                },
-                {
-                  label: "Clase de atención",
-                  value: encounterClassLabel(encounter.encounterClass),
-                },
-                {
-                  label: "Modalidad",
-                  value: careModalityLabel(encounter.careModality),
-                },
-                {
-                  label: "Fecha inicio",
-                  value: new Date(encounter.startedAt).toLocaleString("es-PE"),
-                },
-                {
-                  label: "Estado",
-                  value: statusLabel,
-                },
-                {
-                  label: "Sede",
-                  value: <SiteName siteId={encounter.siteId} />,
-                },
-                {
-                  label: "Unidad de servicio",
-                  value: <ServiceUnitName unitId={encounter.serviceUnitId} />,
-                },
-                {
-                  label: "Paciente",
-                  value: patient ? (
-                    <Link
-                      className="text-primary hover:underline"
-                      params={{ patientId: patient.id }}
-                      to="/patients/$patientId"
-                    >
-                      {patient.firstName} {patient.lastName1}
-                    </Link>
-                  ) : (
-                    <Skeleton className="h-4 w-24" />
-                  ),
-                },
-                ...(encounter.admissionSource
-                  ? [
-                      {
-                        label: "Vía de ingreso",
-                        value: encounter.admissionSource,
-                      },
-                    ]
-                  : []),
-                ...(encounter.causeExternalCode
-                  ? [
-                      {
-                        label: "Causa externa",
-                        value: encounter.causeExternalCode,
-                      },
-                    ]
-                  : []),
-                ...(encounter.finalidadConsultaCode
-                  ? [
-                      {
-                        label: "Finalidad consulta",
-                        value: encounter.finalidadConsultaCode,
-                      },
-                    ]
-                  : []),
-                ...(encounter.modalidadAtencionCode
-                  ? [
-                      {
-                        label: "Modalidad atención (RIPS)",
-                        value: encounter.modalidadAtencionCode,
-                      },
-                    ]
-                  : []),
-              ].map((item) => (
-                <div key={item.label}>
-                  <p className="text-[10px] text-muted-foreground">
-                    {item.label}
-                  </p>
-                  <p className="font-medium">{item.value}</p>
-                </div>
-              ))
-            ) : (
-              <p className="col-span-2 text-muted-foreground">
-                No se encontró la atención
-              </p>
-            )}
-          </CardContent>
-        </Card>
+      {encounter ? (
+        <div className="px-6">
+          <EncounterPatientHeader patientId={encounter.patientId} />
+        </div>
+      ) : null}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Paciente</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {patient ? (
-              <>
-                <div>
-                  <p className="text-[10px] text-muted-foreground">Nombre</p>
-                  <p className="font-medium">
-                    {patient.firstName} {patient.lastName1}{" "}
-                    {patient.lastName2 ?? ""}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-muted-foreground">Documento</p>
-                  <p className="font-medium">
-                    {patient.primaryDocumentType}{" "}
-                    {patient.primaryDocumentNumber}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-muted-foreground">
-                    Fecha nacimiento
-                  </p>
-                  <p className="font-medium">
-                    {new Date(patient.birthDate).toLocaleDateString("es-PE")}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-muted-foreground">Edad</p>
-                  <p className="font-medium">{formatAge(patient.birthDate)}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-muted-foreground">Sexo</p>
-                  <p className="font-medium">{sexLabel(patient.sexAtBirth)}</p>
-                </div>
-                <Link
-                  className="inline-block pt-2 text-[10px] text-primary hover:underline"
-                  params={{ patientId: patient.id }}
-                  to="/patients/$patientId"
-                >
-                  Ver historia clínica completa →
-                </Link>
-              </>
-            ) : (
-              <>
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-4 w-1/2" />
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <div className="grid grid-cols-1 gap-4 px-6 xl:grid-cols-[1fr_320px]">
+        <div>
+          <Tabs
+            onValueChange={(value) => setTab(value as string)}
+            value={activeTab}
+          >
+            {/*
+            Veintiuna pestañas no caben en una linea. Sin envolver, la fila
+            desbordaba a lo ancho y arrastraba consigo la rejilla, dejando el
+            panel lateral fuera de la pantalla.
+          */}
+            <TabsList className="mb-3 h-auto w-full flex-wrap justify-start">
+              {visibleTabs.map((tab) => (
+                <TabsTab key={tab.id} value={tab.id}>
+                  <tab.icon size={14} />
+                  {tab.label}
+                </TabsTab>
+              ))}
+            </TabsList>
 
-      <div className="px-6">
-        <Tabs
-          onValueChange={(value) => setTab(value as string)}
-          value={activeTab}
-        >
-          <TabsList className="mb-3 w-full justify-start">
-            {visibleTabs.map((tab) => (
-              <TabsTab key={tab.id} value={tab.id}>
-                <tab.icon size={14} />
-                {tab.label}
-              </TabsTab>
-            ))}
-          </TabsList>
-
-          <TabsPanel value="diagnoses">
-            <DiagnosesTab encounterId={encounterId} />
-          </TabsPanel>
-          <TabsPanel value="allergies">
-            <AllergiesTab patientId={encounter?.patientId ?? ""} />
-          </TabsPanel>
-          <TabsPanel value="observations">
-            <ObservationsTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="procedures">
-            <ProceduresTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="evolution">
-            <EvolutionTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="timeline">
-            <TimelineTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="triage">
-            <TriageTab encounterId={encounterId} />
-          </TabsPanel>
-          <TabsPanel value="pharmacy">
-            <PharmacyTab
-              encounterId={encounterId}
-              encounterStatus={encounter?.status ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="discharge">
-            <DischargeTab
-              encounterId={encounterId}
-              endedAt={encounter?.endedAt ?? null}
-              status={encounter?.status ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="locations">
-            <LocationTimelineTab
-              encounterId={encounterId}
-              siteId={encounter?.siteId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="participants">
-            <EncounterParticipantsTab encounterId={encounterId} />
-          </TabsPanel>
-          {!isDocumentary && (
-            <TabsPanel value="billingItems">
-              <BillingItemsTab encounterId={encounterId} />
+            <TabsPanel value="diagnoses">
+              <DiagnosesTab encounterId={encounterId} />
             </TabsPanel>
-          )}
-          <TabsPanel value="medicationOrders">
-            <MedicationOrdersTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="medicationAdministrations">
-            <MedicationAdministrationsTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="serviceRequests">
-            <ServiceRequestsTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="diagnosticReports">
-            <DiagnosticReportsTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="clinicalDocuments">
-            <ClinicalDocumentsTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="attachments">
-            <AttachmentsTab encounterId={encounterId} />
-          </TabsPanel>
-          <TabsPanel value="consents">
-            <ConsentsTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-          <TabsPanel value="interconsultations">
-            <InterconsultationsTab encounterId={encounterId} />
-          </TabsPanel>
-          <TabsPanel value="incapacityCertificates">
-            <IncapacityCertificatesTab
-              encounterId={encounterId}
-              patientId={encounter?.patientId ?? ""}
-            />
-          </TabsPanel>
-        </Tabs>
+            <TabsPanel value="allergies">
+              <AllergiesTab patientId={encounter?.patientId ?? ""} />
+            </TabsPanel>
+            <TabsPanel value="observations">
+              <ObservationsTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="procedures">
+              <ProceduresTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="evolution">
+              <EvolutionTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="timeline">
+              <TimelineTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="triage">
+              <TriageTab encounterId={encounterId} />
+            </TabsPanel>
+            <TabsPanel value="pharmacy">
+              <PharmacyTab
+                encounterId={encounterId}
+                encounterStatus={encounter?.status ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="discharge">
+              <DischargeTab
+                encounterId={encounterId}
+                endedAt={encounter?.endedAt ?? null}
+                status={encounter?.status ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="locations">
+              <LocationTimelineTab
+                encounterId={encounterId}
+                siteId={encounter?.siteId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="participants">
+              <EncounterParticipantsTab encounterId={encounterId} />
+            </TabsPanel>
+            {!isDocumentary && (
+              <TabsPanel value="billingItems">
+                <BillingItemsTab encounterId={encounterId} />
+              </TabsPanel>
+            )}
+            <TabsPanel value="medicationOrders">
+              <MedicationOrdersTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="medicationAdministrations">
+              <MedicationAdministrationsTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="serviceRequests">
+              <ServiceRequestsTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="diagnosticReports">
+              <DiagnosticReportsTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="clinicalDocuments">
+              <ClinicalDocumentsTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="attachments">
+              <AttachmentsTab encounterId={encounterId} />
+            </TabsPanel>
+            <TabsPanel value="consents">
+              <ConsentsTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="interconsultations">
+              <InterconsultationsTab encounterId={encounterId} />
+            </TabsPanel>
+            <TabsPanel value="incapacityCertificates">
+              <IncapacityCertificatesTab
+                encounterId={encounterId}
+                patientId={encounter?.patientId ?? ""}
+              />
+            </TabsPanel>
+          </Tabs>
+        </div>
+
+        {encounter ? (
+          <EncounterSidebar
+            careModality={encounter.careModality}
+            encounterId={encounterId}
+            endedAt={encounter.endedAt}
+            patientId={encounter.patientId}
+            reasonForVisit={encounter.reasonForVisit}
+            serviceUnitName={
+              <ServiceUnitName unitId={encounter.serviceUnitId} />
+            }
+            siteName={<SiteName siteId={encounter.siteId} />}
+            startedAt={encounter.startedAt}
+          />
+        ) : null}
       </div>
     </div>
   );

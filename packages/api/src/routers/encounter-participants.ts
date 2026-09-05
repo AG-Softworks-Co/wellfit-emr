@@ -1,4 +1,7 @@
-import { encounterParticipant } from "@ibt-his-platform/db/schema/clinical";
+import {
+  encounterParticipant,
+  practitioner,
+} from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { asc, count, desc, eq } from "drizzle-orm";
@@ -20,6 +23,17 @@ const encounterParticipantSchema = z.object({
   participantRole: z.string(),
   practitionerId: z.string(),
   startedAt: z.date(),
+});
+
+/**
+ * Fila del listado: el participante con el nombre ya resuelto.
+ *
+ * Sin el nombre, cualquier pantalla que liste participantes solo puede enseñar
+ * un identificador — exactamente lo que hacia el filtro de sede antes de
+ * arreglarlo. Es nulo si el profesional ya no existe.
+ */
+const encounterParticipantRowSchema = encounterParticipantSchema.extend({
+  practitionerName: z.string().nullable(),
 });
 
 const createEncounterParticipantSchema = z.object({
@@ -51,7 +65,7 @@ const deleteByIdSchema = z.object({
 });
 
 const listResponseSchema = z.object({
-  items: z.array(encounterParticipantSchema),
+  items: z.array(encounterParticipantRowSchema),
   limit: z.number(),
   offset: z.number(),
   total: z.number(),
@@ -108,8 +122,20 @@ const listEncounterParticipantsProcedure = permissionProcedure(
 
     const [items, totalRows] = await Promise.all([
       context.db
-        .select()
+        .select({
+          encounterId: encounterParticipant.encounterId,
+          endedAt: encounterParticipant.endedAt,
+          id: encounterParticipant.id,
+          participantRole: encounterParticipant.participantRole,
+          practitionerId: encounterParticipant.practitionerId,
+          practitionerName: practitioner.fullName,
+          startedAt: encounterParticipant.startedAt,
+        })
         .from(encounterParticipant)
+        .leftJoin(
+          practitioner,
+          eq(encounterParticipant.practitionerId, practitioner.id)
+        )
         .where(where)
         .orderBy(orderBy)
         .limit(input.limit)

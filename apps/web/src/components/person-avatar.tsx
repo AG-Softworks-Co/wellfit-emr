@@ -21,6 +21,8 @@ const TONE_BY_SEX: Record<string, string> = {
 const NEUTRAL_TONE =
   "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
 
+const WHITESPACE = /\s+/;
+
 const SIZES = {
   lg: "size-16 text-lg",
   md: "size-9 text-xs",
@@ -32,7 +34,7 @@ export function initialsOf(fullName: string | null | undefined): string {
   if (!fullName?.trim()) {
     return "—";
   }
-  const parts = fullName.trim().split(/\s+/).slice(0, 2);
+  const parts = fullName.trim().split(WHITESPACE).slice(0, 2);
   return parts.map((part) => part.charAt(0).toUpperCase()).join("");
 }
 
