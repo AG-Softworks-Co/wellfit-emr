@@ -508,7 +508,7 @@ async function buildServices(db: Db) {
     },
     {
       key: "rips",
-      label: "RIPS (catálogos SISPRO)",
+      label: "RIPS (catálogos SISPRO — Colombia)",
       status: healthFromFailures(active.length, pending),
       checkedAt: lastSync ?? null,
       detail: ripsSyncDetail(active.length, pending, synced.length),

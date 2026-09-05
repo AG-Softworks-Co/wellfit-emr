@@ -72,7 +72,7 @@ function CatalogsPage() {
     <div className="flex flex-col">
       <PageHeader
         actions={syncAllButton}
-        description="Tablas de referencia RIPS sincronizadas con SISPRO"
+        description="Tablas de referencia RIPS — regulación colombiana, sincronizadas desde SISPRO"
         icon={Table}
         iconBgClass="bg-violet-100 text-violet-600"
         title="Catalogos RIPS"
@@ -147,7 +147,7 @@ function CatalogsPage() {
             <p className="font-medium text-sm">Sin catálogos sincronizados</p>
             <p className="mt-1 max-w-md text-muted-foreground text-xs">
               {canSyncRips
-                ? "Las tablas de referencia RIPS aún no se han descargado desde SISPRO. Sincronice para habilitar municipios, CUPS, CIE10 y demás códigos en formularios clínicos."
+                ? "Las tablas de referencia RIPS aún no se han descargado desde SISPRO. Son catálogos de la regulación colombiana: el sistema los mantiene identificados como tales mientras no exista el equivalente peruano (GAP-REP-001). Sincronice para habilitar CUPS, CIE-10 y demás códigos."
                 : "No se encontraron tablas de referencia RIPS. Solicite a un usuario con permiso de sincronización que actualice los catálogos."}
             </p>
             {canSyncRips ? (
@@ -161,7 +161,9 @@ function CatalogsPage() {
                   className={syncAllMutation.isPending ? "animate-spin" : ""}
                   size={14}
                 />
-                <span className="ml-1.5">Sincronizar desde SISPRO</span>
+                <span className="ml-1.5">
+                  Sincronizar desde SISPRO (Colombia)
+                </span>
               </Button>
             ) : null}
           </div>

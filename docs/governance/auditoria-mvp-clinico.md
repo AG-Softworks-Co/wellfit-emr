@@ -268,6 +268,10 @@ pendientes.
 
 ## Qué haría a continuación, en este orden
 
+La lista viva de lo pendiente —incluido lo que no depende de este equipo— vive
+en [`pendientes-mvp.md`](./pendientes-mvp.md). Lo de aquí es el orden que
+propuso esta auditoría.
+
 1. ~~**Verificación de alergia al prescribir.**~~ Hecha y recorrida en la
    pantalla real: grupo ATC de cuarto nivel, bloqueo con justificación
    obligatoria.

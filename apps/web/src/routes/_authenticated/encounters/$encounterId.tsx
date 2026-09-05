@@ -68,28 +68,108 @@ import { ServiceRequestsTab } from "./-components/service-requests-tab";
 import { TimelineTab } from "./-components/timeline-tab";
 import { TriageTab } from "./-components/triage-tab";
 
+/**
+ * Las pestañas de la atención, cada una con el grupo al que pertenece.
+ *
+ * Veintiuna pestañas en una sola fila envolvían en cuatro líneas y encontrar
+ * algo exigía barrer la pantalla entera. Agrupadas, la primera fila dice de qué
+ * se está hablando y la segunda solo ofrece lo que cabe bajo esa pregunta.
+ */
 const TABS = [
-  { id: "evolution", label: "Evolución", icon: FileText },
-  { id: "timeline", label: "Cronología", icon: History },
-  { id: "diagnoses", label: "Diagnósticos", icon: Activity },
-  { id: "allergies", label: "Alergias", icon: AlertTriangle },
-  { id: "observations", label: "Observaciones", icon: Eye },
-  { id: "procedures", label: "Procedimientos", icon: Scissors },
-  { id: "participants", label: "Participantes", icon: Users },
-  { id: "triage", label: "Triaje", icon: Siren },
-  { id: "locations", label: "Recorrido", icon: BedDouble },
-  { id: "discharge", label: "Alta", icon: LogOut },
-  { id: "billingItems", label: "Facturación", icon: ReceiptText },
-  { id: "medicationOrders", label: "Medicamentos", icon: Pill },
-  { id: "medicationAdministrations", label: "Administraciones", icon: Syringe },
-  { id: "pharmacy", label: "Farmacia", icon: PackageCheck },
-  { id: "serviceRequests", label: "Órdenes", icon: FlaskConical },
-  { id: "diagnosticReports", label: "Informes", icon: ClipboardList },
-  { id: "clinicalDocuments", label: "Documentos", icon: FileText },
-  { id: "attachments", label: "Anexos", icon: Paperclip },
-  { id: "consents", label: "Consentimientos", icon: FileCheck },
-  { id: "interconsultations", label: "Interconsultas", icon: Mail },
-  { id: "incapacityCertificates", label: "Incapacidades", icon: FileText },
+  { id: "evolution", label: "Evolución", icon: FileText, group: "clinical" },
+  { id: "timeline", label: "Cronología", icon: History, group: "clinical" },
+  { id: "diagnoses", label: "Diagnósticos", icon: Activity, group: "clinical" },
+  {
+    id: "allergies",
+    label: "Alergias",
+    icon: AlertTriangle,
+    group: "clinical",
+  },
+  { id: "observations", label: "Observaciones", icon: Eye, group: "clinical" },
+  {
+    id: "procedures",
+    label: "Procedimientos",
+    icon: Scissors,
+    group: "clinical",
+  },
+  { id: "triage", label: "Triaje", icon: Siren, group: "clinical" },
+  { id: "locations", label: "Recorrido", icon: BedDouble, group: "clinical" },
+  { id: "discharge", label: "Alta", icon: LogOut, group: "clinical" },
+  {
+    id: "medicationOrders",
+    label: "Medicamentos",
+    icon: Pill,
+    group: "medication",
+  },
+  {
+    id: "medicationAdministrations",
+    label: "Administraciones",
+    icon: Syringe,
+    group: "medication",
+  },
+  {
+    id: "pharmacy",
+    label: "Farmacia",
+    icon: PackageCheck,
+    group: "medication",
+  },
+  {
+    id: "serviceRequests",
+    label: "Órdenes",
+    icon: FlaskConical,
+    group: "orders",
+  },
+  {
+    id: "diagnosticReports",
+    label: "Informes",
+    icon: ClipboardList,
+    group: "orders",
+  },
+  {
+    id: "interconsultations",
+    label: "Interconsultas",
+    icon: Mail,
+    group: "orders",
+  },
+  {
+    id: "clinicalDocuments",
+    label: "Documentos",
+    icon: FileText,
+    group: "documents",
+  },
+  { id: "attachments", label: "Anexos", icon: Paperclip, group: "documents" },
+  {
+    id: "consents",
+    label: "Consentimientos",
+    icon: FileCheck,
+    group: "documents",
+  },
+  {
+    id: "incapacityCertificates",
+    label: "Incapacidades",
+    icon: FileText,
+    group: "documents",
+  },
+  {
+    id: "participants",
+    label: "Participantes",
+    icon: Users,
+    group: "administrative",
+  },
+  {
+    id: "billingItems",
+    label: "Facturación",
+    icon: ReceiptText,
+    group: "administrative",
+  },
+];
+
+const TAB_GROUPS = [
+  { id: "clinical", label: "Clínico" },
+  { id: "medication", label: "Medicación" },
+  { id: "orders", label: "Órdenes y resultados" },
+  { id: "documents", label: "Documentos" },
+  { id: "administrative", label: "Administrativo" },
 ];
 
 /**
@@ -181,6 +261,12 @@ function EncounterDetailPage() {
     search.tab && visibleTabs.some((tab) => tab.id === search.tab)
       ? search.tab
       : DEFAULT_TAB;
+  const activeGroup =
+    visibleTabs.find((tab) => tab.id === activeTab)?.group ?? "clinical";
+  const visibleGroups = TAB_GROUPS.map((group) => {
+    const tabs = visibleTabs.filter((tab) => tab.group === group.id);
+    return { ...group, count: tabs.length, firstTabId: tabs[0]?.id ?? "" };
+  }).filter((group) => group.count > 0);
   const statusLabel =
     encounter?.status === "in-progress"
       ? "En progreso"
@@ -301,17 +387,40 @@ function EncounterDetailPage() {
             value={activeTab}
           >
             {/*
-            Veintiuna pestañas no caben en una linea. Sin envolver, la fila
-            desbordaba a lo ancho y arrastraba consigo la rejilla, dejando el
-            panel lateral fuera de la pantalla.
-          */}
-            <TabsList className="mb-3 h-auto w-full flex-wrap justify-start">
-              {visibleTabs.map((tab) => (
-                <TabsTab key={tab.id} value={tab.id}>
-                  <tab.icon size={14} />
-                  {tab.label}
-                </TabsTab>
+              El grupo no es estado propio: se deriva de la pestaña abierta, que
+              vive en la URL. Asi un enlace compartido llega al mismo sitio y no
+              hay forma de que la fila de grupos diga una cosa y la de pestañas
+              otra. Elegir grupo abre su primera pestaña, porque un grupo sin
+              pestaña elegida no muestra nada.
+            */}
+            <div className="mb-2 flex flex-wrap gap-1">
+              {visibleGroups.map((group) => (
+                <button
+                  aria-pressed={group.id === activeGroup}
+                  className={
+                    group.id === activeGroup
+                      ? "rounded-sm bg-primary px-3 py-1.5 font-medium text-primary-foreground text-xs"
+                      : "rounded-sm px-3 py-1.5 font-medium text-muted-foreground text-xs hover:bg-accent hover:text-accent-foreground"
+                  }
+                  key={group.id}
+                  onClick={() => setTab(group.firstTabId)}
+                  type="button"
+                >
+                  {group.label}
+                  <span className="ml-1.5 opacity-70">{group.count}</span>
+                </button>
               ))}
+            </div>
+
+            <TabsList className="mb-3 h-auto w-full flex-wrap justify-start">
+              {visibleTabs
+                .filter((tab) => tab.group === activeGroup)
+                .map((tab) => (
+                  <TabsTab key={tab.id} value={tab.id}>
+                    <tab.icon size={14} />
+                    {tab.label}
+                  </TabsTab>
+                ))}
             </TabsList>
 
             <TabsPanel value="diagnoses">

@@ -37,6 +37,7 @@ Evidencia: `docs/governance/invariantes-clinicas.md` (R—08, R—09),
 
 ## Referencias
 
+- Inventario único de lo pendiente: [`pendientes-mvp.md`](./pendientes-mvp.md)
 - Matriz y enforcement: [`security-rbac-matrix.md`](./security-rbac-matrix.md)
 - Mapeo normativo: [`compliance-matrix.md`](./compliance-matrix.md)
 - Tests: `cd packages/api && bun test src/security/`

@@ -27,8 +27,15 @@ function TabsTab({
 }: TabsPrimitive.Tab.Props & { children: React.ReactNode }) {
   return (
     <TabsPrimitive.Tab
+      /*
+        La pestaña activa se reconoce por `aria-selected`, no por un
+        `data-selected`: Base UI marca la seleccion en el atributo ARIA y el
+        `data-active` que si emite significa otra cosa —el elemento resaltado
+        por teclado—. Estilar contra `data-selected` no fallaba de forma
+        visible; simplemente ninguna pestaña se veia elegida nunca.
+      */
       className={cn(
-        "relative inline-flex items-center justify-center gap-1.5 border-transparent border-b-2 px-3 py-2 font-medium text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 data-[selected=true]:border-primary data-[selected=true]:text-primary",
+        "relative inline-flex items-center justify-center gap-1.5 border-transparent border-b-2 px-3 py-2 font-medium text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-selected:border-primary aria-selected:font-semibold aria-selected:text-primary",
         className
       )}
       data-slot="tabs-tab"

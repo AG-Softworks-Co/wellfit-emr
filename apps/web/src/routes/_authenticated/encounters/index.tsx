@@ -48,6 +48,70 @@ const CLINICAL_ENCOUNTER_TYPE = "clinical";
 const DOCUMENTARY_DEFAULT_REASON =
   "Adición o actualización de datos del paciente";
 
+/**
+ * La última sede consultada, recordada entre visitas.
+ *
+ * A quien no alcanza toda la organización el servidor le exige acotar por sede,
+ * así que abrir Atenciones sin elegir una no muestra nada. Se explicaba en
+ * pantalla, pero se explicaba cada vez y en cada turno. Se recuerda en el
+ * navegador y no en el servidor porque es una comodidad de esta estación de
+ * trabajo, no una preferencia que deba viajar con el usuario.
+ */
+const LAST_SITE_KEY = "ibt.encounters.lastSiteId";
+
+function readLastSiteId(): string {
+  try {
+    return localStorage.getItem(LAST_SITE_KEY) ?? "";
+  } catch {
+    // Ventana privada o almacenamiento bloqueado. Recordar es opcional.
+    return "";
+  }
+}
+
+function writeLastSiteId(siteId: string): void {
+  try {
+    if (siteId) {
+      localStorage.setItem(LAST_SITE_KEY, siteId);
+    } else {
+      localStorage.removeItem(LAST_SITE_KEY);
+    }
+  } catch {
+    // Igual que arriba: no recordar no interrumpe nada.
+  }
+}
+
+/**
+ * El rango de fechas escrito en letra, en español peruano.
+ *
+ * Sirve de desempate al formato del navegador: si el control dice «03/04» y
+ * aqui pone «4 de marzo», no queda duda de que se filtro.
+ */
+function readableRange(from: string, to: string): string {
+  const label = (value: string) => {
+    if (!value) {
+      return null;
+    }
+    const [year, month, day] = value.split("-").map(Number);
+    if (!(year && month && day)) {
+      return null;
+    }
+    return new Date(year, month - 1, day).toLocaleDateString("es-PE", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  };
+  const start = label(from);
+  const end = label(to);
+  if (start && end) {
+    return `Del ${start} al ${end}`;
+  }
+  if (start) {
+    return `Desde el ${start}`;
+  }
+  return end ? `Hasta el ${end}` : "";
+}
+
 export const Route = createFileRoute("/_authenticated/encounters/")({
   beforeLoad: routeAccessBeforeLoad("/encounters"),
   component: EncountersPage,
@@ -815,7 +879,7 @@ function EncountersPage() {
   const [search, setSearch] = useState("");
   const [querySearch, setQuerySearch] = useState("");
   const [status, setStatus] = useState("");
-  const [siteId, setSiteId] = useState("");
+  const [siteId, setSiteId] = useState(readLastSiteId);
   const [serviceUnitId, setServiceUnitId] = useState("");
   const [practitionerId, setPractitionerId] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -845,6 +909,22 @@ function EncountersPage() {
       input: { limit: 100, offset: 0 },
     })
   );
+
+  /**
+   * Una sede recordada puede haber dejado de estar al alcance: el usuario
+   * cambió de rol, o la sede se dio de baja. Filtrar por ella devolvería una
+   * lista vacía que se leería como «no hay atenciones». Si ya no está entre las
+   * que el servidor ofrece, se olvida.
+   */
+  useEffect(() => {
+    if (!(siteId && sitesData)) {
+      return;
+    }
+    if (!sitesData.sites.some((site) => site.id === siteId)) {
+      setSiteId("");
+      writeLastSiteId("");
+    }
+  }, [siteId, sitesData]);
 
   const {
     data,
@@ -952,9 +1032,11 @@ function EncountersPage() {
     "in-progress": inProgressCount?.total,
   };
 
+  // La sede no cuenta como filtro: «Limpiar filtros» la conserva, así que
+  // ofrecer el botón por tenerla puesta seria ofrecer un boton que no hace
+  // nada.
   const hasFilters = Boolean(
     status ||
-      siteId ||
       serviceUnitId ||
       practitionerId ||
       fromDate ||
@@ -1216,12 +1298,16 @@ function EncountersPage() {
               <Select
                 onValueChange={(v) => {
                   setSiteId(v as string);
+                  writeLastSiteId(v as string);
                   setServiceUnitId("");
                   setOffset(0);
                 }}
                 value={siteId}
               >
-                <SelectTrigger className="w-52 bg-background" id="flt-sede">
+                <SelectTrigger
+                  className="h-8 w-52 bg-background [&>span]:truncate"
+                  id="flt-sede"
+                >
                   <SelectValue placeholder="Todas las sedes" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1267,6 +1353,18 @@ function EncountersPage() {
                   value={toDate}
                 />
               </div>
+              {/*
+                El formato que pinta un <input type="date"> lo decide el idioma
+                del navegador, no la aplicacion: en un equipo en ingles se lee
+                «mm/dd/yyyy». En una fecha clinica, «03/04» ambiguo es un error
+                esperando ocurrir, asi que debajo se escribe en letra el rango
+                que de verdad se esta aplicando.
+              */}
+              {fromDate || toDate ? (
+                <p className="text-[11px] text-muted-foreground">
+                  {readableRange(fromDate, toDate)}
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-1">
@@ -1307,7 +1405,10 @@ function EncountersPage() {
                 }}
                 value={serviceUnitId}
               >
-                <SelectTrigger className="w-48 bg-background" id="flt-serv">
+                <SelectTrigger
+                  className="h-8 w-48 bg-background [&>span]:truncate"
+                  id="flt-serv"
+                >
                   <SelectValue
                     placeholder={siteId ? "Todos" : "Elija una sede primero"}
                   />
@@ -1328,7 +1429,9 @@ function EncountersPage() {
                 className="h-8 gap-1 text-xs"
                 onClick={() => {
                   setStatus("");
-                  setSiteId("");
+                  // La sede se conserva: es el alcance obligatorio de la
+                  // consulta, no un filtro más. Limpiarla devolvería la
+                  // pantalla al vacío que exige elegir sede otra vez.
                   setServiceUnitId("");
                   setPractitionerId("");
                   setFromDate("");

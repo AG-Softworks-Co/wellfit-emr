@@ -384,8 +384,8 @@ function PayersPage() {
                       value={code}
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Catálogo oficial EAPB de SISPRO. El código viaja en el
-                      RIPS: si no coincide, el archivo se rechaza.
+                      Catálogo oficial EAPB de SISPRO (Colombia). El código
+                      viaja en el RIPS: si no coincide, el archivo se rechaza.
                     </p>
                   </>
                 ) : (
