@@ -3494,7 +3494,11 @@ async function seedBillingItems(): Promise<number> {
       .where(eq(procedureRecord.encounterId, enc.id));
 
     for (const proc of procedures) {
-      const value = proc.cupsCode.startsWith("89") ? "50000" : "30000";
+      // Ordenes de magnitud peruanas: los valores anteriores («50000»,
+      // «30000») eran pesos colombianos y, mostrados en soles, describian una
+      // consulta de S/ 50 000. En una demo eso desacredita el resto de la
+      // pantalla aunque el calculo este bien.
+      const value = proc.cupsCode.startsWith("89") ? "120.00" : "350.00";
       await db.insert(billingItem).values({
         id: crypto.randomUUID(),
         encounterId: enc.id,
@@ -3519,7 +3523,7 @@ async function seedBillingItems(): Promise<number> {
       .where(eq(medicationOrder.encounterId, enc.id));
 
     for (const med of medications) {
-      const value = "15000";
+      const value = "8.50";
       await db.insert(billingItem).values({
         id: crypto.randomUUID(),
         encounterId: enc.id,
@@ -3542,7 +3546,7 @@ async function seedBillingItems(): Promise<number> {
       .where(eq(serviceRequest.encounterId, enc.id));
 
     for (const req of requests) {
-      const value = "25000";
+      const value = "95.00";
       await db.insert(billingItem).values({
         id: crypto.randomUUID(),
         encounterId: enc.id,

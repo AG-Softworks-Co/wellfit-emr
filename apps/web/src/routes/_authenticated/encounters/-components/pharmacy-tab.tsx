@@ -16,6 +16,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PractitionerSelect } from "@/components/practitioner-select";
+import { formatSolesFromCents } from "@/utils/money";
 import { orpc } from "@/utils/orpc";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -24,12 +25,8 @@ const STATUS_LABELS: Record<string, string> = {
   returned: "Devuelta",
 };
 
-function soles(cents: number): string {
-  return new Intl.NumberFormat("es-PE", {
-    currency: "PEN",
-    style: "currency",
-  }).format(cents / 100);
-}
+/** Reexportado: el formato de dinero vive en `utils/money`. */
+const soles = formatSolesFromCents;
 
 function formatMoment(value: Date | string): string {
   return new Date(value).toLocaleString("es-PE", {

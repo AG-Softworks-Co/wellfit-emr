@@ -14,7 +14,9 @@ import { Pencil, Plus, ReceiptText, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { BillingReconciliationPanel } from "@/components/billing-reconciliation-panel";
 import { DataTable } from "@/components/data-table";
+import { formatSoles } from "@/utils/money";
 import { orpc, queryClient } from "@/utils/orpc";
 
 type BillingServiceType =
@@ -470,12 +472,12 @@ export function BillingItemsTab({ encounterId }: { encounterId: string }) {
     {
       header: "Valor unitario",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        `$${row.unitValue}`,
+        formatSoles(row.unitValue),
     },
     {
       header: "Total",
       accessor: (row: NonNullable<typeof data>["items"][0]) =>
-        `$${row.totalValue}`,
+        formatSoles(row.totalValue),
     },
     {
       header: "",
@@ -510,6 +512,8 @@ export function BillingItemsTab({ encounterId }: { encounterId: string }) {
 
   return (
     <div className="space-y-4">
+      <BillingReconciliationPanel encounterId={encounterId} />
+
       <div className="flex justify-end">
         <Button
           onClick={() => {

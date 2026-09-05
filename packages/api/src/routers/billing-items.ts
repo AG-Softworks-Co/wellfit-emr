@@ -1,13 +1,24 @@
 import {
   billingItem,
   encounter,
+  medicationOrder,
   payer,
+  procedureRecord,
+  serviceRequest,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  type BillingServiceType,
+  type ClinicalAct,
+  describeReconciliation,
+  reconcile,
+  validateActLink,
+} from "../billing/act-reconciliation";
+import type { AuthenticatedContext } from "../context";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
   requireEncounterAccess,
@@ -101,6 +112,109 @@ function mapBillingRow(row: {
   };
 }
 
+/** Codigos CUPS de consulta: distinguen consulta de procedimiento. */
+function isConsultationCode(code: string): boolean {
+  return code.startsWith("890");
+}
+
+/**
+ * Actos clinicos del episodio que pueden respaldar una linea de factura.
+ *
+ * Es la misma lista que ofrece la pantalla al elegir el origen. Se recalcula en
+ * el servidor en vez de confiar en lo que envia el cliente: si la validacion
+ * usara la lista del cliente, bastaria con enviar otra para saltarsela.
+ */
+async function encounterActs(
+  context: AuthenticatedContext,
+  encounterId: string
+): Promise<ClinicalAct[]> {
+  const [procedures, medications, requests] = await Promise.all([
+    context.db
+      .select({
+        code: procedureRecord.cupsCode,
+        description: procedureRecord.description,
+        id: procedureRecord.id,
+      })
+      .from(procedureRecord)
+      .where(eq(procedureRecord.encounterId, encounterId)),
+    context.db
+      .select({
+        code: medicationOrder.atcCode,
+        description: medicationOrder.genericName,
+        id: medicationOrder.id,
+      })
+      .from(medicationOrder)
+      .where(eq(medicationOrder.encounterId, encounterId)),
+    context.db
+      .select({
+        code: serviceRequest.requestCode,
+        description: serviceRequest.requestType,
+        id: serviceRequest.id,
+      })
+      .from(serviceRequest)
+      .where(eq(serviceRequest.encounterId, encounterId)),
+  ]);
+
+  const acts: ClinicalAct[] = procedures.map((row) => ({
+    code: row.code,
+    description: row.description,
+    id: row.id,
+    serviceType: (isConsultationCode(row.code)
+      ? "consulta"
+      : "procedimiento") as BillingServiceType,
+  }));
+
+  for (const row of medications) {
+    // Sin codigo ATC no hay con que facturar el medicamento.
+    if (row.code) {
+      acts.push({
+        code: row.code,
+        description: row.description,
+        id: row.id,
+        serviceType: "medicamento",
+      });
+    }
+  }
+
+  for (const row of requests) {
+    acts.push({
+      code: row.code,
+      description: row.description,
+      id: row.id,
+      serviceType: "otro_servicio",
+    });
+  }
+
+  return acts;
+}
+
+/** Rechaza una linea cuyo vinculo con el acto sea falso (R—06). */
+async function assertActLink(
+  context: AuthenticatedContext,
+  input: {
+    encounterId: string;
+    serviceCode: string;
+    serviceId?: string | null;
+    serviceType: BillingServiceType;
+  }
+): Promise<void> {
+  if (!input.serviceId) {
+    return;
+  }
+  const acts = await encounterActs(context, input.encounterId);
+  const error = validateActLink(
+    {
+      serviceCode: input.serviceCode,
+      serviceId: input.serviceId,
+      serviceType: input.serviceType,
+    },
+    acts
+  );
+  if (error) {
+    throw new ORPCError("BAD_REQUEST", { message: error.message });
+  }
+}
+
 const createBillingItemProcedure = permissionProcedure(
   PERMISSIONS.BILLING_WRITE
 )
@@ -131,6 +245,13 @@ const createBillingItemProcedure = permissionProcedure(
           "Los encuentros documentales no pueden tener items de facturacion.",
       });
     }
+
+    await assertActLink(context, {
+      encounterId: input.encounterId,
+      serviceCode: input.serviceCode,
+      serviceId: input.serviceId,
+      serviceType: input.serviceType,
+    });
 
     const [created] = await context.db
       .insert(billingItem)
@@ -206,6 +327,13 @@ const updateBillingItemProcedure = permissionProcedure(
           "Los encuentros documentales no pueden tener items de facturacion.",
       });
     }
+
+    await assertActLink(context, {
+      encounterId: values.encounterId,
+      serviceCode: values.serviceCode,
+      serviceId: values.serviceId,
+      serviceType: values.serviceType,
+    });
 
     const [updated] = await context.db
       .update(billingItem)
@@ -329,10 +457,96 @@ const deleteBillingItemProcedure = permissionProcedure(
     return true;
   });
 
+/**
+ * Concilia los actos del episodio con sus lineas de factura (R—06).
+ *
+ * Responde las dos preguntas que el modelo dejaba sin respuesta: que se
+ * registro y nadie cobro —dinero que la institucion pierde sin enterarse— y que
+ * se cobro sin respaldo en la historia.
+ */
+const reconcileProcedure = permissionProcedure(PERMISSIONS.BILLING_READ)
+  .input(z.object({ encounterId: nonEmptyStringSchema }))
+  .output(
+    z.object({
+      duplicates: z.array(
+        z.object({
+          actId: z.string(),
+          itemIds: z.array(z.string()),
+          message: z.string(),
+        })
+      ),
+      isClean: z.boolean(),
+      summary: z.string(),
+      unbilledActs: z.array(
+        z.object({
+          code: z.string(),
+          description: z.string(),
+          id: z.string(),
+          message: z.string(),
+          serviceType: z.string(),
+        })
+      ),
+      unbackedItems: z.array(
+        z.object({
+          itemId: z.string(),
+          message: z.string(),
+          serviceCode: z.string(),
+        })
+      ),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    await requireEncounterAccess(context, input.encounterId, "read");
+
+    const [acts, items] = await Promise.all([
+      encounterActs(context, input.encounterId),
+      context.db
+        .select({
+          id: billingItem.id,
+          quantity: billingItem.quantity,
+          serviceCode: billingItem.serviceCode,
+          serviceId: billingItem.serviceId,
+          serviceType: billingItem.serviceType,
+        })
+        .from(billingItem)
+        .where(eq(billingItem.encounterId, input.encounterId)),
+    ]);
+
+    const report = reconcile(
+      acts,
+      items.map((item) => ({
+        id: item.id,
+        quantity: item.quantity,
+        serviceCode: item.serviceCode,
+        serviceId: item.serviceId,
+        serviceType: item.serviceType as BillingServiceType,
+      }))
+    );
+
+    return {
+      duplicates: report.duplicates.map((entry) => ({
+        actId: entry.act.id,
+        itemIds: entry.itemIds,
+        message: entry.message,
+      })),
+      isClean: report.isClean,
+      summary: describeReconciliation(report),
+      unbackedItems: report.unbackedItems,
+      unbilledActs: report.unbilledActs.map((entry) => ({
+        code: entry.act.code,
+        description: entry.act.description,
+        id: entry.act.id,
+        message: entry.message,
+        serviceType: entry.act.serviceType,
+      })),
+    };
+  });
+
 export interface BillingItemsRouter extends Record<string, AnyRouter> {
   create: typeof createBillingItemProcedure;
   delete: typeof deleteBillingItemProcedure;
   list: typeof listBillingItemsProcedure;
+  reconcile: typeof reconcileProcedure;
   update: typeof updateBillingItemProcedure;
 }
 
@@ -340,5 +554,6 @@ export const billingItemsRouter: BillingItemsRouter = {
   create: createBillingItemProcedure,
   delete: deleteBillingItemProcedure,
   list: listBillingItemsProcedure,
+  reconcile: reconcileProcedure,
   update: updateBillingItemProcedure,
 };

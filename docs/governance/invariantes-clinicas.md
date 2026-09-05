@@ -4,7 +4,7 @@ Estado de las siete reglas del modelo, con la evidencia concreta en el código.
 Cada veredicto se comprobó leyendo la implementación y ejecutando sus pruebas,
 no a partir de la intención del diseño.
 
-Última verificación: **5 de septiembre de 2026** · 810 pruebas en verde.
+Última verificación: **5 de septiembre de 2026** · 824 pruebas en verde.
 
 | Regla | Enunciado | Estado |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ no a partir de la intención del diseño.
 | R—03 | Una devolución exige causa clínica tipificada | Cumple |
 | R—04 | La admisión es un servicio, no un tipo de episodio | Parcial |
 | R—05 | El profesional es independiente de la cita | Cumple |
-| R—06 | La facturación se deriva del acto clínico | **No cumple** |
+| R—06 | La facturación se deriva del acto clínico | Cumple |
 | R—07 | El registro clínico es inmutable y auditable | Parcial |
 
 ---
@@ -94,18 +94,37 @@ sin profesional y rompía la generación de reportes aguas abajo.
 
 - `packages/api/src/routers/scheduling.ts`
 
-## R—06 · La facturación se deriva del acto clínico — No cumple
+## R—06 · La facturación se deriva del acto clínico — Cumple
 
-Los ítems de facturación se **crean a mano** por API con importe y código
-recibidos en la entrada; no se derivan de diagnósticos, procedimientos ni
-dispensaciones. La única regla existente es que un encuentro documental no
-puede facturarse.
+**Corrección a una versión anterior de este documento.** Se afirmó aquí que los
+ítems «no se derivan de diagnósticos, procedimientos ni dispensaciones». Era
+inexacto: la pantalla ya ofrecía elegir el acto de origen —procedimiento,
+medicamento con código ATC u orden de servicio— y rellenaba el tipo y el código
+a partir de él. Lo que faltaba no era la derivación sino su **verificación**.
 
-Esto significa que hoy la facturación puede afirmar un acto que no está en la
-historia, y la historia puede contener un acto que nadie facturó, sin que nada
-lo señale. Es la brecha más grande de las siete.
+**Qué había.** `service_id` se guardaba tal como llegaba, sin comprobar nada.
+Una línea podía apuntar a un acto de otro episodio, a uno inexistente, o llevar
+un código distinto al del acto, y nada lo señalaba.
 
-- `packages/api/src/routers/billing-items.ts:115-145`
+**Qué hay ahora.** El servidor recalcula los actos del episodio —no confía en la
+lista que envía el cliente, porque entonces bastaría con enviar otra— y rechaza
+tres afirmaciones falsas: acto que no pertenece al episodio, tipo que no
+corresponde y código que diverge del acto.
+
+La ausencia de vínculo **no** se rechaza. Hay cobros legítimos sin acto clínico
+—una estancia, un insumo— y exigir uno empujaría a colgar la línea del acto que
+estuviera a mano, que es peor que no tener vínculo. Se reporta en su lugar.
+
+`billingItems.reconcile` responde las dos preguntas que faltaban: qué se
+registró y nadie cobró —dinero que la institución pierde sin enterarse— y qué
+se cobró sin respaldo en la historia. La comparación es por acto y no por
+código: dos procedimientos iguales el mismo día son dos actos, y agrupar por
+código haría invisible el segundo.
+
+- `packages/api/src/billing/act-reconciliation.ts`
+- `packages/api/src/billing/act-reconciliation.test.ts` (14 pruebas)
+- `packages/api/src/routers/billing-items.ts` (`assertActLink`, `reconcile`)
+- `apps/web/src/components/billing-reconciliation-panel.tsx`
 
 ## R—07 · El registro clínico es inmutable y auditable — Parcial
 
@@ -137,10 +156,8 @@ hoy no hay ruta de mutación, pero tampoco cadena que lo garantice.
 
 ## Lo siguiente, por valor
 
-1. **R—06**, que es la brecha real: derivar los ítems de facturación de los
-   actos registrados en lugar de capturarlos aparte.
-2. **R—07 en interconsultas**, la única mutación en sitio que queda.
-3. **R—04**, fijar la invariante con una prueba antes de que alguien la rompa.
-4. **R—01**, decidir con la operación si el aviso debe convertirse en bloqueo
+1. **R—07 en interconsultas**, la única mutación en sitio que queda sin cadena.
+2. **R—04**, fijar la invariante con una prueba antes de que alguien la rompa.
+3. **R—01**, decidir con la operación si el aviso debe convertirse en bloqueo
    para algún patrón concreto —el código diagnóstico es el candidato— una vez
    haya datos de cuántas veces se cruza la frontera.

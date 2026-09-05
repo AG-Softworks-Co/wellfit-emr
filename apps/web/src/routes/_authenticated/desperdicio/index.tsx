@@ -13,15 +13,11 @@ import { useState } from "react";
 
 import { SiteSelect } from "@/components/site-select";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
+import { formatSolesFromCents } from "@/utils/money";
 import { orpc } from "@/utils/orpc";
 
-function soles(cents: number): string {
-  return (cents / 100).toLocaleString("es-PE", {
-    currency: "PEN",
-    minimumFractionDigits: 2,
-    style: "currency",
-  });
-}
+/** Reexportado: el formato de dinero vive en `utils/money`. */
+const soles = formatSolesFromCents;
 
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
