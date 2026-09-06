@@ -26,7 +26,9 @@ describe("validación del traslado", () => {
     expect(
       validateTransfer({
         current: periodo("urgencias", new Date(Date.now() - 3 * HOUR)),
+        destinationOccupiedBy: null,
         encounterEndedAt: null,
+        encounterId: "encuentro-1",
         encounterStatus: "in-progress",
         occurredAt: ahora,
         toLocationId: "cama-uci-3",
@@ -38,7 +40,9 @@ describe("validación del traslado", () => {
   test("no se traslada un episodio cerrado, y lo explica", () => {
     const error = validateTransfer({
       current: periodo("urgencias", new Date(Date.now() - 3 * HOUR)),
+      destinationOccupiedBy: null,
       encounterEndedAt: new Date(Date.now() - HOUR),
+      encounterId: "encuentro-1",
       encounterStatus: "finished",
       occurredAt: ahora,
       toLocationId: null,
@@ -52,7 +56,9 @@ describe("validación del traslado", () => {
   test("trasladar a la misma ubicación se rechaza", () => {
     const error = validateTransfer({
       current: periodo("uci", new Date(Date.now() - 2 * HOUR), "cama-3"),
+      destinationOccupiedBy: null,
       encounterEndedAt: null,
+      encounterId: "encuentro-1",
       encounterStatus: "in-progress",
       occurredAt: ahora,
       toLocationId: "cama-3",
@@ -65,7 +71,9 @@ describe("validación del traslado", () => {
     expect(
       validateTransfer({
         current: periodo("uci", new Date(Date.now() - 2 * HOUR), "cama-3"),
+        destinationOccupiedBy: null,
         encounterEndedAt: null,
+        encounterId: "encuentro-1",
         encounterStatus: "in-progress",
         occurredAt: ahora,
         toLocationId: "cama-7",
@@ -77,7 +85,9 @@ describe("validación del traslado", () => {
   test("no se registra un traslado anterior al tramo vigente", () => {
     const error = validateTransfer({
       current: periodo("urgencias", new Date(Date.now() - HOUR)),
+      destinationOccupiedBy: null,
       encounterEndedAt: null,
+      encounterId: "encuentro-1",
       encounterStatus: "in-progress",
       occurredAt: new Date(Date.now() - 5 * HOUR),
       toLocationId: null,
@@ -90,7 +100,9 @@ describe("validación del traslado", () => {
   test("no se registra un traslado en el futuro", () => {
     const error = validateTransfer({
       current: null,
+      destinationOccupiedBy: null,
       encounterEndedAt: null,
+      encounterId: "encuentro-1",
       encounterStatus: "in-progress",
       occurredAt: new Date(Date.now() + 2 * HOUR),
       toLocationId: null,
@@ -99,11 +111,70 @@ describe("validación del traslado", () => {
     expect(error?.code).toBe("FUTURE_TRANSFER");
   });
 
+  test("una cama ocupada por otro paciente se rechaza", () => {
+    /*
+      R—02 no veia este caso: mira la linea de tiempo del episodio, no el
+      recurso fisico. Los dos tramos pueden abrirse y cerrarse impecablemente
+      mientras el censo cuenta una ocupacion que no existe — y el censo es el
+      numero por el que se decide si cabe otro ingreso.
+    */
+    const error = validateTransfer({
+      current: periodo("urgencias", new Date(Date.now() - 3 * HOUR), "cama-1"),
+      destinationOccupiedBy: "otro-episodio",
+      encounterEndedAt: null,
+      encounterId: "encuentro-1",
+      encounterStatus: "in-progress",
+      occurredAt: ahora,
+      toLocationId: "cama-7",
+      toServiceUnitId: "uci",
+    });
+    expect(error?.code).toBe("BED_OCCUPIED");
+    expect(error?.message).toContain("ocupada");
+  });
+
+  test("la cama que ya tiene el propio episodio no es un conflicto de ocupación", () => {
+    // Reasignarle a alguien su propia cama lo resuelve `SAME_LOCATION`, que
+    // explica lo que pasa; confundirlo con «ocupada por otro» daria un mensaje
+    // que no significa nada para quien lo lee.
+    const error = validateTransfer({
+      current: periodo("uci", new Date(Date.now() - 3 * HOUR), "cama-7"),
+      destinationOccupiedBy: "encuentro-1",
+      encounterEndedAt: null,
+      encounterId: "encuentro-1",
+      encounterStatus: "in-progress",
+      occurredAt: ahora,
+      toLocationId: "cama-7",
+      toServiceUnitId: "uci",
+    });
+    expect(error?.code).toBe("SAME_LOCATION");
+  });
+
+  test("un traslado sin cama no puede chocar con nadie", () => {
+    expect(
+      validateTransfer({
+        current: periodo(
+          "urgencias",
+          new Date(Date.now() - 3 * HOUR),
+          "cama-1"
+        ),
+        destinationOccupiedBy: null,
+        encounterEndedAt: null,
+        encounterId: "encuentro-1",
+        encounterStatus: "in-progress",
+        occurredAt: ahora,
+        toLocationId: null,
+        toServiceUnitId: "uci",
+      })
+    ).toBeNull();
+  });
+
   test("el primer tramo del episodio no tiene tramo previo", () => {
     expect(
       validateTransfer({
         current: null,
+        destinationOccupiedBy: null,
         encounterEndedAt: null,
+        encounterId: "encuentro-1",
         encounterStatus: "in-progress",
         occurredAt: ahora,
         toLocationId: null,

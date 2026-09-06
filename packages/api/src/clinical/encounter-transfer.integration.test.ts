@@ -268,7 +268,9 @@ describe("R—02 · un traslado jamás cierra un episodio", () => {
 
     const error = validateTransfer({
       current: null,
+      destinationOccupiedBy: null,
       encounterEndedAt: new Date(),
+      encounterId: "encuentro-1",
       encounterStatus: "finished",
       occurredAt: new Date(),
       toLocationId: CAMA_UCI,

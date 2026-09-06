@@ -205,7 +205,7 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ### 2026-09-05 — Las diez invariantes se ejercen contra la pila real
 
-- **128 comprobaciones en doce recorridos.** Con `appointment-boundary` (R—01) y
+- **154 comprobaciones en catorce recorridos.** Con `appointment-boundary` (R—01) y
   `admission-and-practitioner` (R—04 y R—05), **ninguna invariante del modelo
   queda sin recorrido E2E**. Las que faltaban estaban cubiertas solo por pruebas
   que sustituyen la base o el contexto, que es exactamente lo que dejó pasar el
@@ -291,6 +291,15 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 - **`clinical/text.ts`** es ahora el único sitio que decide cuándo dos cosas son la misma: `normalizeForComparison` y `uniqueBy`. Sustituye dos normalizadores y cuatro bucles de deduplicación que ya habían divergido. Úsalo para cualquier aviso nuevo.
 - **Recorridos E2E** en `packages/api/src/e2e/` (`cd packages/api && bun run e2e`): inician sesión de verdad, hablan HTTP contra `:3004` y escriben en `local.db` — no sustituyen nada, que es lo que `bun test` no puede hacer. **49 comprobaciones**, salida distinta de cero si algo falla, **idempotentes de verdad**: cada recorrido retira las órdenes y el paciente que creó, comprobado corriéndolo tres veces seguidas sin residuo. Necesitan la pila levantada, por eso no están en `bun test`.
 - **932 pruebas en verde**, migraciones `0015_naive_doctor_faustus`, `0016_free_tyrannus` y `0017_fantastic_avengers`. Detalle en `docs/governance/invariantes-clinicas.md` (R—08, R—09, R—10) y `MONOREPO_LOCAL_BOOT.md` §7.
+
+### 2026-09-05 — Agenda y censo bajo prueba, y dos pacientes en la misma cama
+
+- **Agenda** (`agenda-slots.e2e.ts`): un cupo reservado deja de ofrecerse **y** el servidor rechaza la segunda reserva. Lo segundo importa tanto como lo primero: la pantalla deja de ofrecerlo, pero la pantalla no es la barrera — dos pestañas abiertas o una integración llegan igual. Se comprueba el **bloqueo optimista** (un sello viejo se rechaza; es la garantía real detrás del aviso «otro usuario modificó esta cita», que solo llega si el refresco en segundo plano corrió, y con la pestaña oculta no corre) y que **cancelar republica el cupo**: sin eso cada cancelación consumiría agenda real.
+- **La agenda tiene separación de funciones y el recorrido la prueba.** `SCHEDULING_ADMIN` administra horarios pero lleva `patient.search` en DENY: **no puede citar a un paciente**, eso es de admisión. Lo descubrí porque el recorrido falló con «Access denied» usando la cuenta equivocada; no es una laguna, así que el recorrido pasó a comprobarlo como lo que es.
+- **Censo de camas** (`census-beds.e2e.ts`): ocupadas + disponibles = capacidad en todas las unidades, la cama sigue al paciente al trasladarlo y se suelta al alta. El censo es el número por el que se decide si cabe otro ingreso: si dice que hay cama y no la hay, alguien se queda en un pasillo.
+- **Defecto real encontrado ejecutando: dos episodios podían ocupar la misma cama.** `validateTransfer` no lo veía y no podía verlo — es lógica pura sin base de datos, y R—02 mira la línea de tiempo del episodio, no el recurso físico. Los dos tramos se abrían y cerraban impecablemente mientras el censo contaba una ocupación que no existía. Corregido con `BED_OCCUPIED`: el router averigua el ocupante y la decisión se queda en la lógica pura, con su prueba.
+- **Se consulta el tramo de estancia abierto, no `location.status`.** El estado de la cama es un espejo que se desincroniza —de hecho se desincronizaba: tras el traslado, la cama figuraba `available` mientras el censo seguía contando al segundo paciente— y un tramo sin cerrar es el hecho. Preguntar al espejo habría dejado pasar justo el caso que esto viene a impedir.
+- **959 pruebas y 154 comprobaciones E2E en catorce recorridos**, repetibles: atenciones, camas ocupadas y cupos libres vuelven a su cuenta, con **cero camas huérfanas** — ninguna marcada como ocupada por un episodio que ya no existe.
 
 ### 2026-09-05 — Recodificar las alergias que no se comprueban, y urgencias bajo prueba
 

@@ -16,7 +16,7 @@ import {
   stayMinutesByUnit,
   validateTransfer,
 } from "../clinical/encounter-transfer";
-import type { Context } from "../context";
+import type { Context, Db } from "../context";
 import { recordAuditEventSafe } from "../security/audit";
 import { requireEncounterAccess } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
@@ -151,6 +151,34 @@ const listEncounterLocationsProcedure = permissionProcedure(
  * Mismo patron que la agenda con los cambios de parrilla: quien traslada ve el
  * efecto antes de confirmarlo, y el error llega antes que el fallo.
  */
+/**
+ * Qué episodio ocupa ahora mismo una cama, si es que alguno.
+ *
+ * Se pregunta por el **tramo de estancia abierto**, no por `location.status`:
+ * el estado de la cama es un espejo que se puede desincronizar —y de hecho se
+ * desincronizaba— mientras que un tramo sin cerrar es el hecho. Preguntar al
+ * espejo dejaría pasar justo el caso que esto viene a impedir.
+ */
+async function occupantOf(
+  context: { db: Db },
+  locationId: string | null | undefined
+): Promise<string | null> {
+  if (!locationId) {
+    return null;
+  }
+  const [occupied] = await context.db
+    .select({ encounterId: encounterLocation.encounterId })
+    .from(encounterLocation)
+    .where(
+      and(
+        eq(encounterLocation.locationId, locationId),
+        isNull(encounterLocation.endedAt)
+      )
+    )
+    .limit(1);
+  return occupied?.encounterId ?? null;
+}
+
 const previewTransferProcedure = permissionProcedure(
   PERMISSIONS.ENCOUNTERS_READ
 )
@@ -186,7 +214,9 @@ const previewTransferProcedure = permissionProcedure(
             startedAt: current.startedAt,
           }
         : null,
+      destinationOccupiedBy: await occupantOf(context, input.toLocationId),
       encounterEndedAt: existing.endedAt,
+      encounterId: input.encounterId,
       encounterStatus: existing.status,
       occurredAt,
       toLocationId: input.toLocationId ?? null,
@@ -284,7 +314,9 @@ const transferEncounterProcedure = permissionProcedure(
 
     const error = validateTransfer({
       current: currentPeriod,
+      destinationOccupiedBy: await occupantOf(context, input.toLocationId),
       encounterEndedAt: existing.endedAt,
+      encounterId: input.encounterId,
       encounterStatus: existing.status,
       occurredAt,
       toLocationId: input.toLocationId ?? null,

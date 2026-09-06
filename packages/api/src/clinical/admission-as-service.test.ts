@@ -55,7 +55,9 @@ describe("R—04 · admitir no crea un tipo de episodio nuevo", () => {
     expect(
       validateTransfer({
         current: enUrgencias,
+        destinationOccupiedBy: null,
         encounterEndedAt: null,
+        encounterId: "encuentro-1",
         encounterStatus: "in-progress",
         occurredAt: AHORA,
         toLocationId: "cama-uci-01",

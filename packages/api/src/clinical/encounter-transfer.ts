@@ -38,7 +38,16 @@ export interface EncounterLocationPeriod {
 export interface TransferInput {
   /** Tramo abierto actual, si lo hay. */
   current: EncounterLocationPeriod | null;
+  /**
+   * Episodio que ocupa ahora mismo la cama de destino, si lo hay.
+   *
+   * Lo averigua el router —aquí no hay base de datos— pero la decisión vive
+   * aquí, con el resto de lo que hace coherente un traslado.
+   */
+  destinationOccupiedBy: string | null;
   encounterEndedAt: Date | null;
+  /** Episodio que se traslada. Hace falta para no confundirse consigo mismo. */
+  encounterId: string;
   encounterStatus: string;
   occurredAt: Date;
   toLocationId: string | null;
@@ -47,6 +56,7 @@ export interface TransferInput {
 
 export interface TransferError {
   code:
+    | "BED_OCCUPIED"
     | "ENCOUNTER_CLOSED"
     | "SAME_LOCATION"
     | "BEFORE_CURRENT_PERIOD"
@@ -94,6 +104,27 @@ export function validateTransfer(input: TransferInput): TransferError | null {
         message: "El paciente ya está en esa ubicación.",
       };
     }
+  }
+
+  /*
+    Dos pacientes en la misma cama. R—02 no lo veía: mira la línea de tiempo del
+    episodio, no el recurso físico, así que los dos tramos pueden abrirse y
+    cerrarse impecablemente mientras el censo cuenta una ocupación que no existe
+    —y el censo es el número por el que se decide si cabe otro ingreso—.
+
+    Se compara contra el propio episodio porque reasignarle a alguien la cama que
+    ya tiene no es un conflicto: eso lo resuelve `SAME_LOCATION`, y confundirlos
+    daría un mensaje que no explica nada.
+  */
+  if (
+    input.destinationOccupiedBy &&
+    input.destinationOccupiedBy !== input.encounterId
+  ) {
+    return {
+      code: "BED_OCCUPIED",
+      message:
+        "Esa cama ya está ocupada por otro paciente. Libérela primero o elija otra: dos episodios en la misma cama dejan el censo contando camas que no hay.",
+    };
   }
 
   return null;

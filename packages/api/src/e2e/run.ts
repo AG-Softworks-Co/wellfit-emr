@@ -1,9 +1,11 @@
 import { runAccessBoundariesScenario } from "./access-boundaries.e2e";
 import { runAdmissionAndPractitionerScenario } from "./admission-and-practitioner.e2e";
+import { runAgendaSlotsScenario } from "./agenda-slots.e2e";
 import { runAllergyCheckScenario } from "./allergy-check.e2e";
 import { runAllergyRecodingScenario } from "./allergy-recoding.e2e";
 import { runAppointmentBoundaryScenario } from "./appointment-boundary.e2e";
 import { runBillingLinkScenario } from "./billing-link.e2e";
+import { runCensusBedsScenario } from "./census-beds.e2e";
 import type { Scenario } from "./client";
 import { runClinicalJourneyScenario } from "./clinical-journey.e2e";
 import { runEmergencyTriageScenario } from "./emergency-triage.e2e";
@@ -33,6 +35,8 @@ const scenarios: (() => Promise<Scenario>)[] = [
   runAdmissionAndPractitionerScenario,
   runBillingLinkScenario,
   // Las barreras al prescribir.
+  runAgendaSlotsScenario,
+  runCensusBedsScenario,
   runAllergyCheckScenario,
   runAllergyRecodingScenario,
   runEmergencyTriageScenario,
