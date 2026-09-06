@@ -198,7 +198,7 @@ Exit code is non-zero if any check fails, so it works as a gate and not only as
 a report. Walkthroughs live in `packages/api/src/e2e/`. Add one by exporting a
 scenario and registering it in `run.ts`. Point them elsewhere with `E2E_API_URL`.
 
-Fourteen walkthroughs, **154 checks** as of this guide. **Every declared invariant
+Fifteen walkthroughs, **175 checks** as of this guide. **Every declared invariant
 — R—01 through R—10 — is now exercised against the real stack**, not only by
 tests that substitute the database or the context:
 
@@ -216,6 +216,7 @@ tests that substitute the database or the context:
 | `interaction-check` | **R—09** — no prescribing against a severe interaction unjustified |
 | `max-dose-check` | **R—10** — no prescribing above the daily ceiling unjustified |
 | `agenda-slots` | A booked slot stops being offered and the server refuses a second booking; optimistic locking rejects a stale timestamp; cancelling republishes the slot. Also the boundary: the agenda master administers schedules but **cannot book a patient** — that is admission's job |
+| `agenda-advanced` | What the agenda does when it is full: **overbooking** (reception's permission, not the agenda master's; counts the real clashes; still refuses to double-book the same patient at the same hour), **series** (previewing changes nothing, booking shares one `seriesId`, dates without a slot are reported instead of invented), the **waitlist** (no duplicate entries for the same person and site), and **schedule blocks** |
 | `census-beds` | Beds: occupied + available = capacity in every unit, the bed follows the patient on transfer and is released on discharge, and **a bed already taken cannot be assigned to a second patient** |
 | `access-boundaries` | Deny-by-default: no session, wrong role, anti-enumeration, list scope |
 
@@ -240,9 +241,12 @@ forbids deleting:
 
 Patients, encounters, orders, dispenses, returns, billing lines, diagnoses,
 procedures and availability slots all return to their starting counts. Two
-consecutive runs give 154/154, with triage
+consecutive runs give 175/175, with triage
 assessments, encounters, active allergies, occupied beds and free slots back at
-their starting counts — and **zero orphan beds**, meaning no bed left marked
+their starting counts — the block walkthrough **releases the exception it
+creates**, because blocking one day removes 168 slots from the seeded grid and
+leaving it in place would eat a day of agenda per run until the other
+walkthroughs found none — and **zero orphan beds**, meaning no bed left marked
 occupied by an encounter that no longer exists.
 
 **Assert the reason, not just the rejection.** `expectRejected` takes an

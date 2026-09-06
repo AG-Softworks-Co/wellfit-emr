@@ -1687,8 +1687,19 @@ const createExceptionProcedure = permissionProcedure(
 )
   .input(createExceptionSchema)
   .use(
+    /*
+      El alcance por sede se comprueba contra `scheduling.manage`, el mismo
+      permiso de la puerta exterior.
+
+      Decia `scheduling.overbook`, y `siteScopedProcedure` no solo comprueba la
+      sede: tambien exige el permiso que se le pasa. Como ningun rol tiene los
+      dos —el Maestro de Agenda tiene `manage` y no `overbook`; Admision, al
+      reves— **nadie podia bloquear la agenda**: ni un feriado, ni unas
+      vacaciones, ni una baja. La pantalla de Bloqueos existia y respondia
+      «Access denied» a todo el mundo.
+    */
     siteScopedProcedure(
-      PERMISSIONS.SCHEDULING_OVERBOOK,
+      PERMISSIONS.SCHEDULING_MANAGE,
       (input) => (input as { siteId: string }).siteId
     )
   )

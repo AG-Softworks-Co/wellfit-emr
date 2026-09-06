@@ -4,7 +4,7 @@ Estado de las diez reglas del modelo, con la evidencia concreta en el código.
 Cada veredicto se comprobó leyendo la implementación y ejecutando sus pruebas,
 no a partir de la intención del diseño.
 
-Última verificación: **5 de septiembre de 2026** · 959 pruebas en verde y 154
+Última verificación: **5 de septiembre de 2026** · 959 pruebas en verde y 175
 comprobaciones E2E contra la pila levantada.
 
 | Regla | Enunciado | Estado |
@@ -378,7 +378,7 @@ la confianza mal puesta que estas reglas evitan.
    agregada por sede y periodo para dirigir el trabajo de facturación.
 4. ~~**R—01, R—04 y R—05 no tienen recorrido E2E propio.**~~ Ya lo tienen. **Las
    diez invariantes se ejercen ahora contra la pila real**: sesión de verdad,
-   HTTP de verdad, escritura en `local.db`. 154 comprobaciones en catorce
+   HTTP de verdad, escritura en `local.db`. 175 comprobaciones en quince
    recorridos, repetibles.
 5. **El residuo de los recorridos está medido, no supuesto.** Una vuelta completa
    deja la base idéntica salvo cuatro tramos de estancia, dos citas canceladas y

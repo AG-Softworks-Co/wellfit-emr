@@ -53,7 +53,7 @@ listado de fármacos por el peruano (petitorio DIGEMID), no la barrera clínica.
 |---|-----------|-----------------|-------|
 | 1 | ~~**Recodificar las alergias en texto libre**~~ | Hecho. `allergy-coding.ts` propone grupos ATC y la pantalla ofrece recodificar con motivo obligatorio y revisión encadenada; lo que no es un fármaco se reclasifica en vez de forzarse. Lo que queda **no es ingeniería**: alguien tiene que revisar las alergias antiguas una por una, que es un trabajo clínico | — |
 | 2 | **Posología estructurada en las recetas anteriores** | Las 95 prescripciones previas guardan «1 tableta», que no se puede sumar, y quedan marcadas `unverifiable` con su motivo. Recodificarlas es lo que haría comprobable el historial, no solo lo nuevo | Medio |
-| 3 | **Cobertura E2E de lo que sigue sin recorrido** | Catorce recorridos y 154 comprobaciones cubren las diez invariantes, urgencias, agenda, censo de camas y los límites de acceso. Siguen sin recorrido propio: **sobrecupo y series** de agenda, la **lista de espera**, **RIPS** y el **portal del paciente** | Medio |
+| 3 | **Cobertura E2E de lo que sigue sin recorrido** | Quince recorridos y 175 comprobaciones cubren las diez invariantes, urgencias, agenda completa (cupos, sobrecupo, series, lista de espera, bloqueos), censo de camas y los límites de acceso. Siguen sin recorrido propio: **RIPS** y el **portal del paciente** | Medio |
 | 4 | **Los avisos que nadie envía** | `resolveTransport()` devuelve `null` y los trabajos `close-no-shows` y `dispatch-notifications` no están programados. La agenda promete avisar al paciente y no avisa nadie | Bajo el código, alta la decisión: falta proveedor y credenciales |
 
 ---

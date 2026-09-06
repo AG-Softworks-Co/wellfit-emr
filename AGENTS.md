@@ -205,7 +205,7 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ### 2026-09-05 — Las diez invariantes se ejercen contra la pila real
 
-- **154 comprobaciones en catorce recorridos.** Con `appointment-boundary` (R—01) y
+- **175 comprobaciones en quince recorridos.** Con `appointment-boundary` (R—01) y
   `admission-and-practitioner` (R—04 y R—05), **ninguna invariante del modelo
   queda sin recorrido E2E**. Las que faltaban estaban cubiertas solo por pruebas
   que sustituyen la base o el contexto, que es exactamente lo que dejó pasar el
@@ -291,6 +291,16 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 - **`clinical/text.ts`** es ahora el único sitio que decide cuándo dos cosas son la misma: `normalizeForComparison` y `uniqueBy`. Sustituye dos normalizadores y cuatro bucles de deduplicación que ya habían divergido. Úsalo para cualquier aviso nuevo.
 - **Recorridos E2E** en `packages/api/src/e2e/` (`cd packages/api && bun run e2e`): inician sesión de verdad, hablan HTTP contra `:3004` y escriben en `local.db` — no sustituyen nada, que es lo que `bun test` no puede hacer. **49 comprobaciones**, salida distinta de cero si algo falla, **idempotentes de verdad**: cada recorrido retira las órdenes y el paciente que creó, comprobado corriéndolo tres veces seguidas sin residuo. Necesitan la pila levantada, por eso no están en `bun test`.
 - **932 pruebas en verde**, migraciones `0015_naive_doctor_faustus`, `0016_free_tyrannus` y `0017_fantastic_avengers`. Detalle en `docs/governance/invariantes-clinicas.md` (R—08, R—09, R—10) y `MONOREPO_LOCAL_BOOT.md` §7.
+
+### 2026-09-05 — Sobrecupo, series y lista de espera, y la agenda que nadie podía bloquear
+
+- **Defecto encontrado leyendo el router y confirmado con una sonda: `createException` era inalcanzable para todo el mundo.** Exigía `scheduling.manage` en la puerta y `scheduling.overbook` en el alcance por sede —`siteScopedProcedure` no solo comprueba la sede, también exige el permiso que se le pasa— y **ningún rol tiene los dos**: el Maestro de Agenda tiene `manage`, Admisión tiene `overbook`. La pantalla `/agenda/bloqueos` existía y respondía «Acceso denegado» a todos, incluida la cuenta de administrador. No se podía registrar un feriado, unas vacaciones ni una baja. Corregido: el alcance usa `SCHEDULING_MANAGE`, igual que las otras seis procedimientos de administración de agenda.
+- **Sobrecupo** (`agenda-advanced.e2e.ts`): lo concede Admisión —quien tiene delante al paciente— y no el Maestro de Agenda, que administra la parrilla sin ver pacientes. El recorrido lo mete **sobre una hora ya ocupada por la serie**, no sobre un hueco libre: sobre un hueco no sería un sobrecupo sino una reserva normal por otra puerta, y la comprobación contaría cero cruces sin probar nada. Se verifica que cuenta los cruces (1) y que **ni con sobrecupo se cita dos veces al mismo paciente a la misma hora** — eso no es una agenda llena, es un error de registro.
+- **Series**: previsualizar no toca la agenda (si la tocara, mirar sería decidir), las fechas sin cupo se informan en vez de inventarse, y el `seriesId` viaja **en la cita** y no solo en la respuesta — sin eso no se podrían ver ni cancelar juntas, que es para lo que existe la serie.
+- **Lista de espera**: inscribir dos veces a la misma persona por lo mismo se rechaza; una lista con duplicados deja de servir para lo único que sirve, decidir a quién llamar.
+- **Dos verdes falsos míos, corregidos:** «resolver sin motivo se rechaza» pasaba con «Input validation failed» —el esquema, no la regla— y habría sobrevivido al día en que se borrara; se sustituyó por comprobar el comportamiento. Y el bloqueo se probaba a 45 días, donde la parrilla sembrada ya no llega: cero cupos afectados, cero bloqueados, y «dejan de ofrecerse» pasando sobre una lista vacía. Ahora se busca un día que **tenga** cupos.
+- **El recorrido levanta el bloqueo que crea.** No es cosmética: bloquear un día retira 168 cupos, y dejarlo puesto haría que cada ejecución se comiera un día más de agenda hasta que los otros recorridos no encontraran cupo. Un recorrido que degrada la base en la que corre acaba probando otra cosa.
+- **959 pruebas y 175 comprobaciones E2E en quince recorridos**, con los cupos volviendo exactamente a 6.902 libres, 9 reservados y 1 cancelado tras cada vuelta, y cero excepciones activas.
 
 ### 2026-09-05 — Agenda y censo bajo prueba, y dos pacientes en la misma cama
 
