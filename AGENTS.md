@@ -203,6 +203,80 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-05 — Las diez invariantes se ejercen contra la pila real
+
+- **128 comprobaciones en doce recorridos.** Con `appointment-boundary` (R—01) y
+  `admission-and-practitioner` (R—04 y R—05), **ninguna invariante del modelo
+  queda sin recorrido E2E**. Las que faltaban estaban cubiertas solo por pruebas
+  que sustituyen la base o el contexto, que es exactamente lo que dejó pasar el
+  fallo de R—06.
+- **R—01 se prueba como lo que es: parcial.** El aviso mide, no impide, y el
+  recorrido lo comprueba en los dos sentidos — que los cuatro patrones saltan y
+  dicen en qué pestaña va el dato, y que cuatro notas administrativas legítimas
+  **no** saltan. Un detector que marca de más se aprende a ignorar igual que uno
+  que no marca nada. También fija la decisión de especificidad: un analito fuera
+  de la lista declarada (`hemoglobina` a secas) no salta a propósito, y quien
+  amplíe la cobertura sabrá que está cambiando esa decisión.
+- **R—04 en una frase comprobable:** se ingresa el episodio a otra unidad con
+  clase `IMP` y **el identificador no cambia**. Cambia el nivel de atención y el
+  sitio, no la historia. `ADMISION`, `HOSPITALIZACION` e `INGRESO` se rechazan
+  como clase por la API, no solo por el tipo.
+- **R—05 contra su propio defecto:** se reserva un cupo con profesional, se
+  reagenda a un **cupo de servicio** —`practitionerId` nulo— y se comprueba que
+  la cita conserva su profesional en vez de quedarse en `NULL`. Era silencioso y
+  rompía los reportes aguas abajo. Se comprueba además que cancelar devuelve el
+  cupo a la agenda: si no, cada ejecución consumiría agenda real.
+- **Un fallo mío, no del producto:** la nota de laboratorio del recorrido decía
+  «hemoglobina 9.2», que el patrón no cubre —solo «hemoglobina glicosilada»—. El
+  recorrido marcó FALLA, se revisó el patrón antes de tocar nada y se corrigió el
+  dato de prueba, no el detector.
+- **Residuo remedido:** cuatro tramos de estancia, dos citas canceladas y las
+  actas. Las tres cosas son registro que el modelo prohíbe borrar —`appointments`
+  tampoco expone `delete`—, y las tres se declaran como comprobación dentro del
+  recorrido en vez de callarse. Todo lo demás vuelve a su cuenta inicial.
+
+### 2026-09-05 — El E2E cubre las invariantes, y encuentra que R—06 no se podía cumplir
+
+- **De 49 a 85 comprobaciones**, de 4 recorridos a 8. Los nuevos son
+  `encounter-transfer` (R—02), `medication-dispense` (R—03), `billing-link`
+  (R—06) y `access-boundaries` (límites de acceso). `cd packages/api && bun run e2e`.
+- **Por qué estas tres.** R—02, R—03 y R—06 estaban declaradas «Cumple» en
+  gobernanza y **ningún recorrido las ejercía contra la pila real**: sus pruebas
+  construyen su propio esquema o el contexto a mano. Esa diferencia no es
+  ceremonial, y R—06 lo demuestra.
+- **El hallazgo: `billing.write` era un permiso inalcanzable.**
+  `billingItems.create` exigía acceso de **escritura** al episodio, que reclama
+  `patients.write` y `encounters.write`. El rol de facturación no tiene ninguno
+  de los dos; el rol que sí los tiene no tiene `billing.write`. **Ningún rol real
+  podía facturar.** La única cuenta que lo lograba era la demo multirol del seed,
+  y como las filas de facturación del seed se escriben directas a la base, nadie
+  lo había notado. Un permiso que la matriz concede y el código hace inalcanzable
+  no es una restricción: es una incoherencia.
+- **El arreglo, acotado.** Adjuntar una línea de factura no es escribir historia
+  clínica: el alcance se comprueba ahora por **lectura** —misma sede, mismo
+  paciente autorizado— y el permiso sigue siendo `billing.write`. Verificado en
+  vivo: facturación crea, médico y admisión siguen recibiendo `FORBIDDEN`, y un
+  episodio fuera de alcance sigue respondiendo `NOT_FOUND`. `billing-items.ts` era
+  el **único** sitio del repo donde `encounterScopedProcedure` se usaba con un
+  permiso ajeno a la familia clínica; los demás emparejan permiso clínico con
+  acceso clínico y son coherentes.
+- **Dos pruebas lo fijan**, y se comprobó que fallan al revertir el arreglo: una
+  dice que facturación llega al manejador, la otra que quien no tiene
+  `billing.write` sigue sin pasar.
+- **`expectRejected` ahora acepta el motivo esperado.** Sin él, una llamada mal
+  construida se rechazaba por el esquema («Input validation failed») y la
+  comprobación pasaba en verde sin haber llegado nunca a la regla que decía
+  probar. Pasó dos veces mientras se escribían estos recorridos; las dos están
+  corregidas y el arnés ya no lo permite.
+- **Residuo medido, no supuesto.** Una ejecución completa deja la base idéntica
+  salvo dos filas de estancia —un traslado ocurrió de verdad y R—07 impide
+  borrarlo— y las actas de auditoría, que son append-only por diseño. Pacientes,
+  atenciones, órdenes, dispensaciones, devoluciones, líneas de factura,
+  diagnósticos, procedimientos y citas vuelven a su cuenta inicial. Dos vueltas
+  seguidas dan 85/85.
+- **Lo que sigue sin recorrido propio:** R—01, R—04 y R—05.
+
+
 ### 2026-09-05 — Comprobaciones clínicas al prescribir: alergia e interacción
 
 - **El hallazgo que las motiva.** El sistema aceptaba prescribir Penicilina G a un paciente con alergia a penicilina documentada, criticidad alta y reacción «anafilaxia», **sin un solo aviso**. La alergia se mostraba en la cabecera del paciente; mostrar no es comprobar.
@@ -217,6 +291,18 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 - **`clinical/text.ts`** es ahora el único sitio que decide cuándo dos cosas son la misma: `normalizeForComparison` y `uniqueBy`. Sustituye dos normalizadores y cuatro bucles de deduplicación que ya habían divergido. Úsalo para cualquier aviso nuevo.
 - **Recorridos E2E** en `packages/api/src/e2e/` (`cd packages/api && bun run e2e`): inician sesión de verdad, hablan HTTP contra `:3004` y escriben en `local.db` — no sustituyen nada, que es lo que `bun test` no puede hacer. **49 comprobaciones**, salida distinta de cero si algo falla, **idempotentes de verdad**: cada recorrido retira las órdenes y el paciente que creó, comprobado corriéndolo tres veces seguidas sin residuo. Necesitan la pila levantada, por eso no están en `bun test`.
 - **932 pruebas en verde**, migraciones `0015_naive_doctor_faustus`, `0016_free_tyrannus` y `0017_fantastic_avengers`. Detalle en `docs/governance/invariantes-clinicas.md` (R—08, R—09, R—10) y `MONOREPO_LOCAL_BOOT.md` §7.
+
+### 2026-09-05 — Recodificar las alergias que no se comprueban, y urgencias bajo prueba
+
+- **El hueco que R—08 dejó abierto a propósito.** Aquella barrera hizo lo honesto —decir «no comprobado» cuando la alergia no es cotejable— pero **decirlo no lo corrige**: la alergia sigue en la cabecera con criticidad alta y sigue sin frenar una receta. La tabla ya ponía «No — recodifique», que es peor que nada: dice qué hacer y no ofrece hacerlo.
+- **`clinical/allergy-coding.ts`** clasifica cada alergia en `checkable` / `non-drug` / `uncoded` / `inactive` y **propone** grupos ATC por parecido de texto contra el catálogo de alérgenos. Propone, **no decide**: recodificar es un acto clínico y pasa por `updateAllergy`, que exige motivo y deja revisión encadenada (R—07). Un alérgeno mal codificado es peor que uno sin codificar — el segundo se declara no comprobado, el primero bloquea el fármaco que no es y deja pasar el que sí.
+- **La raíz sin vocal final, porque el catálogo no es coherente.** De las 950 presentaciones de ciprofloxacino, las 859 del grupo sistémico `J01M` dicen «CIPROFLOXACINA» y solo las 62 del colirio `S01A` dicen «CIPROFLOXACINO». Sin cruzar esa vocal, quien escribía «ciprofloxacino» recibía como propuesta **las gotas oftálmicas y no el sistémico**: un grupo real, plausible y equivocado, que es la peor forma de fallar codificando un alérgeno. A igualdad de coincidencia manda el tamaño del grupo, por lo mismo.
+- **Un texto corto no propone nada.** Por debajo de cuatro caracteres coincide con media farmacopea, y una sugerencia que acierta poco se acepta a ciegas igual que una que acierta mucho — con la diferencia de que esa escribe un alérgeno falso.
+- **«No es un fármaco» es una respuesta, no una excusa.** Lo pidió el dato real: la base traía «Broncoespasmo ante exposición a ácaros del polvo» guardado con un CIE-10. Para un ácaro **no hay grupo ATC correcto**; forzar uno inventaría una alergia medicamentosa que nadie ha diagnosticado. Se reclasifica como `NO-FARMACOLOGICO` y deja de contarse como pendiente sin desaparecer de la historia.
+- **El aviso dejó de mentir.** Con eso, `isAllergyVerifiable` decía «No — recodifique» de un alérgeno **ya bien clasificado**. Pedir que se corrija un dato correcto entrena a ignorar el aviso, y entonces deja de avisar el que sí importa. Ahora son tres estados en la tabla y en la cabecera, no dos (`isNonDrugAllergen`).
+- **Urgencias, por fin bajo prueba.** Era el módulo con más pantalla y menos red debajo, y la cola decide **a quién se ve primero** — la decisión con más consecuencia por minuto del sistema. `emergency-triage.e2e.ts` clasifica al menos grave **primero** a propósito: si el grave llegara antes, una cola ordenada solo por hora de llegada también lo pondría delante y la prueba pasaría sin probar nada.
+- **Una expectativa mía estaba mal y la corregí contra el diseño, no al revés.** Di por hecho que empezar la atención saca al paciente de la cola. No: el tablero lo mantiene —sigue en el servicio y ocupa recurso— y lo que hace es dejar de contarlo como espera. Confundir «sigue en urgencias» con «sigue esperando» es lo que haría mentir al indicador de fuera de objetivo.
+- **956 pruebas y 128 comprobaciones E2E en doce recorridos**, corridas varias veces sin que cambien los recuentos de triajes, atenciones ni alergias activas. Recorrido también en pantalla: el panel de recodificación con sus propuestas y su motivo, y la cabecera pasando de «sin codificar» a nombrar el grupo.
 
 ### 2026-09-05 — R—10: dosis diaria máxima, y el recorrido clínico automatizado
 

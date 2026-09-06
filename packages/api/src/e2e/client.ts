@@ -114,24 +114,48 @@ export class Scenario {
     }
   }
 
-  /** Comprueba que la llamada se rechaza, y con qué código. */
+  /**
+   * Comprueba que la llamada se rechaza, con qué código y —cuando importa— por
+   * qué motivo.
+   *
+   * `because` no es adorno. Sin él, una llamada mal construida se rechazaba por
+   * el esquema («Input validation failed») y la comprobación pasaba en verde sin
+   * haber llegado nunca a la regla que decía probar: sobrevive al día que la
+   * regla desaparezca, que es lo peor que puede hacer una prueba. Pásalo siempre
+   * que el rechazo tenga un motivo concreto que defender.
+   */
   async expectRejected(
     title: string,
     expectedCode: string,
-    call: () => Promise<unknown>
+    call: () => Promise<unknown>,
+    because?: string | RegExp
   ): Promise<void> {
     try {
       await call();
       this.record(title, false, "la llamada fue ACEPTADA");
+      return;
     } catch (error) {
-      if (error instanceof RpcError && error.code === expectedCode) {
-        this.record(title, true, error.message);
+      if (!(error instanceof RpcError && error.code === expectedCode)) {
+        this.record(
+          title,
+          false,
+          `se esperaba ${expectedCode}, llegó ${(error as Error).message}`
+        );
         return;
       }
+
+      const matches =
+        because === undefined ||
+        (typeof because === "string"
+          ? error.message.includes(because)
+          : because.test(error.message));
+
       this.record(
         title,
-        false,
-        `se esperaba ${expectedCode}, llegó ${(error as Error).message}`
+        matches,
+        matches
+          ? error.message
+          : `rechazada por el motivo equivocado: se esperaba «${String(because)}» y llegó «${error.message}»`
       );
     }
   }

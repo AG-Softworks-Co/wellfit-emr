@@ -19,8 +19,13 @@ import { z } from "zod";
 import { CorrectionReasonField } from "@/components/correction-reason-field";
 import { DataTable } from "@/components/data-table";
 import { RecordHistoryDialog } from "@/components/record-history-dialog";
-import { allergenLabel, isAllergyVerifiable } from "@/lib/allergen-label";
+import {
+  allergenLabel,
+  isAllergyVerifiable,
+  isNonDrugAllergen,
+} from "@/lib/allergen-label";
 import { orpc } from "@/utils/orpc";
+import { AllergyRecodingPanel } from "./allergy-recoding-panel";
 
 const ATC_GROUP_PATTERN = /^[A-V]\d{2}[A-Z]$/;
 
@@ -169,17 +174,26 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
     },
     {
       header: "Se comprueba",
-      accessor: (row: NonNullable<typeof data>[0]) =>
-        isAllergyVerifiable(row.codeSystem) ? (
-          row.substanceCode
-        ) : (
-          // Una alergia sin codificar no se puede comparar con el ATC del
-          // medicamento. Decirlo aquí es lo que hace que la columna sirva:
-          // quien la ve sabe cuáles le cubre el sistema y cuáles no.
+      accessor: (row: NonNullable<typeof data>[0]) => {
+        if (isAllergyVerifiable(row.codeSystem)) {
+          return row.substanceCode;
+        }
+        // Un alérgeno no farmacológico tampoco coteja, pero está bien
+        // clasificado: pedir que se recodifique un dato correcto entrena a
+        // ignorar el aviso, y entonces deja de avisar el que sí importa.
+        if (isNonDrugAllergen(row.codeSystem)) {
+          return (
+            <span className="text-muted-foreground">
+              No aplica — no es fármaco
+            </span>
+          );
+        }
+        return (
           <span className="text-amber-700 dark:text-amber-500">
             No — recodifique
           </span>
-        ),
+        );
+      },
     },
     {
       header: "Crítica",
@@ -225,6 +239,13 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
 
   return (
     <div className="space-y-4">
+      {/*
+        El panel va arriba y no al final de la tabla: una alergia que no se
+        comprueba es lo primero que hay que saber al abrir esta pestaña, no una
+        nota al pie. Se pinta solo cuando hay alguna.
+      */}
+      <AllergyRecodingPanel patientId={patientId} />
+
       <div className="flex justify-end">
         <Button
           onClick={() => {

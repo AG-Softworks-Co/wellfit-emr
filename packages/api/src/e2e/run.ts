@@ -1,8 +1,16 @@
+import { runAccessBoundariesScenario } from "./access-boundaries.e2e";
+import { runAdmissionAndPractitionerScenario } from "./admission-and-practitioner.e2e";
 import { runAllergyCheckScenario } from "./allergy-check.e2e";
+import { runAllergyRecodingScenario } from "./allergy-recoding.e2e";
+import { runAppointmentBoundaryScenario } from "./appointment-boundary.e2e";
+import { runBillingLinkScenario } from "./billing-link.e2e";
 import type { Scenario } from "./client";
 import { runClinicalJourneyScenario } from "./clinical-journey.e2e";
+import { runEmergencyTriageScenario } from "./emergency-triage.e2e";
+import { runEncounterTransferScenario } from "./encounter-transfer.e2e";
 import { runInteractionCheckScenario } from "./interaction-check.e2e";
 import { runMaxDoseCheckScenario } from "./max-dose-check.e2e";
+import { runMedicationDispenseScenario } from "./medication-dispense.e2e";
 
 /**
  * Ejecuta los recorridos E2E contra la pila local levantada.
@@ -18,9 +26,20 @@ const scenarios: (() => Promise<Scenario>)[] = [
   // El recorrido completo va primero: si la admision esta rota, saberlo antes
   // de pasar veinte comprobaciones de detalle ahorra leer el informe entero.
   runClinicalJourneyScenario,
+  // Las invariantes del modelo, en el orden en que estan numeradas.
+  runAppointmentBoundaryScenario,
+  runEncounterTransferScenario,
+  runMedicationDispenseScenario,
+  runAdmissionAndPractitionerScenario,
+  runBillingLinkScenario,
+  // Las barreras al prescribir.
   runAllergyCheckScenario,
+  runAllergyRecodingScenario,
+  runEmergencyTriageScenario,
   runInteractionCheckScenario,
   runMaxDoseCheckScenario,
+  // Los limites de acceso van al final: no dependen de nada y ensucian menos.
+  runAccessBoundariesScenario,
 ];
 
 let failures = 0;

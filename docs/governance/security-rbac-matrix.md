@@ -113,6 +113,7 @@ Leyenda: **✓** = concedido por defecto en la matriz estática (`ROLE_PERMISSIO
 
 - **Denegación por defecto:** Todo lo no concedido en matriz o en `role_permission` vigente queda denegado. Códigos desconocidos → `false` (`roleHasPermissionCode`).
 - **Separación clínica vs facturación:** `reception` y `billing` no reciben `clinical_records.*` ni documentos clínicos; `billing` opera metadatos, facturación, RIPS y anexos administrativos.
+- **Alcance de las escrituras de facturación:** `billingItems.create/update/delete` exigen `billing.write` **y** acceso de *lectura* al episodio (misma sede, paciente autorizado). Adjuntar una línea de factura no es escribir historia clínica, así que no reclama `encounters.write`. Exigirlo hacía `billing.write` inalcanzable —ningún rol tiene los dos— y solo la cuenta demo multirol podía facturar; ver `R-SEC-013` en el registro de riesgos.
 - **Facturación y anexos:** `billing` tiene `attachments.read` sin `write` ni `download`.
 - **Firma:** solo `physician` y `nurse` tienen `clinical_documents.sign`. Firmar exige `patients.read` + `clinical_documents.sign`; en encuentro además `enforceSiteAccess`.
 - **PHI en lectura:** `PHI_READ_PERMISSIONS` en `authorize.ts`; `ihce.read` y `audit.read` fuera del umbral PHI estricto.

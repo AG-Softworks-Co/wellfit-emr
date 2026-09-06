@@ -13,6 +13,7 @@ import {
   matchesAllergenSearch,
   toAllergenGroups,
 } from "../clinical/atc-allergen-groups";
+import type { Db } from "../context";
 import { protectedProcedure } from "../index";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
@@ -364,7 +365,14 @@ export function invalidateAllergenGroupCache(): void {
   allergenGroupCache = null;
 }
 
-async function loadAllergenGroups(
+/**
+ * Se exporta porque la recodificacion de alergias necesita el mismo catalogo.
+ *
+ * Reconstruirlo alli daria dos agregaciones distintas del mismo dato y, sobre
+ * todo, dos caches que podrian discrepar: la pantalla propondria un grupo que
+ * el cotejo no reconoce.
+ */
+export async function loadAllergenGroups(
   db: Parameters<typeof buildAllergenGroups>[0]
 ): Promise<AllergenGroup[]> {
   if (!allergenGroupCache) {
@@ -373,9 +381,18 @@ async function loadAllergenGroups(
   return allergenGroupCache;
 }
 
-async function buildAllergenGroups(db: {
-  run: (query: unknown) => Promise<unknown>;
-}): Promise<AllergenGroup[]> {
+/**
+ * El tipo minimo que hace falta para agregar el catalogo.
+ *
+ * `Pick` sobre el cliente real en vez de una firma escrita a mano: la escrita a
+ * mano aceptaba `unknown` y dejaba de encajar con el cliente de verdad en cuanto
+ * otro router intentaba pasarlo.
+ */
+type AllergenGroupReader = Pick<Db, "run">;
+
+async function buildAllergenGroups(
+  db: AllergenGroupReader
+): Promise<AllergenGroup[]> {
   const result = (await db.run(sql.raw(ALLERGEN_GROUPS_QUERY))) as {
     rows: Record<string, unknown>[];
   };

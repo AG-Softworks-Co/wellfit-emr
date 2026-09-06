@@ -177,7 +177,7 @@ schema is behind, use the CI form, which pushes it first:
 bun run test:ci
 ```
 
-Expected as of this guide: **890 passing, 0 failing, 81 files**.
+Expected as of this guide: **934 passing, 0 failing, 82 files**.
 
 ### End-to-end walkthroughs
 
@@ -195,9 +195,66 @@ cd packages/api && bun run e2e     # another
 ```
 
 Exit code is non-zero if any check fails, so it works as a gate and not only as
-a report. Walkthroughs are idempotent — re-running does not pile up duplicates —
-and live in `packages/api/src/e2e/`. Add one by exporting a scenario and
-registering it in `run.ts`. Point them elsewhere with `E2E_API_URL`.
+a report. Walkthroughs live in `packages/api/src/e2e/`. Add one by exporting a
+scenario and registering it in `run.ts`. Point them elsewhere with `E2E_API_URL`.
+
+Twelve walkthroughs, **128 checks** as of this guide. **Every declared invariant
+— R—01 through R—10 — is now exercised against the real stack**, not only by
+tests that substitute the database or the context:
+
+| Walkthrough | Covers |
+|-------------|--------|
+| `clinical-journey` | Admission to discharge: create patient, schedule, confirm, arrival, encounter, diagnosis, correction with a reason, discharge, audit |
+| `appointment-boundary` | **R—01** — an appointment carries no clinical data. Half its checks are the opposite: legitimate administrative notes must *not* flag |
+| `encounter-transfer` | **R—02** — a transfer never closes an encounter |
+| `medication-dispense` | **R—03** — a return needs a typed clinical cause |
+| `admission-and-practitioner` | **R—04** — admitting changes the level of care, not the episode · **R—05** — rescheduling onto a service-level slot does not strip the practitioner |
+| `billing-link` | **R—06** — billing derives from the clinical act |
+| `allergy-check` | **R—08** — no prescribing against a documented allergy unjustified |
+| `allergy-recoding` | Closes the loop R—08 left open on purpose: a free-text allergy is declared unverifiable, the drug goes through, recoding it to an ATC group makes the *same* prescription get refused. Also covers the answer the real data demanded — an allergen that is not a drug (dust mites) is reclassified instead of forced into a group |
+| `emergency-triage` | Emergency: a patient triaged **I** who arrived *after* one triaged **III** comes out ahead; care cannot start on an unclassified episode, nor twice; the board keeps whoever is being seen but stops counting them as waiting |
+| `interaction-check` | **R—09** — no prescribing against a severe interaction unjustified |
+| `max-dose-check` | **R—10** — no prescribing above the daily ceiling unjustified |
+| `access-boundaries` | Deny-by-default: no session, wrong role, anti-enumeration, list scope |
+
+R—07 (immutable, auditable records) is exercised inside `clinical-journey`:
+correcting a diagnosis without a reason is refused, and the corrected record
+keeps its history.
+
+**Idempotence is measured, not assumed.** Counting rows before and after a full
+run, the database comes back identical except for three things the model itself
+forbids deleting:
+
+- **four stay-period rows** — the transfers genuinely happened (R—07),
+- **two cancelled appointments** — `appointments` exposes no `delete` either; a
+  cancelled appointment is a fact, and erasing it would leave the agenda
+  counting wrong,
+- **the audit events** — append-only by design; that is the point,
+- **resolved allergies** — `clinicalRecords` exposes no `deleteAllergy`, and
+  rightly so: a recorded allergy is clinical history (R—07). The recoding
+  walkthrough resolves the ones it creates instead. A resolved allergy takes no
+  part in any check, so the run stays repeatable; what remains is an inactive
+  record, and that is declared residue, not hidden residue.
+
+Patients, encounters, orders, dispenses, returns, billing lines, diagnoses,
+procedures and availability slots all return to their starting counts. Two
+consecutive runs give 128/128, with triage
+assessments, encounters and active allergies back at their starting counts.
+
+**Assert the reason, not just the rejection.** `expectRejected` takes an
+optional expected message. Without it a malformed call gets rejected by the
+schema («Input validation failed») and the check goes green **without ever
+reaching the rule it claims to test** — it would survive the day that rule is
+deleted. That happened twice while these walkthroughs were being written. Pass
+the reason whenever the rejection has a specific one to defend.
+
+These walkthroughs are not ceremony. `billing-link` found that **no real role
+could create a billing line**: `billingItems.create` demanded encounter *write*
+access, which needs `patients.write` and `encounters.write`; the billing role has
+neither, and the role that has them lacks `billing.write`. Only the seed's
+multi-role demo account could bill, and since the seed writes billing rows
+straight to the database, nobody had noticed. Unit tests could not have found it
+— they build the actor by hand.
 
 Lint (`bun run check` / ultracite) reports pre-existing findings across the repo
 that do not block local boot. To see only what *you* changed:

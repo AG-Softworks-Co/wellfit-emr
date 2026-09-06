@@ -18,6 +18,20 @@ export function isAllergyVerifiable(codeSystem: string): boolean {
 }
 
 /**
+ * `true` si el alergeno no es un medicamento: latex, acaros, mariscos.
+ *
+ * Se distingue de «sin codificar» porque no es lo mismo y tratarlas igual hace
+ * dano: una alergia a los acaros esta **bien clasificada**, y pedir que se
+ * recodifique un dato correcto entrena a ignorar el aviso — que es justo lo que
+ * estas comprobaciones existen para evitar. Lo que si comparten es que ninguna
+ * de las dos frena una receta; la diferencia es que en esta no hay nada que
+ * arreglar.
+ */
+export function isNonDrugAllergen(codeSystem: string): boolean {
+  return codeSystem.trim().toUpperCase() === "NO-FARMACOLOGICO";
+}
+
+/**
  * Nombre del alergeno.
  *
  * Un grupo codificado sin nombre declarado se muestra por su codigo: es

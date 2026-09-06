@@ -16,6 +16,7 @@ Documento de gobernanza para riesgos de seguridad y cumplimiento. Actualizado co
 | R-SEC-010 | Alcance por sede incompleto en nivel paciente | Medio | Media | `enforceSiteAccess` en encuentros; `user_clinical_role.site_id` en contexto | **Medio** — `requirePatientAccess` pendiente sede/org |
 | R-SEC-011 | Portal paciente con lectura amplia de registros clínicos | Alto | Media | Matriz sin `clinical_records.*` para `patient_portal` | **Alto** hasta endpoints titular dedicados |
 | R-SEC-012 | Permisos desactualizados en DB vs código | Medio | Media | Fuente de verdad en `permissions.ts`; sync pendiente | **Medio** hasta seed/sync |
+| R-SEC-013 | Permiso concedido por la matriz pero inalcanzable en el código: el rol no puede hacer su trabajo y alguien acaba usando una cuenta con más privilegios | Medio | Media — ocurrió: `billing.write` exigía además `patients.write` y `encounters.write`, que el rol de facturación no tiene; solo la cuenta demo multirol podía facturar | Alcance de escritura de facturación corregido a acceso de **lectura** al episodio (el permiso sigue siendo `billing.write`); dos pruebas en `priority-routers-scope.test.ts` lo fijan; recorrido E2E `billing-link.e2e.ts` lo ejerce con la sesión real | **Bajo** para facturación; **abierto** como clase — no hay comprobación que recorra la matriz buscando permisos inalcanzables |
 
 ## Riesgos de seguridad clínica
 

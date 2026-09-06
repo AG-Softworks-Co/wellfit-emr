@@ -9,7 +9,11 @@ import { AlertTriangle, ArrowRight, CreditCard, Phone } from "lucide-react";
 import { useState } from "react";
 
 import { PersonAvatar } from "@/components/person-avatar";
-import { allergenLabel, isAllergyVerifiable } from "@/lib/allergen-label";
+import {
+  allergenLabel,
+  isAllergyVerifiable,
+  isNonDrugAllergen,
+} from "@/lib/allergen-label";
 import { sexLabel } from "@/lib/clinical-labels";
 import { formatAge } from "@/utils/age";
 import { orpc } from "@/utils/orpc";
@@ -139,12 +143,20 @@ export function EncounterPatientHeader({
                   <AlertTriangle size={12} />
                   Alergia conocida: {allergenLabel(allergy)}
                   {allergy.reactionText ? ` (${allergy.reactionText})` : ""}
+                  {/*
+                    Tres casos, no dos. Codificada: el sistema la vigila y no
+                    hace falta decir nada. Sin codificar: se ve pero no se
+                    coteja, y callarlo dejaria creer que la vigila. No
+                    farmacologica: tampoco coteja, pero **esta bien
+                    clasificada** — pedir que se recodifique un dato correcto
+                    entrena a ignorar el aviso, y entonces deja de avisar el que
+                    si importa.
+                  */}
                   {isAllergyVerifiable(allergy.codeSystem) ? null : (
-                    // Sin codificar, esta alergia se ve pero no se coteja al
-                    // prescribir. Callarlo dejaria creer que el sistema la
-                    // vigila, que es exactamente lo que no hace.
                     <span className="font-normal opacity-80">
-                      · sin codificar: no se comprueba al prescribir
+                      {isNonDrugAllergen(allergy.codeSystem)
+                        ? " · no farmacológica"
+                        : " · sin codificar: no se comprueba al prescribir"}
                     </span>
                   )}
                 </span>

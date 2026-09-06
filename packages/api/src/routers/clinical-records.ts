@@ -13,6 +13,12 @@ import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import {
+  allergyCodingState,
+  defaultRecodeReason,
+  suggestGroups,
+  summarizeCoding,
+} from "../clinical/allergy-coding";
+import {
   changedFields,
   describeChange,
   isTransitionReason,
@@ -43,6 +49,7 @@ import {
   RIPS_TABLE_NAMES,
   validateRipsCode,
 } from "../services/rips-validation";
+import { loadAllergenGroups } from "./rips-reference";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -452,6 +459,109 @@ const listAllergiesProcedure = permissionProcedure(
         orderByDirection(allergyIntolerance.recordedAt, input.sortDirection)
       )
   );
+
+const allergyCodingReviewSchema = z.object({
+  patientId: nonEmptyStringSchema,
+});
+
+const allergyCodingReviewResponseSchema = z.object({
+  allergies: z.array(
+    z.object({
+      codeSystem: z.string(),
+      criticality: z.string().nullable(),
+      id: z.string(),
+      reactionText: z.string().nullable(),
+      state: z.enum(["checkable", "non-drug", "uncoded", "inactive"]),
+      status: z.string(),
+      substanceCode: z.string(),
+      suggestions: z.array(
+        z.object({
+          code: z.string(),
+          /** Motivo redactado para la revisión encadenada de esta recodificación. */
+          defaultReason: z.string(),
+          label: z.string().nullable(),
+          matchedSubstance: z.string().nullable(),
+          reason: z.string(),
+        })
+      ),
+    })
+  ),
+  summary: z.object({
+    checkable: z.number(),
+    nonDrug: z.number(),
+    uncoded: z.number(),
+  }),
+});
+
+/**
+ * Qué alergias del paciente se pueden cotejar al prescribir, y cuáles no.
+ *
+ * R—08 dejó constancia honesta de lo que no se comprueba, pero dejar constancia
+ * no lo corrige: una alergia en texto libre —o codificada contra CIE-10, que
+ * pasa— sigue apareciendo en la cabecera con su criticidad alta y sigue sin
+ * poder frenar una receta. Esta consulta es la que hace visible ese hueco y
+ * ofrece el camino para cerrarlo.
+ *
+ * **Propone, no decide.** Las sugerencias salen de parecidos de texto contra el
+ * catálogo de alérgenos; recodificar es un acto clínico y lo confirma una
+ * persona, por `updateAllergy`, que exige motivo y deja revisión encadenada. Un
+ * alérgeno mal codificado es peor que uno sin codificar: el segundo se declara
+ * no comprobado, el primero bloquea el fármaco que no es y deja pasar el que sí.
+ */
+const allergyCodingReviewProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .input(allergyCodingReviewSchema)
+  .use(
+    patientScopedProcedure(
+      PERMISSIONS.CLINICAL_RECORDS_READ,
+      (input) => (input as z.infer<typeof allergyCodingReviewSchema>).patientId
+    )
+  )
+  .output(allergyCodingReviewResponseSchema)
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select()
+      .from(allergyIntolerance)
+      .where(eq(allergyIntolerance.patientId, input.patientId))
+      .orderBy(desc(allergyIntolerance.recordedAt));
+
+    // El catalogo se carga una vez, no una por alergia: son 234 grupos con sus
+    // sustancias, y agregarlo por fila convertiria una pantalla en una espera.
+    const groups = await loadAllergenGroups(context.db);
+
+    return {
+      allergies: rows.map((allergy) => {
+        const state = allergyCodingState(allergy);
+        const needsCoding = state === "uncoded";
+        return {
+          codeSystem: allergy.codeSystem,
+          criticality: allergy.criticality,
+          id: allergy.id,
+          reactionText: allergy.reactionText,
+          state,
+          status: allergy.status,
+          substanceCode: allergy.substanceCode,
+          // El motivo viaja con cada propuesta y no con la alergia: cada grupo
+          // produce un motivo distinto, y armarlo en la pantalla dejaria la
+          // redaccion de un dato de historia clinica en dos sitios.
+          suggestions: needsCoding
+            ? suggestGroups(allergy.substanceCode, groups).map(
+                (suggestion) => ({
+                  ...suggestion,
+                  defaultReason: defaultRecodeReason(
+                    allergy.substanceCode,
+                    allergy.codeSystem,
+                    suggestion.code
+                  ),
+                })
+              )
+            : [],
+        };
+      }),
+      summary: summarizeCoding(rows),
+    };
+  });
 
 const createObservationProcedure = permissionProcedure(
   PERMISSIONS.CLINICAL_RECORDS_WRITE
@@ -1019,6 +1129,7 @@ const recordHistoryProcedure = permissionProcedure(
   });
 
 export interface ClinicalRecordsRouter extends Record<string, AnyRouter> {
+  allergyCodingReview: typeof allergyCodingReviewProcedure;
   createAllergy: typeof createAllergyProcedure;
   createDiagnosis: typeof createDiagnosisProcedure;
   createObservation: typeof createObservationProcedure;
@@ -1039,6 +1150,7 @@ export const clinicalRecordsRouter: ClinicalRecordsRouter = {
   createDiagnosis: createDiagnosisProcedure,
   createObservation: createObservationProcedure,
   createProcedure: createProcedureProcedure,
+  allergyCodingReview: allergyCodingReviewProcedure,
   listAllergies: listAllergiesProcedure,
   listDiagnoses: listDiagnosesProcedure,
   listObservations: listObservationsProcedure,

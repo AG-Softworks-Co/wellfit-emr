@@ -25,10 +25,7 @@ import {
   requireEncounterListScope,
 } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
-import {
-  encounterScopedProcedure,
-  permissionProcedure,
-} from "../security/procedures";
+import { permissionProcedure } from "../security/procedures";
 
 const nonEmptyStringSchema = z.string().min(1);
 const moneySchema = z.string().regex(/^\d+(\.\d{1,2})?$/, {
@@ -215,18 +212,36 @@ async function assertActLink(
   }
 }
 
+/**
+ * Alcance de una escritura de facturacion.
+ *
+ * Se exige acceso de **lectura** al episodio, no de escritura. Adjuntar una
+ * linea de factura no es escribir historia clinica: el alcance dice *que*
+ * episodio se puede tocar —misma sede, mismo paciente autorizado—, y para eso
+ * basta con poder verlo.
+ *
+ * Antes se exigia acceso de escritura, y eso hacia el permiso `billing.write`
+ * inalcanzable: quien factura no tiene `patients.write` ni `encounters.write`, y
+ * quien los tiene no tiene `billing.write`. Ningun rol real podia facturar; la
+ * unica cuenta que lo lograba era la demo multirol del seed, y las filas de
+ * facturacion del seed se escriben directas a la base, asi que nadie lo noto.
+ * Lo encontro el recorrido E2E de R—06.
+ */
+async function requireBillingScope(
+  context: AuthenticatedContext,
+  encounterId: string
+): Promise<void> {
+  await requireEncounterAccess(context, encounterId, "read");
+}
+
 const createBillingItemProcedure = permissionProcedure(
   PERMISSIONS.BILLING_WRITE
 )
   .input(createBillingItemSchema)
-  .use(
-    encounterScopedProcedure(
-      PERMISSIONS.BILLING_WRITE,
-      (input) => (input as z.infer<typeof createBillingItemSchema>).encounterId
-    )
-  )
   .output(billingItemSchema)
   .handler(async ({ context, input }) => {
+    await requireBillingScope(context, input.encounterId);
+
     const [foundEncounter] = await context.db
       .select({ encounterType: encounter.encounterType })
       .from(encounter)
@@ -301,9 +316,9 @@ const updateBillingItemProcedure = permissionProcedure(
       });
     }
 
-    await requireEncounterAccess(context, existing.encounterId, "write");
+    await requireBillingScope(context, existing.encounterId);
     if (values.encounterId !== existing.encounterId) {
-      await requireEncounterAccess(context, values.encounterId, "write");
+      await requireBillingScope(context, values.encounterId);
     }
 
     const [foundEncounter] = await context.db
@@ -444,7 +459,7 @@ const deleteBillingItemProcedure = permissionProcedure(
       });
     }
 
-    await requireEncounterAccess(context, existing.encounterId, "write");
+    await requireBillingScope(context, existing.encounterId);
 
     await context.db.delete(billingItem).where(eq(billingItem.id, input.id));
 

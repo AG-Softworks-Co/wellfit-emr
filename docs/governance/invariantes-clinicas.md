@@ -4,7 +4,7 @@ Estado de las diez reglas del modelo, con la evidencia concreta en el código.
 Cada veredicto se comprobó leyendo la implementación y ejecutando sus pruebas,
 no a partir de la intención del diseño.
 
-Última verificación: **5 de septiembre de 2026** · 932 pruebas en verde y 49
+Última verificación: **5 de septiembre de 2026** · 956 pruebas en verde y 128
 comprobaciones E2E contra la pila levantada.
 
 | Regla | Enunciado | Estado |
@@ -23,6 +23,14 @@ comprobaciones E2E contra la pila levantada.
 ---
 
 ## R—01 · Una cita no contiene datos clínicos — Parcial
+
+**Ejercida contra la pila real:** `packages/api/src/e2e/appointment-boundary.e2e.ts`
+(8 comprobaciones). El recorrido la trata como lo que es —parcial—: comprueba
+que la frontera **se mide**, no que se impida. La mitad de sus comprobaciones son
+de lo contrario: que cuatro notas administrativas legítimas **no** salten, y que
+un analito fuera de la lista declarada tampoco lo haga. Un detector que marca de
+más se aprende a ignorar igual que uno que no marca nada, y entonces la medición
+deja de medir.
 
 **Qué hay.** La frontera está declarada y es medible. El campo se llama «Nota
 administrativa», la sección que lo contiene ya no se llama «Observaciones»
@@ -47,6 +55,12 @@ mide, no se impone.
 
 ## R—02 · Un traslado nunca cierra un episodio — Cumple
 
+**Ejercida contra la pila real** desde el 5 de septiembre:
+`packages/api/src/e2e/encounter-transfer.e2e.ts` (12 comprobaciones). Hasta
+entonces solo la fijaba una prueba de integración que construye su propio
+esquema y llama a la función directamente; el recorrido pasa por HTTP, por la
+sesión, por la autorización por sede y por la transacción de verdad.
+
 Traslado y alta son operaciones distintas, con validaciones distintas y nombres
 distintos. `validateTransfer` rechaza operar sobre un episodio cerrado, y la
 única operación autorizada a escribir `ended_at` es el alta.
@@ -61,6 +75,11 @@ abierto.
 - `packages/api/src/routers/discharge.ts`
 
 ## R—03 · Una devolución exige causa clínica tipificada — Cumple
+
+**Ejercida contra la pila real:** `packages/api/src/e2e/medication-dispense.e2e.ts`
+(8 comprobaciones). Comprueba lo que la prueba de lógica pura no puede: que el
+catálogo que **sirve la API** es el mismo que declara el YAML, y que el rechazo
+llega hasta quien devuelve.
 
 El catálogo `medication-return-reasons.v0.yaml` declara ocho causas clínicas y
 `policy: NO_ADMINISTRATIVE_CAUSE`. El cargador rechaza al arrancar cualquier
@@ -80,6 +99,13 @@ justo la presión que produce devoluciones administrativas.
 
 ## R—04 · La admisión es un servicio, no un tipo de episodio — Cumple
 
+**Ejercida contra la pila real:** `packages/api/src/e2e/admission-and-practitioner.e2e.ts`
+(11 comprobaciones, compartidas con R—05). Ingresa un episodio a otra unidad con
+clase `IMP` y comprueba que **el identificador del episodio no cambia**: cambia
+el nivel de atención y el sitio, no la historia. Y que `ADMISION`,
+`HOSPITALIZACION` e `INGRESO` se rechazan como clase por la API, no solo por el
+tipo.
+
 El episodio lleva `encounterClass` FHIR (AMB/EMER/IMP/OBSENC) y `serviceUnitId`
 por separado, así que hospitalizar no crea un episodio de otra naturaleza: es
 un traslado a una unidad con otro nivel de atención, sobre el mismo episodio.
@@ -95,6 +121,12 @@ traslado cerrara uno habría que cambiar el tipo, no solo la implementación.
 
 ## R—05 · El profesional es independiente de la cita — Cumple
 
+**Ejercida contra la pila real** en el mismo recorrido que R—04, y contra el
+defecto que la invariante registra: reserva un cupo con profesional, reagenda a
+un **cupo de servicio** —`practitionerId` nulo— y comprueba que la cita conserva
+su profesional en vez de quedarse en `NULL`. También que cancelar devuelve el
+cupo a la agenda: si no lo hiciera, cada ejecución consumiría agenda real.
+
 `resolveReschedulePractitionerId` arrastra el profesional actual al reagendar
 en lugar de dejar que un cupo de servicio —cuyo `practitionerId` es nulo—
 escriba NULL en la cita. Ese defecto existía y era silencioso: la cita quedaba
@@ -104,6 +136,22 @@ sin profesional y rompía la generación de reportes aguas abajo.
 - `packages/api/src/routers/scheduling.ts`
 
 ## R—06 · La facturación se deriva del acto clínico — Cumple
+
+**Ejercida contra la pila real:** `packages/api/src/e2e/billing-link.e2e.ts`
+(8 comprobaciones), con dos sesiones distintas —el médico lee la historia, el
+facturador crea la línea— porque esa separación es parte de la regla.
+
+**El recorrido encontró que la regla no se podía cumplir.** `billingItems.create`
+exigía acceso de **escritura** al episodio, que reclama `patients.write` y
+`encounters.write`. El rol de facturación no tiene ninguno de los dos; el rol que
+sí los tiene no tiene `billing.write`. **Ningún rol real podía facturar**: lo
+único que lo lograba era la cuenta demo multirol del seed, y como las filas de
+facturación del seed se escriben directas a la base, nadie lo había notado.
+Adjuntar una línea de factura no es escribir historia clínica: el alcance ahora
+se comprueba por **lectura** —misma sede, mismo paciente autorizado— y el
+permiso sigue siendo `billing.write`. Fijado por dos pruebas en
+`priority-routers-scope.test.ts`: una comprueba que facturación llega al
+manejador, la otra que quien no tiene `billing.write` sigue sin pasar.
 
 **Corrección a una versión anterior de este documento.** Se afirmó aquí que los
 ítems «no se derivan de diagnósticos, procedimientos ni dispensaciones». Era
@@ -328,3 +376,11 @@ la confianza mal puesta que estas reglas evitan.
    nacer con su cadena.
 3. **R—06**: la conciliación señala discrepancias por episodio; falta una vista
    agregada por sede y periodo para dirigir el trabajo de facturación.
+4. ~~**R—01, R—04 y R—05 no tienen recorrido E2E propio.**~~ Ya lo tienen. **Las
+   diez invariantes se ejercen ahora contra la pila real**: sesión de verdad,
+   HTTP de verdad, escritura en `local.db`. 128 comprobaciones en doce
+   recorridos, repetibles.
+5. **El residuo de los recorridos está medido, no supuesto.** Una vuelta completa
+   deja la base idéntica salvo cuatro tramos de estancia, dos citas canceladas y
+   las actas de auditoría — las tres cosas son registro legítimo que el propio
+   modelo prohíbe borrar. Todo lo demás vuelve a su cuenta inicial.
