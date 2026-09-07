@@ -179,6 +179,14 @@ export const scheduleException = sqliteTable(
     startAt: requiredTimestamp("start_at"),
     endAt: requiredTimestamp("end_at"),
     reason: text("reason").notNull(),
+    /**
+     * Agrupa las excepciones creadas de una vez: las ocurrencias de un bloqueo
+     * recurrente, o los feriados de un ano. Permite liberarlas juntas y
+     * mostrarlas como una sola cosa en vez de como cincuenta bloqueos sueltos.
+     */
+    seriesId: text("series_id"),
+    /** Frase que describe la repeticion: «Cada semana, viernes, de 15:00 a 16:00». */
+    recurrenceLabel: text("recurrence_label"),
     /** Citas afectadas y slots bloqueados al aplicar la excepcion. */
     affectedAppointments: integer("affected_appointments").notNull().default(0),
     blockedSlots: integer("blocked_slots").notNull().default(0),
@@ -197,6 +205,7 @@ export const scheduleException = sqliteTable(
       table.startAt
     ),
     index("schedule_exception_status_idx").on(table.status, table.startAt),
+    index("schedule_exception_series_idx").on(table.seriesId),
   ]
 );
 

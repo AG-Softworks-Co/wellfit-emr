@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Flag,
   Info,
   Loader2,
   Lock,
@@ -64,6 +65,7 @@ import {
   type CalendarSlot,
   type DraftRange,
 } from "./-components/block-calendar";
+import { HolidayDialog } from "./-components/holiday-dialog";
 import { RescheduleDialog } from "./-components/reschedule-dialog";
 
 export const Route = createFileRoute("/_authenticated/agenda/bloqueos")({
@@ -72,6 +74,8 @@ export const Route = createFileRoute("/_authenticated/agenda/bloqueos")({
 });
 
 type ViewMode = "week" | "month";
+/** Cómo se repite un bloqueo: cada N semanas, o el mismo ordinal cada mes. */
+type Cadence = "weekly" | "monthly";
 type ScopeMode = "practitioner" | "site";
 type AffectedAction = "reschedule" | "cancel";
 type ExceptionType =
@@ -93,6 +97,17 @@ interface AffectedAppointment {
   reason: string;
   scheduledAt: Date;
   status: string;
+}
+
+/**
+ * Último día del mes que queda N meses después del de `from`.
+ *
+ * Es el final de una repetición mensual contada en meses del calendario:
+ * «durante 4 meses» desde el 6 de septiembre termina el 31 de diciembre, y así
+ * caben exactamente cuatro ocurrencias —una por mes— y no cinco.
+ */
+function endOfMonthsAhead(from: Date, months: number): Date {
+  return new Date(from.getFullYear(), from.getMonth() + months + 1, 0);
 }
 
 function defaultDraft(day: Date): DraftRange {
@@ -191,6 +206,8 @@ function ExceptionsPage() {
   const [reason, setReason] = useState("");
   const [repeat, setRepeat] = useState(false);
   const [repeatWeeks, setRepeatWeeks] = useState(4);
+  const [cadence, setCadence] = useState<Cadence>("weekly");
+  const [holidaysOpen, setHolidaysOpen] = useState(false);
   const [affectedAction, setAffectedAction] =
     useState<AffectedAction>("reschedule");
 
@@ -270,17 +287,69 @@ function ExceptionsPage() {
       }));
   }, [allExceptions, rangeStart, rangeEnd, practitionerId]);
 
-  // ── Ocurrencias del bloqueo (una por semana si se repite) ────────────────
+  /*
+    Ocurrencias del bloqueo.
+
+    Cuando se repite, las calcula el servidor: es el mismo módulo que las va a
+    materializar, así que lo que se enseña aquí y lo que se guarda no pueden
+    separarse. Antes se calculaban aquí sumando semanas, y con la cadencia
+    mensual —«el primer lunes de cada mes»— eso ya no vale.
+  */
+  const recurringInput = useMemo(() => {
+    if (!(draft && repeat && siteId)) {
+      return null;
+    }
+    /*
+      El campo dice «durante N», y N son semanas o meses según la cadencia. En
+      la mensual no vale multiplicar por 31: sobraban días del mes siguiente
+      y «durante 4 meses» daba cinco bloqueos. Se cuenta por meses del
+      calendario y se termina al cerrar el último.
+    */
+    const until =
+      cadence === "monthly"
+        ? endOfMonthsAhead(draft.startAt, repeatWeeks - 1)
+        : addDays(draft.startAt, (repeatWeeks - 1) * 7);
+    return {
+      cadence,
+      endTime: formatTime(draft.endAt),
+      fromDate: toDateInput(draft.startAt),
+      siteId,
+      startTime: formatTime(draft.startAt),
+      untilDate: toDateInput(until),
+      weekOfMonth: Math.floor((draft.startAt.getDate() - 1) / 7) + 1,
+      weekdays: [draft.startAt.getDay()],
+    };
+  }, [cadence, draft, repeat, repeatWeeks, siteId]);
+
+  const recurringPreview = useQuery({
+    ...orpc.scheduling.previewRecurringBlock.queryOptions({
+      input: recurringInput ?? {
+        cadence: "weekly" as const,
+        endTime: "09:00",
+        fromDate: "2026-01-01",
+        siteId: "",
+        startTime: "08:00",
+        untilDate: "2026-01-01",
+        weekdays: [1],
+      },
+    }),
+    enabled: recurringInput !== null && panelOpen,
+    retry: false,
+    meta: { suppressAccessDeniedToast: true },
+  });
+
   const occurrences = useMemo<DraftRange[]>(() => {
     if (!draft) {
       return [];
     }
-    const total = repeat ? repeatWeeks : 1;
-    return Array.from({ length: total }, (_, index) => ({
-      startAt: addDays(draft.startAt, index * 7),
-      endAt: addDays(draft.endAt, index * 7),
+    if (!repeat) {
+      return [{ startAt: draft.startAt, endAt: draft.endAt }];
+    }
+    return (recurringPreview.data?.occurrences ?? []).map((occurrence) => ({
+      startAt: new Date(occurrence.startAt),
+      endAt: new Date(occurrence.endAt),
     }));
-  }, [draft, repeat, repeatWeeks]);
+  }, [draft, recurringPreview.data, repeat]);
 
   const scopedPractitionerId =
     scope === "practitioner" && practitionerId ? practitionerId : null;
@@ -331,6 +400,7 @@ function ExceptionsPage() {
     setReason("");
     setRepeat(false);
     setRepeatWeeks(4);
+    setCadence("weekly");
     setAffectedAction("reschedule");
     setReviewOpen(false);
   };
@@ -339,6 +409,27 @@ function ExceptionsPage() {
     ...orpc.scheduling.createException.mutationOptions(),
     onError: (error) => {
       toast.error(error.message || "No fue posible aplicar el bloqueo.");
+    },
+  });
+
+  const recurringMutation = useMutation({
+    ...orpc.scheduling.createRecurringBlock.mutationOptions(),
+    onError: (error) => {
+      toast.error(error.message || "No fue posible aplicar la repetición.");
+    },
+  });
+
+  const releaseSeriesMutation = useMutation({
+    ...orpc.scheduling.releaseExceptionSeries.mutationOptions(),
+    onError: (error) => {
+      toast.error(error.message || "No fue posible liberar la serie.");
+    },
+    onSuccess: (result) => {
+      toast.success(
+        `Serie liberada — ${result.releasedBlocks} bloqueos y ${result.releasedSlots} cupos activos.`
+      );
+      setDetailId(null);
+      invalidate();
     },
   });
 
@@ -357,24 +448,47 @@ function ExceptionsPage() {
     },
   });
 
+  /*
+    Un bloqueo que se repite se crea de una vez, no en un bucle de llamadas.
+
+    Antes se llamaba a `createException` una vez por semana desde el navegador:
+    si la tercera fallaba, quedaban dos bloqueos sueltos y ninguna forma de
+    saber que pertenecían a la misma cosa. Ahora el servidor las escribe bajo
+    una sola transacción y les pone un identificador de serie, que es lo que
+    permite deshacerlas juntas.
+  */
   const applyBlocks = async () => {
-    let blocked = 0;
-    let cancelled = 0;
-    for (const range of occurrences) {
-      const result = await createMutation.mutateAsync({
-        siteId,
-        practitionerId: scopedPractitionerId,
-        exceptionType,
-        startAt: range.startAt,
-        endAt: range.endAt,
-        reason: reason.trim(),
+    if (repeat && recurringInput) {
+      const result = await recurringMutation.mutateAsync({
+        ...recurringInput,
         cancelAffectedAppointments: affectedAction === "cancel",
+        exceptionType,
+        practitionerId: scopedPractitionerId,
+        reason: reason.trim(),
       });
-      blocked += result.blockedSlots;
-      cancelled += result.cancelledAppointments;
+      toast.success(
+        `${result.createdBlocks} bloqueo(s) aplicado(s) — ${result.blockedSlots} cupos bloqueados, ${result.cancelledAppointments} citas canceladas.`
+      );
+      resetDraft();
+      invalidate();
+      return;
     }
+
+    const range = occurrences[0];
+    if (!range) {
+      return;
+    }
+    const result = await createMutation.mutateAsync({
+      siteId,
+      practitionerId: scopedPractitionerId,
+      exceptionType,
+      startAt: range.startAt,
+      endAt: range.endAt,
+      reason: reason.trim(),
+      cancelAffectedAppointments: affectedAction === "cancel",
+    });
     toast.success(
-      `${occurrences.length} bloqueo(s) aplicado(s) — ${blocked} cupos bloqueados, ${cancelled} citas canceladas.`
+      `Bloqueo aplicado — ${result.blockedSlots} cupos bloqueados, ${result.cancelledAppointments} citas canceladas.`
     );
     resetDraft();
     invalidate();
@@ -414,7 +528,8 @@ function ExceptionsPage() {
     rangeValid &&
     reason.trim().length > 0 &&
     !blockingOnReschedule &&
-    !createMutation.isPending;
+    !(createMutation.isPending || recurringMutation.isPending) &&
+    (!repeat || occurrences.length > 0);
 
   const draftDate = draft ? toDateInput(draft.startAt) : "";
 
@@ -446,10 +561,22 @@ function ExceptionsPage() {
       <PageHeader
         actions={
           canManage ? (
-            <Button onClick={openPanel} size="sm" type="button">
-              <Plus className="mr-1.5" size={16} />
-              Nuevo bloqueo
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                disabled={!siteId}
+                onClick={() => setHolidaysOpen(true)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <Flag className="mr-1.5" size={16} />
+                Feriados nacionales
+              </Button>
+              <Button onClick={openPanel} size="sm" type="button">
+                <Plus className="mr-1.5" size={16} />
+                Nuevo bloqueo
+              </Button>
+            </div>
           ) : undefined
         }
         breadcrumbs={[{ label: "Maestro de Agenda" }, { label: "Bloqueos" }]}
@@ -743,9 +870,44 @@ function ExceptionsPage() {
                       Repetir bloqueo
                     </label>
                     {repeat && (
+                      <div className="space-y-2 pl-6">
+                        <Select
+                          onValueChange={(value) =>
+                            setCadence(value as Cadence)
+                          }
+                          value={cadence}
+                        >
+                          <SelectTrigger className="h-8" id="block-cadence">
+                            <SelectValue>
+                              {(value) =>
+                                value === "monthly"
+                                  ? "Cada mes, el mismo día de la semana"
+                                  : "Cada semana"
+                              }
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="weekly">Cada semana</SelectItem>
+                            <SelectItem value="monthly">
+                              Cada mes, el mismo día de la semana
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <p className="text-muted-foreground text-xs">
+                          {recurringPreview.isLoading
+                            ? "Calculando las fechas..."
+                            : (recurringPreview.data?.description ??
+                              "Elija fecha y horas para ver la repetición.")}
+                          {occurrences.length > 0
+                            ? ` · ${occurrences.length} ocurrencia(s)`
+                            : ""}
+                        </p>
+                      </div>
+                    )}
+                    {repeat && (
                       <div className="flex items-center gap-2 pl-6">
                         <span className="text-muted-foreground text-xs">
-                          Cada semana durante
+                          Durante
                         </span>
                         <Input
                           className="h-8 w-16"
@@ -766,7 +928,7 @@ function ExceptionsPage() {
                           value={repeatWeeks}
                         />
                         <span className="text-muted-foreground text-xs">
-                          semanas
+                          {cadence === "monthly" ? "meses" : "semanas"}
                         </span>
                       </div>
                     )}
@@ -982,6 +1144,9 @@ function ExceptionsPage() {
                 label="Estado"
                 value={detail.status === "active" ? "Activo" : "Liberado"}
               />
+              {detail.recurrenceLabel && (
+                <DetailRow label="Repetición" value={detail.recurrenceLabel} />
+              )}
             </dl>
           )}
           <div className="flex justify-end gap-2">
@@ -998,6 +1163,24 @@ function ExceptionsPage() {
             >
               Ver en calendario
             </Button>
+            {detail?.seriesId && (
+              <Button
+                disabled={
+                  !canManage ||
+                  detail.status !== "active" ||
+                  releaseSeriesMutation.isPending
+                }
+                onClick={() =>
+                  detail.seriesId &&
+                  releaseSeriesMutation.mutate({ seriesId: detail.seriesId })
+                }
+                type="button"
+                variant="outline"
+              >
+                <LockOpen className="mr-1.5" size={14} />
+                Liberar toda la serie
+              </Button>
+            )}
             <Button
               className="bg-red-600 text-white hover:bg-red-700"
               disabled={!canManage || detail?.status !== "active"}
@@ -1093,6 +1276,14 @@ function ExceptionsPage() {
         onOpenChange={(open) => !open && setPendingRelease(null)}
         open={pendingRelease !== null}
         title="¿Liberar este bloqueo?"
+      />
+
+      <HolidayDialog
+        canManage={canManage}
+        onApplied={invalidate}
+        onOpenChange={setHolidaysOpen}
+        open={holidaysOpen}
+        siteId={siteId}
       />
     </div>
   );

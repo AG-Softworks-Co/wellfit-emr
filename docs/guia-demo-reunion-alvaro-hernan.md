@@ -77,6 +77,8 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - Gestión de pacientes, contactos, identificadores, cobertura y detección de duplicados.
 - Maestro de agenda con parrillas, múltiples turnos, buffers, cupos, bloqueos, impacto y calendario.
 - Edición de parrillas ya publicadas con alcance del cambio, vista previa del impacto y protección de las citas existentes; una parrilla no puede cruzarse con otra del mismo profesional.
+- Calendario oficial de feriados de Perú y Colombia —incluidos los móviles de Semana Santa y los que la ley Emiliani corre al lunes— aplicable a un año entero de una vez.
+- Bloqueos recurrentes semanales o mensuales por ordinal («el primer lunes de cada mes»), creados en una sola transacción y deshacibles como serie.
 - Agenda de admisión día/semana/mes/lista, filtros, estados, reprogramación, cancelación y sobrecupo controlado.
 - Lista de espera y ofrecimiento de cupos liberados.
 - Series de citas y clasificación primera vez/control.
@@ -93,7 +95,7 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - El portal del paciente todavía no tiene endpoints de titular completos.
 - FHIR R4/IHCE interoperable completo sigue siendo una brecha crítica; no debe presentarse como terminado.
 - La firma clínica usa hash, IP y agente de usuario; falta certificado digital y timestamp externo.
-- No hay feriados nacionales precargados: cada uno se bloquea a mano. Tampoco hay bloqueos recurrentes («reunión clínica todos los viernes»); las excepciones son de una sola vez.
+- Los feriados se aplican sede por sede: una institución con cinco sedes repite la operación cinco veces.
 - El cruce de horarios se valida por profesional, no por consultorio: el sistema aún no impide que dos médicos ocupen la misma sala.
 - Los anexos binarios requieren RustFS/S3. El ciclo de agenda y atención funciona sin Docker; documentos/adjuntos sí necesitan el almacenamiento configurado.
 
@@ -102,8 +104,10 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - Rama: `feat/maestro-parrilla-en-linea-actual`
 - Commit verificado: `39d096f`
 - Migraciones: correctas
-- Pruebas ejecutadas localmente: **977 aprobadas, 0 fallos**
+- Pruebas ejecutadas localmente: **1.027 aprobadas, 0 fallos**
+- Recorridos E2E contra la pila levantada: **200 comprobaciones, todo verde**
 - Auditoría del editor de parrilla: [`maestro-parrilla-qa.md`](maestro-parrilla-qa.md)
+- Feriados y bloqueos recurrentes: [`agenda-feriados-y-bloqueos-recurrentes.md`](agenda-feriados-y-bloqueos-recurrentes.md)
 - Dataset actual: 10 pacientes, 22 citas, 22 atenciones, 20 profesionales, 2 parrillas, 1.625 cupos y 7 bloqueos
 - Web y API verificadas con HTTP 200
 - Acceso real verificado para Administrador, Maestro de Agenda, Admisión, Médico, Enfermería, Facturación, Auditoría, Seguridad y Soporte

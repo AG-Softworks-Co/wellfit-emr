@@ -159,11 +159,9 @@ misma parrilla:
 
 Ninguno de estos es un defecto de lo construido; son piezas que no existen.
 
-- **Feriados nacionales precargados.** Hoy cada feriado se bloquea a mano.
-  Perú tiene ~12 al año y Colombia ~18; un HIS profesional los trae y los aplica
-  a todas las parrillas de una vez.
-- **Bloqueos recurrentes.** «Reunión clínica todos los viernes de 15:00 a 16:00»
-  hay que crearla semana a semana: las excepciones son de una sola vez.
+- ~~**Feriados nacionales precargados**~~ y ~~**bloqueos recurrentes**~~ —
+  resueltos, con calendario oficial de Perú y Colombia y repetición semanal o
+  mensual por ordinal: [`agenda-feriados-y-bloqueos-recurrentes.md`](agenda-feriados-y-bloqueos-recurrentes.md).
 - **Vista de mes y de lista.** El mockup las muestra; solo están Día y Semana.
 - **Copiar semana.** En el diseño, no implementado.
 - **Cupos reservados por tipo.** Un HIS suele reservar una parte de la agenda

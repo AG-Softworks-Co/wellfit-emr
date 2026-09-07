@@ -41,6 +41,13 @@ import {
   patientHasOverlap,
 } from "../scheduling/appointment-lifecycle";
 import {
+  describeRecurringBlock,
+  expandRecurringBlock,
+  RecurringBlockError,
+  type RecurringBlockInput,
+} from "../scheduling/exception-recurrence";
+import { holidaysForYear } from "../scheduling/holidays";
+import {
   DEFAULT_NO_SHOW_GRACE_MINUTES,
   selectNoShowAppointments,
 } from "../scheduling/no-show";
@@ -219,6 +226,8 @@ const exceptionSchema = z.object({
   affectedAppointments: z.number(),
   blockedSlots: z.number(),
   status: z.string(),
+  seriesId: z.string().nullable(),
+  recurrenceLabel: z.string().nullable(),
   releasedAt: z.date().nullable(),
   createdAt: z.date(),
 });
@@ -2248,6 +2257,608 @@ const releaseExceptionProcedure = permissionProcedure(
     });
 
     return { id: input.id, releasedSlots: released };
+  });
+
+/*
+  Bloqueos que se crean de a muchos: los feriados de un ano y las ocurrencias
+  de un bloqueo recurrente.
+
+  Los dos hacen lo mismo que `createException` —insertar la excepcion, cancelar
+  las citas que estorban y marcar los cupos como bloqueados— pero decenas de
+  veces y bajo una sola transaccion. Comparten `seriesId` para poder liberarse
+  juntos: quien pone los dieciocho feriados de Colombia tiene que poder
+  quitarlos de una vez cuando la clinica decide abrir el 12 de octubre.
+*/
+
+interface BlockRange {
+  endAt: Date;
+  reason: string;
+  startAt: Date;
+}
+
+interface BlockTarget {
+  exceptionType: string;
+  practitionerId: string | null;
+  siteId: string;
+}
+
+/**
+ * Condicion de «cae dentro de alguno de estos rangos».
+ *
+ * La usan la tabla de citas y la de cupos, que son columnas de tablas
+ * distintas aunque guarden lo mismo: un instante.
+ */
+function withinAnyRange(
+  column: typeof appointment.scheduledAt | typeof availabilitySlot.startAt,
+  ranges: readonly BlockRange[]
+) {
+  return or(
+    ...ranges.map((range) =>
+      and(gte(column, range.startAt), lt(column, range.endAt))
+    )
+  );
+}
+
+/** Citas vivas que caen dentro de los rangos que se van a bloquear. */
+async function findPendingInRanges(
+  context: Context,
+  target: BlockTarget,
+  ranges: readonly BlockRange[]
+): Promise<{ id: string }[]> {
+  return await context.db
+    .select({ id: appointment.id })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.siteId, target.siteId),
+        inArray(appointment.status, ["scheduled", "confirmed"]),
+        withinAnyRange(appointment.scheduledAt, ranges),
+        target.practitionerId
+          ? eq(appointment.practitionerId, target.practitionerId)
+          : undefined
+      )
+    );
+}
+
+interface SeriesMeta {
+  createdBy: string;
+  recurrenceLabel: string | null;
+  seriesId: string;
+}
+
+type BlockTx = Parameters<Parameters<Context["db"]["transaction"]>[0]>[0];
+
+/** Inserta una excepcion y bloquea los cupos libres de su rango. */
+async function insertBlock(
+  tx: BlockTx,
+  target: BlockTarget,
+  range: BlockRange,
+  meta: SeriesMeta
+): Promise<number> {
+  const exceptionId = crypto.randomUUID();
+
+  await tx.insert(scheduleException).values({
+    id: exceptionId,
+    practitionerId: target.practitionerId,
+    siteId: target.siteId,
+    exceptionType: target.exceptionType,
+    startAt: range.startAt,
+    endAt: range.endAt,
+    reason: range.reason,
+    seriesId: meta.seriesId,
+    recurrenceLabel: meta.recurrenceLabel,
+    status: "active",
+    createdBy: meta.createdBy,
+  });
+
+  const blocked = await tx
+    .update(availabilitySlot)
+    .set({ status: "blocked", blockedByExceptionId: exceptionId })
+    .where(
+      and(
+        eq(availabilitySlot.siteId, target.siteId),
+        eq(availabilitySlot.status, "available"),
+        gte(availabilitySlot.startAt, range.startAt),
+        lt(availabilitySlot.startAt, range.endAt),
+        target.practitionerId
+          ? eq(availabilitySlot.practitionerId, target.practitionerId)
+          : undefined
+      )
+    )
+    .returning({ id: availabilitySlot.id });
+
+  await tx
+    .update(scheduleException)
+    .set({ blockedSlots: blocked.length })
+    .where(eq(scheduleException.id, exceptionId));
+
+  return blocked.length;
+}
+
+/** Cancela las citas del rango y devuelve sus cupos al estado libre. */
+async function cancelPendingInTx(
+  tx: BlockTx,
+  ids: readonly string[],
+  reason: string
+): Promise<number> {
+  if (ids.length === 0) {
+    return 0;
+  }
+  const cancelled = await tx
+    .update(appointment)
+    .set({
+      status: "cancelled",
+      cancelledAt: new Date(),
+      cancelledReason: `Bloqueo de agenda: ${reason}`,
+    })
+    .where(inArray(appointment.id, [...ids]))
+    .returning({ id: appointment.id });
+
+  await tx
+    .update(availabilitySlot)
+    .set({ status: "available", appointmentId: null, patientId: null })
+    .where(inArray(availabilitySlot.appointmentId, [...ids]));
+
+  return cancelled.length;
+}
+
+interface BatchBlockResult {
+  blockedSlots: number;
+  cancelledAppointments: number;
+  createdBlocks: number;
+  seriesId: string;
+}
+
+/**
+ * Aplica todos los rangos en una sola transaccion.
+ *
+ * Las citas se cancelan **antes** de bloquear, para que el cupo que libera la
+ * cancelacion quede bloqueado y no vuelva al mostrador como disponible.
+ */
+async function applyBlockBatch(
+  context: Context,
+  target: BlockTarget,
+  ranges: readonly BlockRange[],
+  options: {
+    cancelAffectedAppointments: boolean;
+    createdBy: string;
+    reason: string;
+    recurrenceLabel: string | null;
+  }
+): Promise<BatchBlockResult> {
+  const pending = await findPendingInRanges(context, target, ranges);
+
+  if (pending.length > 0 && !options.cancelAffectedAppointments) {
+    throw new ORPCError("CONFLICT", {
+      message: `El periodo afecta ${pending.length} cita(s) programada(s). Reprograme o confirme la cancelación masiva para continuar.`,
+    });
+  }
+
+  const meta: SeriesMeta = {
+    createdBy: options.createdBy,
+    recurrenceLabel: options.recurrenceLabel,
+    seriesId: crypto.randomUUID(),
+  };
+
+  return await context.db.transaction(async (tx) => {
+    const cancelledAppointments = await cancelPendingInTx(
+      tx,
+      pending.map((row) => row.id),
+      options.reason
+    );
+
+    let blockedSlots = 0;
+    for (const range of ranges) {
+      blockedSlots += await insertBlock(tx, target, range, meta);
+    }
+
+    return {
+      blockedSlots,
+      cancelledAppointments,
+      createdBlocks: ranges.length,
+      seriesId: meta.seriesId,
+    };
+  });
+}
+
+/*
+  Feriados nacionales.
+
+  Cada feriado se bloqueaba a mano. Son dieciseis al ano en Peru y dieciocho en
+  Colombia, varios de ellos moviles: alguien tenia que acordarse de todos,
+  calcular los que dependen de la Pascua y los que la ley Emiliani corre al
+  lunes, y no saltarse ninguno. Cuando se saltaba uno, la agenda publicaba
+  cupos de un dia en que no habia nadie, y el paciente se enteraba al llegar.
+
+  El pais lo dice quien lo pide, no la sede: la base no guarda pais y no se va
+  a inventar aqui una columna que nadie llena. La pantalla lo elige; el permiso
+  por sede se comprueba igual.
+*/
+
+const holidayCountrySchema = z.enum(["PE", "CO"]);
+
+/** El ano que se puede publicar: desde el primero con la ley peruana vigente. */
+const holidayYearSchema = z.number().int().min(2024).max(2100);
+
+const holidaySchema = z.object({
+  alreadyBlocked: z.boolean(),
+  date: z.string(),
+  movable: z.boolean(),
+  name: z.string(),
+});
+
+/** Dias del ano ya bloqueados como feriado en esa sede. */
+async function blockedHolidayDays(
+  context: Context,
+  siteId: string,
+  year: number
+): Promise<Set<string>> {
+  const rows = await context.db
+    .select({ startAt: scheduleException.startAt })
+    .from(scheduleException)
+    .where(
+      and(
+        eq(scheduleException.siteId, siteId),
+        eq(scheduleException.exceptionType, "holiday"),
+        eq(scheduleException.status, "active"),
+        gte(scheduleException.startAt, startOfLocalDay(`${year}-01-01`)),
+        lt(scheduleException.startAt, endOfLocalDay(`${year}-12-31`))
+      )
+    );
+  return new Set(rows.map((row) => localDateKey(row.startAt)));
+}
+
+const listHolidaysProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(
+    z.object({
+      country: holidayCountrySchema,
+      siteId: idSchema,
+      year: holidayYearSchema,
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(z.object({ holidays: z.array(holidaySchema) }))
+  .handler(async ({ context, input }) => {
+    /*
+      Se marca cuales ya estan bloqueados para que aplicar dos veces el mismo
+      ano no cree duplicados y quien mira la lista vea exactamente cuales
+      faltan.
+    */
+    const blocked = await blockedHolidayDays(context, input.siteId, input.year);
+
+    return {
+      holidays: holidaysForYear(input.country, input.year).map((holiday) => ({
+        ...holiday,
+        alreadyBlocked: blocked.has(holiday.date),
+      })),
+    };
+  });
+
+const applyHolidaysProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    z.object({
+      cancelAffectedAppointments: z.boolean().default(false),
+      country: holidayCountrySchema,
+      /**
+       * Vacio significa todos los del ano. Una clinica que si atiende el 1 de
+       * mayo desmarca ese dia en la pantalla y el resto se aplica igual.
+       */
+      dates: z.array(z.string()).default([]),
+      siteId: idSchema,
+      year: holidayYearSchema,
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_MANAGE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      appliedDates: z.array(z.string()),
+      blockedSlots: z.number(),
+      cancelledAppointments: z.number(),
+      seriesId: z.string().nullable(),
+      skippedDates: z.array(z.string()),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const catalog = holidaysForYear(input.country, input.year);
+    const wanted =
+      input.dates.length > 0
+        ? new Set(input.dates)
+        : new Set(catalog.map((holiday) => holiday.date));
+
+    const selected = catalog.filter((holiday) => wanted.has(holiday.date));
+    if (selected.length === 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Ninguna de las fechas indicadas es feriado nacional de ese año.",
+      });
+    }
+
+    const blocked = await blockedHolidayDays(context, input.siteId, input.year);
+    const pending = selected.filter((holiday) => !blocked.has(holiday.date));
+    const skippedDates = selected
+      .filter((holiday) => blocked.has(holiday.date))
+      .map((holiday) => holiday.date);
+
+    if (pending.length === 0) {
+      return {
+        appliedDates: [],
+        blockedSlots: 0,
+        cancelledAppointments: 0,
+        seriesId: null,
+        skippedDates,
+      };
+    }
+
+    const label = `Feriados nacionales ${input.country} ${input.year}`;
+    const result = await applyBlockBatch(
+      context,
+      { exceptionType: "holiday", practitionerId: null, siteId: input.siteId },
+      pending.map((holiday) => ({
+        endAt: endOfLocalDay(holiday.date),
+        reason: `Feriado nacional: ${holiday.name}`,
+        startAt: startOfLocalDay(holiday.date),
+      })),
+      {
+        cancelAffectedAppointments: input.cancelAffectedAppointments,
+        createdBy: context.session.user.id,
+        reason: label,
+        recurrenceLabel: label,
+      }
+    );
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.exception.holidays",
+      entityType: EXCEPTION_ENTITY,
+      entityId: result.seriesId,
+      resultCode: "success",
+    });
+
+    return {
+      appliedDates: pending.map((holiday) => holiday.date),
+      blockedSlots: result.blockedSlots,
+      cancelledAppointments: result.cancelledAppointments,
+      seriesId: result.seriesId,
+      skippedDates,
+    };
+  });
+
+/*
+  Bloqueos recurrentes.
+
+  «Reunion clinica todos los viernes de 15:00 a 16:00» habia que crearla semana
+  a semana. Las ocurrencias se materializan como excepciones normales y
+  comparten `seriesId`: todo lo que ya lee excepciones —la parrilla, el
+  calendario maestro, la agenda del dia— sigue funcionando sin cambios.
+*/
+
+const recurringBlockSchema = z.object({
+  cadence: z.enum(["weekly", "monthly"]),
+  endTime: z.string(),
+  fromDate: z.string(),
+  intervalWeeks: z.number().int().min(1).max(8).optional(),
+  practitionerId: idSchema.nullable().optional(),
+  siteId: idSchema,
+  startTime: z.string(),
+  untilDate: z.string(),
+  weekOfMonth: z.number().int().min(-1).max(4).optional(),
+  weekdays: z.array(z.number().int().min(0).max(6)),
+});
+
+/** Traduce el error del modulo puro en un 400 con su propio mensaje. */
+function expandOrBadRequest(input: RecurringBlockInput) {
+  try {
+    return expandRecurringBlock(input);
+  } catch (error) {
+    if (error instanceof RecurringBlockError) {
+      throw new ORPCError("BAD_REQUEST", { message: error.message });
+    }
+    throw error;
+  }
+}
+
+const previewRecurringBlockProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_READ
+)
+  .input(recurringBlockSchema)
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      affectedAppointments: z.number(),
+      availableSlots: z.number(),
+      description: z.string(),
+      occurrences: z.array(z.object({ endAt: z.date(), startAt: z.date() })),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const occurrences = expandOrBadRequest(input);
+    const ranges = occurrences.map((occurrence) => ({
+      endAt: occurrence.endAt,
+      reason: "",
+      startAt: occurrence.startAt,
+    }));
+    const target: BlockTarget = {
+      exceptionType: "other",
+      practitionerId: input.practitionerId ?? null,
+      siteId: input.siteId,
+    };
+
+    const [pending, slots] = await Promise.all([
+      findPendingInRanges(context, target, ranges),
+      context.db
+        .select({ value: count() })
+        .from(availabilitySlot)
+        .where(
+          and(
+            eq(availabilitySlot.siteId, input.siteId),
+            eq(availabilitySlot.status, "available"),
+            withinAnyRange(availabilitySlot.startAt, ranges),
+            input.practitionerId
+              ? eq(availabilitySlot.practitionerId, input.practitionerId)
+              : undefined
+          )
+        ),
+    ]);
+
+    return {
+      affectedAppointments: pending.length,
+      availableSlots: slots.at(0)?.value ?? 0,
+      description: describeRecurringBlock(input),
+      occurrences,
+    };
+  });
+
+const createRecurringBlockProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    recurringBlockSchema.extend({
+      cancelAffectedAppointments: z.boolean().default(false),
+      exceptionType: exceptionTypeSchema,
+      reason: z.string().min(1),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_MANAGE,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      blockedSlots: z.number(),
+      cancelledAppointments: z.number(),
+      createdBlocks: z.number(),
+      description: z.string(),
+      seriesId: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const occurrences = expandOrBadRequest(input);
+    const description = describeRecurringBlock(input);
+
+    const result = await applyBlockBatch(
+      context,
+      {
+        exceptionType: input.exceptionType,
+        practitionerId: input.practitionerId ?? null,
+        siteId: input.siteId,
+      },
+      occurrences.map((occurrence) => ({
+        endAt: occurrence.endAt,
+        reason: input.reason,
+        startAt: occurrence.startAt,
+      })),
+      {
+        cancelAffectedAppointments: input.cancelAffectedAppointments,
+        createdBy: context.session.user.id,
+        reason: input.reason,
+        recurrenceLabel: description,
+      }
+    );
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.exception.recurring.create",
+      entityType: EXCEPTION_ENTITY,
+      entityId: result.seriesId,
+      resultCode: "success",
+    });
+
+    return { ...result, description };
+  });
+
+/**
+ * Libera la serie entera.
+ *
+ * Quitar cincuenta bloqueos de uno en uno no es una opcion: quien pone una
+ * serie tiene que poder deshacerla igual de rapido. Solo se liberan las
+ * ocurrencias activas; las que alguien ya solto se quedan como estan.
+ */
+const releaseExceptionSeriesProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(z.object({ seriesId: idSchema }))
+  .output(
+    z.object({
+      releasedBlocks: z.number(),
+      releasedSlots: z.number(),
+      seriesId: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const rows = await context.db
+      .select({ id: scheduleException.id, siteId: scheduleException.siteId })
+      .from(scheduleException)
+      .where(
+        and(
+          eq(scheduleException.seriesId, input.seriesId),
+          eq(scheduleException.status, "active")
+        )
+      );
+
+    if (rows.length === 0) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "No hay bloqueos activos con esa serie.",
+      });
+    }
+
+    /* Todas las ocurrencias de una serie nacen en la misma sede. */
+    await requireSiteAccess(
+      context,
+      rows[0]?.siteId ?? "",
+      PERMISSIONS.SCHEDULING_MANAGE
+    );
+
+    const ids = rows.map((row) => row.id);
+
+    const releasedSlots = await context.db.transaction(async (tx) => {
+      const slots = await tx
+        .update(availabilitySlot)
+        .set({ status: "available", blockedByExceptionId: null })
+        .where(
+          and(
+            inArray(availabilitySlot.blockedByExceptionId, ids),
+            eq(availabilitySlot.status, "blocked")
+          )
+        )
+        .returning({ id: availabilitySlot.id });
+
+      await tx
+        .update(scheduleException)
+        .set({ status: "released", releasedAt: new Date() })
+        .where(inArray(scheduleException.id, ids));
+
+      return slots.length;
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.exception.series.release",
+      entityType: EXCEPTION_ENTITY,
+      entityId: input.seriesId,
+      resultCode: "success",
+    });
+
+    return {
+      releasedBlocks: ids.length,
+      releasedSlots,
+      seriesId: input.seriesId,
+    };
   });
 
 /**
@@ -4405,6 +5016,7 @@ const bookOverbookingProcedure = permissionProcedure(
 export interface SchedulingRouter extends Record<string, AnyRouter> {
   agendaBoard: typeof agendaBoardProcedure;
   agendaPractitioners: typeof agendaPractitionersProcedure;
+  applyHolidays: typeof applyHolidaysProcedure;
   applyScheduleChange: typeof applyScheduleChangeProcedure;
   appointmentCountsByDay: typeof appointmentCountsByDayProcedure;
   appointmentHistory: typeof appointmentHistoryProcedure;
@@ -4414,6 +5026,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   bookSlot: typeof bookSlotProcedure;
   closeNoShows: typeof closeNoShowsProcedure;
   createException: typeof createExceptionProcedure;
+  createRecurringBlock: typeof createRecurringBlockProcedure;
   createSchedule: typeof createScheduleProcedure;
   dailyWorklist: typeof dailyWorklistProcedure;
   dayAvailability: typeof dayAvailabilityProcedure;
@@ -4422,16 +5035,19 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   getBookingReceipt: typeof getBookingReceiptProcedure;
   listAvailablePractitioners: typeof listAvailablePractitionersProcedure;
   listExceptions: typeof listExceptionsProcedure;
+  listHolidays: typeof listHolidaysProcedure;
   listSchedules: typeof listSchedulesProcedure;
   listSlots: typeof listSlotsProcedure;
   listSpecialties: typeof listSpecialtiesProcedure;
   opportunityReport: typeof opportunityReportProcedure;
   previewExceptionImpact: typeof previewExceptionImpactProcedure;
+  previewRecurringBlock: typeof previewRecurringBlockProcedure;
   previewSchedule: typeof previewScheduleProcedure;
   previewScheduleChange: typeof previewScheduleChangeProcedure;
   previewScheduleDeactivation: typeof previewScheduleDeactivationProcedure;
   previewSeries: typeof previewSeriesProcedure;
   releaseException: typeof releaseExceptionProcedure;
+  releaseExceptionSeries: typeof releaseExceptionSeriesProcedure;
   releaseSlot: typeof releaseSlotProcedure;
   rescheduleAppointment: typeof rescheduleAppointmentProcedure;
   searchAvailability: typeof searchAvailabilityProcedure;
@@ -4456,7 +5072,9 @@ export const schedulingRouter: SchedulingRouter = {
   dailyWorklist: dailyWorklistProcedure,
   dayAvailability: dayAvailabilityProcedure,
   bookSlot: bookSlotProcedure,
+  applyHolidays: applyHolidaysProcedure,
   createException: createExceptionProcedure,
+  createRecurringBlock: createRecurringBlockProcedure,
   applyScheduleChange: applyScheduleChangeProcedure,
   previewScheduleChange: previewScheduleChangeProcedure,
   createSchedule: createScheduleProcedure,
@@ -4466,12 +5084,15 @@ export const schedulingRouter: SchedulingRouter = {
   getBookingReceipt: getBookingReceiptProcedure,
   listAvailablePractitioners: listAvailablePractitionersProcedure,
   listExceptions: listExceptionsProcedure,
+  listHolidays: listHolidaysProcedure,
   listSchedules: listSchedulesProcedure,
   listSlots: listSlotsProcedure,
   listSpecialties: listSpecialtiesProcedure,
   previewExceptionImpact: previewExceptionImpactProcedure,
+  previewRecurringBlock: previewRecurringBlockProcedure,
   previewSchedule: previewScheduleProcedure,
   releaseException: releaseExceptionProcedure,
+  releaseExceptionSeries: releaseExceptionSeriesProcedure,
   rescheduleAppointment: rescheduleAppointmentProcedure,
   releaseSlot: releaseSlotProcedure,
   setAppointmentStatus: setAppointmentStatusProcedure,
