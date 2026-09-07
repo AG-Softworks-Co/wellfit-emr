@@ -207,6 +207,24 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-06 — Feriados nacionales y bloqueos recurrentes, en todas las sedes
+
+- **`agenda-holidays-recurring.e2e.ts`, 31 comprobaciones.** Total: **1.027 pruebas y 206 comprobaciones E2E en dieciséis recorridos**. Documentado en [`docs/agenda-feriados-y-bloqueos-recurrentes.md`](docs/agenda-feriados-y-bloqueos-recurrentes.md).
+- **El calendario se calcula, no se tabula.** `scheduling/holidays.ts` saca la Pascua del algoritmo gregoriano anónimo —de ella cuelgan dos feriados peruanos y cinco colombianos— y está comprobada contra las fechas publicadas de cinco años. **Perú devuelve 12 antes de 2024 y 16 desde la Ley 31794**, sin inventar hacia atrás los cuatro que esa ley añadió.
+- **Colombia tiene 17, no 18, los años en que la Pascua cae tarde** (2025, 2030, 2038): el Sagrado Corazón coincide con el San Pedro corrido al lunes por la ley Emiliani. Dejarlos separados habría creado dos bloqueos sobre las mismas horas, y **el segundo no habría encontrado ningún cupo libre que bloquear**: quedaría registrado como si hubiera hecho algo.
+- **Los bloqueos recurrentes existían en la pantalla, no en el servidor.** El «Repetir bloqueo» llamaba a `createException` una vez por semana desde el navegador: si la tercera fallaba quedaban dos bloqueos sueltos y ninguna forma de saber que eran la misma cosa. Ahora la serie se escribe entera bajo una transacción con un `seriesId` compartido, y las ocurrencias son excepciones normales — la parrilla, el calendario y el mostrador siguen leyendo lo mismo.
+- **Cadencia mensual por ordinal.** «El primer lunes de cada mes» no se puede expresar con semanas. El ordinal cuenta **apariciones del día**, no semanas del calendario: el primer lunes de un mes que empieza en jueves sigue siendo el primer lunes.
+- **El alcance pasó de una sede a una lista, y `siteScopedProcedure` dejó de servir.** Solo sabe mirar una sede: mantenerlo habría permitido **colar una sede ajena entre las propias** y bloquear la agenda de otro. Las dos operaciones recorren la lista con `requireSiteAccess`, y liberar una serie comprueba todas las sedes que toca, no la primera. El recorrido lo defiende con un 403.
+- **Una sede a medias no cuenta como puesta.** Una dada de alta a mitad de año puede tener los feriados de diciembre y ninguno de los de marzo; la lista dice en cuántas sedes está cada uno.
+- **Migración `0018_schedule_exception_series`** (`series_id`, `recurrence_label`). La base local tenía el historial desfasado y `db:migrate` no llegaba a la última: se aplicó su DDL y se rebaselinó con `db:baseline --apply`.
+- **Dos defectos míos, encontrados probando:** «durante 4 meses» daba **cinco** bloqueos —sumaba 31 días por mes en vez de contar meses del calendario—, y al marcar «Todas» las sedes con un usuario de una sola sede la lista **se quedaba vacía sin decir por qué** (403 silencioso). Ahora el aviso sale junto al selector.
+
+### 2026-09-06 — El editor de parrilla vuelve a la línea de esquema actual
+
+- **Estaba construido, pero en ramas anteriores a la canonización peruana.** `facilities.listPractitioners` pedía `rethus_number` y la base tiene `professional_college`: el calendario maestro respondía 500. Revisadas las 56 tablas, era el único desajuste, pero tumbaba la pantalla entera. Se trajo adelante con un merge. Auditoría en [`docs/maestro-parrilla-qa.md`](docs/maestro-parrilla-qa.md).
+- **Cuatro defectos silenciosos, todos devolvían 200:** una ventana de aplicación invertida no seleccionaba nada y la pantalla decía que no había nada que hacer; una cita más larga que el turno **vaciaba la parrilla** y retiraba 1.090 cupos; el tope de 5.000 cupos **impedía el calendario anual** (L-V con citas de 20 min son 5.520); y se podían crear **dos parrillas idénticas del mismo profesional a la misma hora** — dos pacientes citados a las 09:00 con el mismo médico.
+- **`scheduling/schedule-overlap.ts`** mide el cruce en tres dimensiones a la vez —fechas, día de la semana y franja— para no estorbar lo legítimo: martes y jueves conviven, mañana y tarde conviven, y dos turnos que se tocan a las 12:00 también.
+
 ### 2026-09-05 — Las diez invariantes se ejercen contra la pila real
 
 - **175 comprobaciones en quince recorridos.** Con `appointment-boundary` (R—01) y
