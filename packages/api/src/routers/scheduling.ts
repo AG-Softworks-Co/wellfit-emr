@@ -60,8 +60,10 @@ import {
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import {
   type BookedSlotRef,
+  type ChangeWindow,
   describeScheduleChange,
   planScheduleChange,
+  scopeToChangeWindow,
 } from "../scheduling/schedule-change";
 import {
   bookingPractitionerErrorMessage,
@@ -376,6 +378,18 @@ function localDateKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/** Medianoche local de un `YYYY-MM-DD`, para acotar ventanas de cambio. */
+function startOfLocalDay(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00`);
+}
+
+/** Primer instante del día siguiente: límite superior exclusivo de la ventana. */
+function endOfLocalDay(dateStr: string): Date {
+  const next = startOfLocalDay(dateStr);
+  next.setDate(next.getDate() + 1);
+  return next;
 }
 
 function patientFullName(row: {
@@ -825,6 +839,14 @@ const updateScheduleProcedure = permissionProcedure(
 /** Forma del horario que se puede cambiar sin rehacer la parrilla entera. */
 const scheduleShapeChangeSchema = z.object({
   bufferMinutes: z.number().int().min(0).max(120).optional(),
+  /**
+   * Ventana de aplicación. Sin ella el cambio reescribe toda la vigencia.
+   * `effectiveFrom` deja intactas las semanas anteriores; `effectiveUntil`
+   * acota el cambio a un tramo (p. ej. «solo esta semana») y en ese caso la
+   * forma guardada de la parrilla **no** se toca: solo se ajustan sus cupos.
+   */
+  effectiveFrom: dateStringSchema.optional(),
+  effectiveUntil: dateStringSchema.optional(),
   endDate: dateStringSchema.optional(),
   id: idSchema,
   modality: modalitySchema.optional(),
@@ -927,7 +949,15 @@ async function buildScheduleChangePlan(
     .leftJoin(patient, eq(availabilitySlot.patientId, patient.id))
     .where(eq(availabilitySlot.scheduleId, input.id));
 
-  const bookedSlots: BookedSlotRef[] = slotRows
+  // El cambio solo puede tocar lo que cae dentro de la ventana pedida.
+  const window: ChangeWindow = {
+    from: input.effectiveFrom ? startOfLocalDay(input.effectiveFrom) : null,
+    until: input.effectiveUntil ? endOfLocalDay(input.effectiveUntil) : null,
+  };
+  const scopedRows = scopeToChangeWindow(slotRows, window);
+  plannedSlots = scopeToChangeWindow(plannedSlots, window);
+
+  const bookedSlots: BookedSlotRef[] = scopedRows
     .filter((row) => row.status === "booked")
     .map((row) => ({
       appointmentId: row.appointmentId,
@@ -938,7 +968,7 @@ async function buildScheduleChangePlan(
       startAt: row.startAt,
     }));
 
-  const freeSlots = slotRows
+  const freeSlots = scopedRows
     .filter((row) => row.status !== "booked")
     .map((row) => ({ slotId: row.slotId, startAt: row.startAt }));
 
@@ -950,7 +980,9 @@ async function buildScheduleChangePlan(
     >[0]["plannedSlots"],
   });
 
-  return { existing, plan, shape };
+  // Un cambio acotado por arriba es un ajuste de tramo, no una parrilla nueva:
+  // se aplican los cupos pero la configuración vigente se conserva.
+  return { existing, plan, shape, persistShape: !input.effectiveUntil };
 }
 
 const previewScheduleChangeProcedure = permissionProcedure(
@@ -997,10 +1029,8 @@ const applyScheduleChangeProcedure = permissionProcedure(
     })
   )
   .handler(async ({ context, input }) => {
-    const { existing, plan, shape } = await buildScheduleChangePlan(
-      context,
-      input
-    );
+    const { existing, persistShape, plan, shape } =
+      await buildScheduleChangePlan(context, input);
 
     if (
       plan.orphanedAppointments.length > 0 &&
@@ -1041,6 +1071,11 @@ const applyScheduleChangeProcedure = permissionProcedure(
         );
       }
 
+      if (!persistShape) {
+        // Ajuste de un tramo acotado: los cupos cambian, la parrilla no.
+        return;
+      }
+
       const envelope = timeBlocksEnvelope(shape.timeBlocks);
       await tx
         .update(availabilitySchedule)
@@ -1077,6 +1112,204 @@ const applyScheduleChangeProcedure = permissionProcedure(
       orphanedAppointments: plan.orphanedAppointments.length,
       removedSlots: plan.removedSlotIds.length,
       summary: describeScheduleChange(plan),
+    };
+  });
+
+/**
+ * Desactivar una parrilla no es borrarla.
+ *
+ * `deleteSchedule` exige que no haya ni una cita agendada, y una parrilla en
+ * producción casi nunca cumple eso: siempre queda alguna cita futura. Sin una
+ * salida intermedia, la única alternativa real era archivar la parrilla —que
+ * hoy no cierra sus cupos— y dejar que Admisión siguiera agendando en una
+ * agenda que ya nadie va a atender.
+ *
+ * Esta operación cierra los cupos libres desde una fecha en adelante (quedan
+ * como `closed`, «retirado»), recorta la vigencia y archiva la parrilla. Las
+ * citas ya agendadas nunca se tocan: se listan para que una persona decida.
+ */
+const scheduleDeactivationInputSchema = z.object({
+  effectiveFrom: dateStringSchema.optional(),
+  id: idSchema,
+});
+
+const scheduleDeactivationPreviewSchema = z.object({
+  affectedAppointments: z.array(
+    z.object({
+      appointmentId: z.string().nullable(),
+      patientName: z.string(),
+      startAt: z.date(),
+    })
+  ),
+  effectiveFrom: z.string(),
+  freeSlotsToClose: z.number(),
+  pastSlotsPreserved: z.number(),
+  summary: z.string(),
+});
+
+async function buildScheduleDeactivationPlan(
+  context: Context,
+  input: z.infer<typeof scheduleDeactivationInputSchema>
+) {
+  const [existing] = await context.db
+    .select()
+    .from(availabilitySchedule)
+    .where(eq(availabilitySchedule.id, input.id))
+    .limit(1);
+
+  if (!existing) {
+    throw new ORPCError("NOT_FOUND", { message: "Parrilla no encontrada." });
+  }
+
+  await requireSiteAccess(
+    context,
+    existing.siteId,
+    PERMISSIONS.SCHEDULING_MANAGE
+  );
+
+  const effectiveFrom = input.effectiveFrom ?? localDateKey(new Date());
+  const boundary = startOfLocalDay(effectiveFrom);
+
+  const slotRows = await context.db
+    .select({
+      appointmentId: availabilitySlot.appointmentId,
+      firstName: patient.firstName,
+      lastName1: patient.lastName1,
+      slotId: availabilitySlot.id,
+      startAt: availabilitySlot.startAt,
+      status: availabilitySlot.status,
+    })
+    .from(availabilitySlot)
+    .leftJoin(patient, eq(availabilitySlot.patientId, patient.id))
+    .where(eq(availabilitySlot.scheduleId, input.id));
+
+  const inScope = slotRows.filter(
+    (row) => row.startAt.getTime() >= boundary.getTime()
+  );
+
+  const affectedAppointments = inScope
+    .filter((row) => row.status === "booked")
+    .map((row) => ({
+      appointmentId: row.appointmentId,
+      patientName:
+        [row.firstName, row.lastName1].filter(Boolean).join(" ") || "Paciente",
+      startAt: row.startAt,
+    }))
+    .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+
+  const freeSlotIds = inScope
+    .filter((row) => row.status === "available")
+    .map((row) => row.slotId);
+
+  const partes = [`${freeSlotIds.length} cupos libres se retiran`];
+  if (affectedAppointments.length > 0) {
+    partes.push(
+      `${affectedAppointments.length} citas agendadas siguen en pie y deben reprogramarse`
+    );
+  }
+  const pastSlotsPreserved = slotRows.length - inScope.length;
+  if (pastSlotsPreserved > 0) {
+    partes.push(`${pastSlotsPreserved} cupos anteriores se conservan`);
+  }
+
+  return {
+    affectedAppointments,
+    effectiveFrom,
+    existing,
+    freeSlotIds,
+    pastSlotsPreserved,
+    summary: partes.join(" · "),
+  };
+}
+
+const previewScheduleDeactivationProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(scheduleDeactivationInputSchema)
+  .output(scheduleDeactivationPreviewSchema)
+  .handler(async ({ context, input }) => {
+    const plan = await buildScheduleDeactivationPlan(context, input);
+    return {
+      affectedAppointments: plan.affectedAppointments,
+      effectiveFrom: plan.effectiveFrom,
+      freeSlotsToClose: plan.freeSlotIds.length,
+      pastSlotsPreserved: plan.pastSlotsPreserved,
+      summary: plan.summary,
+    };
+  });
+
+const deactivateScheduleProcedure = permissionProcedure(
+  PERMISSIONS.SCHEDULING_MANAGE
+)
+  .input(
+    scheduleDeactivationInputSchema.extend({
+      acknowledgeAffectedAppointments: z.boolean().default(false),
+    })
+  )
+  .output(
+    z.object({
+      affectedAppointments: z.number(),
+      closedSlots: z.number(),
+      id: z.string(),
+      status: z.string(),
+      summary: z.string(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const plan = await buildScheduleDeactivationPlan(context, input);
+
+    if (
+      plan.affectedAppointments.length > 0 &&
+      !input.acknowledgeAffectedAppointments
+    ) {
+      const nombres = plan.affectedAppointments
+        .slice(0, 3)
+        .map((row) => row.patientName)
+        .join(", ");
+      throw new ORPCError("CONFLICT", {
+        message: `La parrilla tiene ${plan.affectedAppointments.length} cita(s) agendada(s) desde esa fecha (${nombres}). Reprograme o cancele esas citas, o confirme que las atenderá fuera de esta parrilla.`,
+      });
+    }
+
+    await context.db.transaction(async (tx) => {
+      if (plan.freeSlotIds.length > 0) {
+        await tx
+          .update(availabilitySlot)
+          .set({ status: "closed" })
+          .where(inArray(availabilitySlot.id, plan.freeSlotIds));
+      }
+
+      // La vigencia se recorta al día anterior al corte para que la parrilla
+      // siga contando lo que sí ocurrió, en vez de fingir que nunca existió.
+      const previousDay = startOfLocalDay(plan.effectiveFrom);
+      previousDay.setDate(previousDay.getDate() - 1);
+      const trimmedEndDate = localDateKey(previousDay);
+
+      await tx
+        .update(availabilitySchedule)
+        .set({
+          endDate:
+            trimmedEndDate < plan.existing.startDate
+              ? plan.existing.startDate
+              : trimmedEndDate,
+          status: "archived",
+        })
+        .where(eq(availabilitySchedule.id, plan.existing.id));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: "scheduling.schedule.deactivate",
+      entityType: SCHEDULING_ENTITY,
+      entityId: plan.existing.id,
+      resultCode: "success",
+    });
+
+    return {
+      affectedAppointments: plan.affectedAppointments.length,
+      closedSlots: plan.freeSlotIds.length,
+      id: plan.existing.id,
+      status: "archived",
+      summary: plan.summary,
     };
   });
 
@@ -4112,6 +4345,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   createSchedule: typeof createScheduleProcedure;
   dailyWorklist: typeof dailyWorklistProcedure;
   dayAvailability: typeof dayAvailabilityProcedure;
+  deactivateSchedule: typeof deactivateScheduleProcedure;
   deleteSchedule: typeof deleteScheduleProcedure;
   getBookingReceipt: typeof getBookingReceiptProcedure;
   listAvailablePractitioners: typeof listAvailablePractitionersProcedure;
@@ -4123,6 +4357,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   previewExceptionImpact: typeof previewExceptionImpactProcedure;
   previewSchedule: typeof previewScheduleProcedure;
   previewScheduleChange: typeof previewScheduleChangeProcedure;
+  previewScheduleDeactivation: typeof previewScheduleDeactivationProcedure;
   previewSeries: typeof previewSeriesProcedure;
   releaseException: typeof releaseExceptionProcedure;
   releaseSlot: typeof releaseSlotProcedure;
@@ -4153,6 +4388,8 @@ export const schedulingRouter: SchedulingRouter = {
   applyScheduleChange: applyScheduleChangeProcedure,
   previewScheduleChange: previewScheduleChangeProcedure,
   createSchedule: createScheduleProcedure,
+  deactivateSchedule: deactivateScheduleProcedure,
+  previewScheduleDeactivation: previewScheduleDeactivationProcedure,
   deleteSchedule: deleteScheduleProcedure,
   getBookingReceipt: getBookingReceiptProcedure,
   listAvailablePractitioners: listAvailablePractitionersProcedure,

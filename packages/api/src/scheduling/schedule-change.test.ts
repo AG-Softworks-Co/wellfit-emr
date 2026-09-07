@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import {
   type BookedSlotRef,
   describeScheduleChange,
+  isWithinChangeWindow,
   planScheduleChange,
+  scopeToChangeWindow,
 } from "./schedule-change";
 import type { PlannedSlot } from "./slot-generation";
 
@@ -161,5 +163,57 @@ describe("describeScheduleChange", () => {
 
     expect(resumen).not.toContain("quedarían fuera");
     expect(resumen).not.toContain("conservadas");
+  });
+});
+
+describe("ventana de aplicacion del cambio", () => {
+  const lunes = new Date("2026-09-07T00:00:00.000-05:00");
+  const martes = new Date("2026-09-08T00:00:00.000-05:00");
+
+  test("sin limites acepta cualquier cupo", () => {
+    expect(
+      isWithinChangeWindow(hora("08:00"), { from: null, until: null })
+    ).toBe(true);
+  });
+
+  test("un cupo anterior al corte queda fuera del cambio", () => {
+    const previo = new Date("2026-09-06T08:00:00.000-05:00");
+    expect(isWithinChangeWindow(previo, { from: lunes, until: null })).toBe(
+      false
+    );
+    expect(
+      isWithinChangeWindow(hora("08:00"), { from: lunes, until: null })
+    ).toBe(true);
+  });
+
+  test("el limite superior es exclusivo", () => {
+    expect(isWithinChangeWindow(martes, { from: lunes, until: martes })).toBe(
+      false
+    );
+    expect(
+      isWithinChangeWindow(hora("23:59"), { from: lunes, until: martes })
+    ).toBe(true);
+  });
+
+  test("acotar deja intactas las citas fuera de la ventana", () => {
+    const previa = {
+      ...booked("08:00"),
+      startAt: new Date("2026-09-01T08:00:00.000-05:00"),
+    };
+    const bookedSlots = scopeToChangeWindow([previa, booked("09:00")], {
+      from: lunes,
+      until: null,
+    });
+
+    const plan = planScheduleChange({
+      bookedSlots,
+      freeSlots: [],
+      // La nueva jornada ya no cubre las 09:00.
+      plannedSlots: [planned("10:00")],
+    });
+
+    expect(bookedSlots).toHaveLength(1);
+    expect(plan.orphanedAppointments).toHaveLength(1);
+    expect(plan.orphanedAppointments[0]?.slotId).toBe("slot-09:00");
   });
 });
