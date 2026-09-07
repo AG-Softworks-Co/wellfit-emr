@@ -77,7 +77,7 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - Gestión de pacientes, contactos, identificadores, cobertura y detección de duplicados.
 - Maestro de agenda con parrillas, múltiples turnos, buffers, cupos, bloqueos, impacto y calendario.
 - Edición de parrillas ya publicadas con alcance del cambio, vista previa del impacto y protección de las citas existentes; una parrilla no puede cruzarse con otra del mismo profesional.
-- Calendario oficial de feriados de Perú y Colombia —incluidos los móviles de Semana Santa y los que la ley Emiliani corre al lunes— aplicable a un año entero de una vez.
+- Calendario oficial de feriados de Perú y Colombia —incluidos los móviles de Semana Santa y los que la ley Emiliani corre al lunes— aplicable a un año entero y a todas las sedes de una vez.
 - Bloqueos recurrentes semanales o mensuales por ordinal («el primer lunes de cada mes»), creados en una sola transacción y deshacibles como serie.
 - Agenda de admisión día/semana/mes/lista, filtros, estados, reprogramación, cancelación y sobrecupo controlado.
 - Lista de espera y ofrecimiento de cupos liberados.
@@ -95,7 +95,7 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - El portal del paciente todavía no tiene endpoints de titular completos.
 - FHIR R4/IHCE interoperable completo sigue siendo una brecha crítica; no debe presentarse como terminado.
 - La firma clínica usa hash, IP y agente de usuario; falta certificado digital y timestamp externo.
-- Los feriados se aplican sede por sede: una institución con cinco sedes repite la operación cinco veces.
+- Publicar el calendario institucional exige permiso sobre todas las sedes que se nombren: un maestro de agenda de una sola sede no puede hacerlo, y es deliberado.
 - El cruce de horarios se valida por profesional, no por consultorio: el sistema aún no impide que dos médicos ocupen la misma sala.
 - Los anexos binarios requieren RustFS/S3. El ciclo de agenda y atención funciona sin Docker; documentos/adjuntos sí necesitan el almacenamiento configurado.
 
@@ -105,7 +105,7 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - Commit verificado: `39d096f`
 - Migraciones: correctas
 - Pruebas ejecutadas localmente: **1.027 aprobadas, 0 fallos**
-- Recorridos E2E contra la pila levantada: **200 comprobaciones, todo verde**
+- Recorridos E2E contra la pila levantada: **206 comprobaciones, todo verde**
 - Auditoría del editor de parrilla: [`maestro-parrilla-qa.md`](maestro-parrilla-qa.md)
 - Feriados y bloqueos recurrentes: [`agenda-feriados-y-bloqueos-recurrentes.md`](agenda-feriados-y-bloqueos-recurrentes.md)
 - Dataset actual: 10 pacientes, 22 citas, 22 atenciones, 20 profesionales, 2 parrillas, 1.625 cupos y 7 bloqueos

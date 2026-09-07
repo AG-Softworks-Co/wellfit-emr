@@ -4,7 +4,7 @@
 |-------|--------|
 | Rama | `feat/maestro-parrilla-en-linea-actual` |
 | Migración | `0018_schedule_exception_series` |
-| Pruebas | 1.027 unitarias · 200 comprobaciones E2E |
+| Pruebas | 1.027 unitarias · 206 comprobaciones E2E |
 
 Los dos huecos que la auditoría del editor de parrilla dejó señalados
 —[`maestro-parrilla-qa.md`](maestro-parrilla-qa.md), sección 6— y que una
@@ -14,12 +14,17 @@ clínica repite todos los años y todas las semanas.
 
 ## 1. Lo que pasaba
 
-**Cada feriado se bloqueaba a mano.** Son **16 al año en Perú** y **18 en
-Colombia**, y varios no tienen fecha fija: los de Semana Santa dependen de la
-Pascua, y en Colombia la **ley Emiliani** corre siete al lunes siguiente.
-Alguien tenía que acordarse de los dieciocho, calcular los móviles y no
-saltarse ninguno. El que se saltaba dejaba la agenda publicando cupos de un día
-en que no había nadie, y el paciente se enteraba al llegar.
+**Cada feriado se bloqueaba a mano, y sede por sede.** Son **16 al año en Perú**
+y **18 en Colombia**, y varios no tienen fecha fija: los de Semana Santa
+dependen de la Pascua, y en Colombia la **ley Emiliani** corre siete al lunes
+siguiente. Alguien tenía que acordarse de los dieciocho, calcular los móviles y
+no saltarse ninguno — y repetirlo en cada sede. El que se saltaba dejaba la
+agenda publicando cupos de un día en que no había nadie, y el paciente se
+enteraba al llegar.
+
+Un feriado no es de una sede: es del país. Aplicarlo cinco veces es la forma
+segura de que a la cuarta alguien se distraiga y esa sede publique cupos el 25
+de diciembre.
 
 **Los bloqueos recurrentes no existían.** «Reunión clínica todos los viernes de
 15:00 a 16:00» había que crearla semana a semana: en una parrilla anual son
@@ -96,8 +101,8 @@ cambios.
 
 | Endpoint | Qué hace |
 |---|---|
-| `scheduling.listHolidays` | El calendario del año, marcando los ya bloqueados |
-| `scheduling.applyHolidays` | Bloquea los seleccionados en una transacción |
+| `scheduling.listHolidays` | El calendario del año y en cuántas sedes está ya puesto |
+| `scheduling.applyHolidays` | Bloquea los seleccionados en todas las sedes, en una transacción |
 | `scheduling.previewRecurringBlock` | Las fechas y el impacto antes de tocar nada |
 | `scheduling.createRecurringBlock` | Crea la serie entera en una transacción |
 | `scheduling.releaseExceptionSeries` | Deshace la serie completa |
@@ -105,6 +110,21 @@ cambios.
 Todo bajo `scheduling.manage`, salvo las dos consultas, que son de lectura.
 Las citas se cancelan **antes** de bloquear, para que el cupo que libera la
 cancelación quede bloqueado y no vuelva al mostrador como disponible.
+
+### El permiso se comprueba sede por sede
+
+`siteScopedProcedure` solo sabe mirar una sede, así que en cuanto el alcance
+pasó a ser una lista dejó de servir: mantenerlo habría permitido **colar una
+sede ajena** entre las propias y bloquear la agenda de otro. Las dos
+operaciones recorren la lista con `requireSiteAccess`, y liberar una serie
+comprueba **todas** las sedes que toca, no la primera.
+
+Las sedes entran o no entran **juntas**: un fallo a mitad no deja tres con el
+calendario puesto y dos sin él.
+
+**Cada sede decide por su cuenta qué le falta.** Una dada de alta a mitad de año
+puede tener puestos los feriados de diciembre y ninguno de los de marzo; la
+lista lo dice —«ya en 1/2 sedes»— en vez de darlo por bloqueado.
 
 **El país lo elige quien lo pide**, no la sede: la base no guarda país y no se
 inventó aquí una columna que nadie llena.
@@ -115,10 +135,15 @@ inventó aquí una columna que nadie llena.
 
 En **Bloqueos**:
 
-- **«Feriados nacionales»** abre el calendario del año con país y año. Los
-  móviles llevan su etiqueta, los ya bloqueados aparecen marcados y no se
-  pueden volver a elegir. Se desmarcan los días que la institución sí atiende
-  —una clínica de urgencias que abre el 1 de mayo— y se aplica el resto.
+- **«Feriados nacionales»** abre el calendario del año con país, año y **la
+  lista de sedes**, con un «Todas» de un clic. Viene marcada la sede en la que
+  se está trabajando. Los móviles llevan su etiqueta, los ya bloqueados
+  aparecen marcados y los puestos solo en algunas sedes dicen en cuántas. Se
+  desmarcan los días que la institución sí atiende —una clínica de urgencias
+  que abre el 1 de mayo— y se aplica el resto.
+- Si se marca una sede sobre la que no se manda, **el aviso sale junto al
+  selector** y dice qué hacer: la lista vacía sin explicación no servía de
+  nada.
 - **«Repetir bloqueo»** ahora ofrece cadencia semanal o mensual, y la frase de
   la repetición junto al número de ocurrencias **la calcula el servidor**: es el
   mismo módulo que las va a materializar, así que lo que se enseña y lo que se
@@ -130,7 +155,7 @@ En **Bloqueos**:
 
 ## 6. Comprobado
 
-Recorrido E2E `agenda-holidays-recurring` — **25 comprobaciones** contra la
+Recorrido E2E `agenda-holidays-recurring` — **31 comprobaciones** contra la
 pila levantada, sin sustituir base ni sesión:
 
 | Qué se defiende | Evidencia |
@@ -141,10 +166,15 @@ pila levantada, sin sustituir base ni sesión:
 | Una fecha que no es feriado se rechaza | 400 |
 | **Un feriado deja de ofrecer cupos en el mostrador** | de reservables a 0 |
 | **Y los recupera enteros al liberarlo** | vuelve al recuento inicial |
-| El año entero se bloquea de una vez | 16 días |
-| Aplicar dos veces no duplica nada | 16 omitidos, 0 nuevos |
-| La serie se deshace de una vez | 16 bloqueos liberados |
+| **El año entero se bloquea en todas las sedes de una vez** | 16 días × 2 sedes |
+| El informe nombra cada sede, no devuelve identificadores | Hospital y Policlínico |
+| Todas las ocurrencias comparten una sola serie | un `seriesId` |
+| Aplicar dos veces no duplica nada en ninguna sede | 16 omitidos por sede |
+| Un feriado puesto en una sola sede se cuenta pero no figura como bloqueado | 1 de 2 sedes |
+| **La serie se deshace de una vez, en todas las sedes** | 32 bloqueos liberados |
 | Liberar una serie inexistente | 404 |
+| Aplicar sin nombrar ninguna sede | 400 |
+| **El maestro de una sede no bloquea la de otra colándola en la lista** | 403 |
 | La vista previa enseña las ocurrencias antes de tocar nada | 4 viernes |
 | Sin días, franja invertida, repetición que no cae nunca | 400 cada una |
 | **El primer viernes pierde los cupos de su franja** | y solo esos |
@@ -162,7 +192,7 @@ calendario.
 | Comprobación | Resultado |
 |---|---|
 | Pruebas unitarias | **1.027 pass, 0 fail** (antes 977) |
-| Recorridos E2E | **200 comprobaciones, todo verde** |
+| Recorridos E2E | **206 comprobaciones, todo verde** |
 | `biome check` sobre lo tocado | Limpio |
 | `tsc --noEmit` en `packages/api` y `apps/web` | Limpio |
 | `bun run build` | Correcto |
@@ -180,5 +210,8 @@ De la lista de [`maestro-parrilla-qa.md`](maestro-parrilla-qa.md) quedan:
 - **Agenda por recurso**: el cruce de horarios se valida por profesional, no
   por consultorio.
 
-Y uno nuevo que este trabajo deja a la vista: los feriados se aplican **sede
-por sede**. Una institución con cinco sedes repite la operación cinco veces.
+El alcance por institución ya está resuelto: los feriados se aplican a todas
+las sedes de una vez. Queda un límite honesto de ese alcance — **quien lo
+ejecuta necesita permiso sobre todas las sedes que nombre**, así que un maestro
+de agenda de una sola sede no puede publicar el calendario institucional. Es
+deliberado; ampliarlo sería darle alcance sobre agendas que no administra.

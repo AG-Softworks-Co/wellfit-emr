@@ -16,21 +16,23 @@ import {
 } from "@ibt-his-platform/ui/components/select";
 import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarCheck, Flag, Loader2 } from "lucide-react";
+import { Building2, CalendarCheck, Flag, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { orpc } from "@/utils/orpc";
 
 /**
- * Feriados nacionales de un año, para bloquearlos de una vez.
+ * Feriados nacionales de un año, para bloquearlos de una vez en las sedes que
+ * haga falta.
  *
  * Son dieciséis al año en Perú y dieciocho en Colombia, y varios se mueven: los
  * de Semana Santa dependen de la Pascua y siete de los colombianos los corre la
- * ley Emiliani al lunes siguiente. Puestos a mano, alguien acaba olvidando uno
- * y la agenda publica cupos de un día en que no hay nadie.
+ * ley Emiliani al lunes siguiente. Puestos a mano, sede por sede, alguien acaba
+ * olvidando uno y esa sede publica cupos de un día en que no hay nadie.
  *
- * Los que ya están bloqueados vienen marcados y no se pueden volver a elegir:
- * aplicar dos veces el mismo año no duplica nada.
+ * Los que ya están bloqueados vienen marcados, con la cuenta de en cuántas
+ * sedes lo están: aplicar dos veces no duplica nada, y una sede dada de alta a
+ * mitad de año puede tener puestos unos feriados y otros no.
  */
 
 const COUNTRIES = [
@@ -39,6 +41,9 @@ const COUNTRIES = [
 ] as const;
 
 type Country = (typeof COUNTRIES)[number]["code"];
+
+/** Tope de sedes que el selector trae de una vez. */
+const MAX_SITES = 100;
 
 /** El año en curso y los dos siguientes: nadie publica agenda más allá. */
 function selectableYears(): number[] {
@@ -61,6 +66,64 @@ function formatHolidayDate(isoDate: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+interface SiteOption {
+  id: string;
+  name: string;
+  siteCode: string;
+}
+
+/** Las sedes a las que se va a aplicar, marcables una a una o todas. */
+function SitePicker({
+  onToggle,
+  onToggleAll,
+  selected,
+  sites,
+}: {
+  onToggle: (siteId: string) => void;
+  onToggleAll: (checked: boolean) => void;
+  selected: ReadonlySet<string>;
+  sites: readonly SiteOption[];
+}) {
+  const allSelected = sites.length > 0 && selected.size === sites.length;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <Label className="flex items-center gap-1.5">
+          <Building2 size={14} />
+          Sedes
+        </Label>
+        <button
+          className="text-primary text-xs hover:underline"
+          onClick={() => onToggleAll(!allSelected)}
+          type="button"
+        >
+          {allSelected ? "Ninguna" : "Todas"}
+        </button>
+      </div>
+      <div className="max-h-28 space-y-0.5 overflow-y-auto rounded-sm border p-2">
+        {sites.map((site) => (
+          <label
+            className="flex cursor-pointer items-center gap-2.5 rounded-sm px-1.5 py-1 text-sm hover:bg-muted/50"
+            htmlFor={`holiday-site-${site.id}`}
+            key={site.id}
+          >
+            <Checkbox
+              checked={selected.has(site.id)}
+              id={`holiday-site-${site.id}`}
+              onCheckedChange={() => onToggle(site.id)}
+            />
+            <span className="min-w-0 flex-1 truncate">{site.name}</span>
+            <span className="shrink-0 text-muted-foreground text-xs">
+              {site.siteCode}
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function HolidayDialog({
   canManage,
   onApplied,
@@ -72,19 +135,54 @@ export function HolidayDialog({
   onApplied: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  /** Sede en la que está el usuario: viene marcada de entrada. */
   siteId: string;
 }) {
   const [country, setCountry] = useState<Country>("PE");
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [chosenSites, setChosenSites] = useState<Set<string> | null>(null);
+
+  const sitesQuery = useQuery({
+    ...orpc.facilities.listSites.queryOptions({
+      input: { limit: MAX_SITES, offset: 0 },
+    }),
+    enabled: open,
+  });
+
+  const sites = useMemo<SiteOption[]>(
+    () =>
+      (sitesQuery.data?.sites ?? []).map((row) => ({
+        id: row.id,
+        name: row.name,
+        siteCode: row.siteCode,
+      })),
+    [sitesQuery.data]
+  );
+
+  /* Sin elección explícita manda la sede en la que se está trabajando. */
+  const selectedSites = useMemo(
+    () => chosenSites ?? new Set(siteId ? [siteId] : []),
+    [chosenSites, siteId]
+  );
+  const siteIds = useMemo(() => [...selectedSites], [selectedSites]);
 
   const holidaysQuery = useQuery({
     ...orpc.scheduling.listHolidays.queryOptions({
-      input: { country, siteId, year },
+      input: { country, siteIds, year },
     }),
-    enabled: open && Boolean(siteId),
+    enabled: open && siteIds.length > 0,
     retry: false,
+    /*
+      El aviso se enseña aquí, no en una notificación: elegir una sede sobre la
+      que no se manda es una respuesta a lo que el usuario acaba de marcar, y
+      tiene que verlo junto al selector para saber cuál desmarcar. Sin esto la
+      lista se quedaba vacía sin decir por qué.
+    */
+    meta: { suppressAccessDeniedToast: true },
   });
+
+  const listError = holidaysQuery.error;
 
   const holidays = useMemo(
     () => holidaysQuery.data?.holidays ?? [],
@@ -100,15 +198,18 @@ export function HolidayDialog({
       toast.error(error.message || "No fue posible aplicar los feriados.");
     },
     onSuccess: (result) => {
+      const touched = result.perSite.filter(
+        (entry) => entry.appliedDates.length > 0
+      );
       toast.success(
-        `${result.appliedDates.length} feriado(s) bloqueado(s) — ${result.blockedSlots} cupos retirados.`
+        `${result.appliedDates.length} feriado(s) en ${touched.length} sede(s) — ${result.blockedSlots} cupos retirados.`
       );
       onApplied();
       onOpenChange(false);
     },
   });
 
-  const toggle = (date: string) => {
+  const toggleHoliday = (date: string) => {
     setExcluded((previous) => {
       const next = new Set(previous);
       if (next.has(date)) {
@@ -120,6 +221,16 @@ export function HolidayDialog({
     });
   };
 
+  const toggleSite = (id: string) => {
+    const next = new Set(selectedSites);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    setChosenSites(next);
+  };
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="max-w-xl">
@@ -128,8 +239,8 @@ export function HolidayDialog({
           Feriados nacionales
         </DialogTitle>
         <DialogDescription>
-          Bloquea el calendario oficial de una vez. Desmarque los días que su
-          institución sí atiende.
+          Bloquea el calendario oficial de una vez, en todas las sedes que haga
+          falta. Desmarque los días que su institución sí atiende.
         </DialogDescription>
 
         <div className="flex gap-3">
@@ -181,17 +292,46 @@ export function HolidayDialog({
           </div>
         </div>
 
-        {holidaysQuery.isLoading && (
+        <SitePicker
+          onToggle={toggleSite}
+          onToggleAll={(checked) =>
+            setChosenSites(
+              checked ? new Set(sites.map((item) => item.id)) : new Set()
+            )
+          }
+          selected={selectedSites}
+          sites={sites}
+        />
+
+        {siteIds.length === 0 && (
+          <p className="py-6 text-center text-muted-foreground text-sm">
+            Elija al menos una sede.
+          </p>
+        )}
+
+        {holidaysQuery.isLoading && siteIds.length > 0 && (
           <p className="py-6 text-center text-muted-foreground text-sm">
             Cargando el calendario...
           </p>
         )}
 
-        {!holidaysQuery.isLoading && (
-          <div className="max-h-[45vh] space-y-1 overflow-y-auto rounded-sm border p-2">
+        {listError && (
+          <p className="rounded-sm border border-amber-500/50 bg-amber-500/10 p-3 text-amber-700 text-sm">
+            {listError.message === "Access denied."
+              ? "No tiene permiso sobre alguna de las sedes elegidas. Desmarque las que no administra."
+              : listError.message}
+          </p>
+        )}
+
+        {!(holidaysQuery.isLoading || listError) && siteIds.length > 0 && (
+          <div className="max-h-[40vh] space-y-1 overflow-y-auto rounded-sm border p-2">
             {holidays.map((holiday) => {
               const disabled = holiday.alreadyBlocked;
               const checked = !(disabled || excluded.has(holiday.date));
+              const partial =
+                !disabled && holiday.blockedSites > 0
+                  ? `${holiday.blockedSites}/${siteIds.length} sedes`
+                  : null;
               return (
                 <label
                   className={cn(
@@ -205,7 +345,7 @@ export function HolidayDialog({
                     checked={checked}
                     disabled={disabled}
                     id={`holiday-${holiday.date}`}
-                    onCheckedChange={() => toggle(holiday.date)}
+                    onCheckedChange={() => toggleHoliday(holiday.date)}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="font-medium">{holiday.name}</span>
@@ -216,6 +356,11 @@ export function HolidayDialog({
                   {holiday.movable && (
                     <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                       móvil
+                    </span>
+                  )}
+                  {partial && (
+                    <span className="shrink-0 text-[11px] text-amber-600">
+                      ya en {partial}
                     </span>
                   )}
                   {disabled && (
@@ -238,10 +383,8 @@ export function HolidayDialog({
 
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground text-xs">
-            {selected.length} de {pending.length} por bloquear
-            {holidays.length - pending.length > 0
-              ? ` · ${holidays.length - pending.length} ya bloqueados`
-              : ""}
+            {selected.length} de {holidays.length} feriados · {siteIds.length}{" "}
+            sede(s)
           </span>
           <div className="flex gap-2">
             <Button
@@ -253,14 +396,18 @@ export function HolidayDialog({
             </Button>
             <Button
               disabled={
-                !canManage || selected.length === 0 || applyMutation.isPending
+                !canManage ||
+                selected.length === 0 ||
+                siteIds.length === 0 ||
+                listError !== null ||
+                applyMutation.isPending
               }
               onClick={() =>
                 applyMutation.mutate({
                   cancelAffectedAppointments: false,
                   country,
                   dates: selected.map((holiday) => holiday.date),
-                  siteId,
+                  siteIds,
                   year,
                 })
               }
@@ -269,7 +416,7 @@ export function HolidayDialog({
               {applyMutation.isPending && (
                 <Loader2 className="mr-1.5 animate-spin" size={14} />
               )}
-              Bloquear {selected.length} día(s)
+              Bloquear en {siteIds.length} sede(s)
             </Button>
           </div>
         </div>

@@ -2402,23 +2402,41 @@ async function cancelPendingInTx(
   return cancelled.length;
 }
 
+/** Un destino y los rangos que le tocan. Varios planes = varias sedes. */
+interface BlockPlan {
+  ranges: readonly BlockRange[];
+  target: BlockTarget;
+}
+
+interface PlanOutcome {
+  blockedSlots: number;
+  cancelledAppointments: number;
+  createdBlocks: number;
+  siteId: string;
+}
+
 interface BatchBlockResult {
   blockedSlots: number;
   cancelledAppointments: number;
   createdBlocks: number;
+  perSite: PlanOutcome[];
   seriesId: string;
 }
 
 /**
- * Aplica todos los rangos en una sola transaccion.
+ * Aplica todos los planes en una sola transaccion.
  *
- * Las citas se cancelan **antes** de bloquear, para que el cupo que libera la
- * cancelacion quede bloqueado y no vuelva al mostrador como disponible.
+ * Un plan por sede: los feriados de una institucion con cinco sedes entran o
+ * no entran juntos, sin dejar tres sedes con el calendario puesto y dos sin
+ * el. Las citas se cancelan **antes** de bloquear, para que el cupo que libera
+ * la cancelacion quede bloqueado y no vuelva al mostrador como disponible.
+ *
+ * El `seriesId` es el mismo para todos los planes: es lo que permite deshacer
+ * de una vez lo que se aplico de una vez, aunque abarque varias sedes.
  */
 async function applyBlockBatch(
   context: Context,
-  target: BlockTarget,
-  ranges: readonly BlockRange[],
+  plans: readonly BlockPlan[],
   options: {
     cancelAffectedAppointments: boolean;
     createdBy: string;
@@ -2426,11 +2444,17 @@ async function applyBlockBatch(
     recurrenceLabel: string | null;
   }
 ): Promise<BatchBlockResult> {
-  const pending = await findPendingInRanges(context, target, ranges);
+  const pendingByPlan = await Promise.all(
+    plans.map((plan) => findPendingInRanges(context, plan.target, plan.ranges))
+  );
+  const pendingTotal = pendingByPlan.reduce(
+    (total, rows) => total + rows.length,
+    0
+  );
 
-  if (pending.length > 0 && !options.cancelAffectedAppointments) {
+  if (pendingTotal > 0 && !options.cancelAffectedAppointments) {
     throw new ORPCError("CONFLICT", {
-      message: `El periodo afecta ${pending.length} cita(s) programada(s). Reprograme o confirme la cancelación masiva para continuar.`,
+      message: `El periodo afecta ${pendingTotal} cita(s) programada(s). Reprograme o confirme la cancelación masiva para continuar.`,
     });
   }
 
@@ -2441,21 +2465,39 @@ async function applyBlockBatch(
   };
 
   return await context.db.transaction(async (tx) => {
-    const cancelledAppointments = await cancelPendingInTx(
-      tx,
-      pending.map((row) => row.id),
-      options.reason
-    );
+    const perSite: PlanOutcome[] = [];
 
-    let blockedSlots = 0;
-    for (const range of ranges) {
-      blockedSlots += await insertBlock(tx, target, range, meta);
+    for (const [index, plan] of plans.entries()) {
+      const cancelledAppointments = await cancelPendingInTx(
+        tx,
+        (pendingByPlan[index] ?? []).map((row) => row.id),
+        options.reason
+      );
+
+      let blockedSlots = 0;
+      for (const range of plan.ranges) {
+        blockedSlots += await insertBlock(tx, plan.target, range, meta);
+      }
+
+      perSite.push({
+        blockedSlots,
+        cancelledAppointments,
+        createdBlocks: plan.ranges.length,
+        siteId: plan.target.siteId,
+      });
     }
 
     return {
-      blockedSlots,
-      cancelledAppointments,
-      createdBlocks: ranges.length,
+      blockedSlots: perSite.reduce((total, row) => total + row.blockedSlots, 0),
+      cancelledAppointments: perSite.reduce(
+        (total, row) => total + row.cancelledAppointments,
+        0
+      ),
+      createdBlocks: perSite.reduce(
+        (total, row) => total + row.createdBlocks,
+        0
+      ),
+      perSite,
       seriesId: meta.seriesId,
     };
   });
@@ -2481,61 +2523,126 @@ const holidayCountrySchema = z.enum(["PE", "CO"]);
 const holidayYearSchema = z.number().int().min(2024).max(2100);
 
 const holidaySchema = z.object({
+  /** `true` solo si esta bloqueado en TODAS las sedes consultadas. */
   alreadyBlocked: z.boolean(),
+  /** En cuantas de las sedes consultadas ya esta bloqueado. */
+  blockedSites: z.number(),
   date: z.string(),
   movable: z.boolean(),
   name: z.string(),
 });
 
-/** Dias del ano ya bloqueados como feriado en esa sede. */
+/**
+ * Un feriado no se aplica a una sede: se aplica a la institucion.
+ *
+ * Un hospital con cinco sedes tenia que repetir la operacion cinco veces, y
+ * bastaba con que alguien se distrajera en la cuarta para que esa sede
+ * publicara cupos el 25 de diciembre. Se piden las sedes de una vez y se
+ * escriben bajo una sola transaccion.
+ *
+ * Como el alcance ya no es una sede sino varias, el permiso se comprueba sede
+ * por sede con `requireSiteAccess`: `siteScopedProcedure` solo sabe mirar una,
+ * y dejarlo asi habria permitido colar en la lista una sede ajena.
+ */
+const siteIdsSchema = z.array(idSchema).min(1).max(100);
+
+async function assertSitesAllowed(
+  context: Context,
+  siteIds: readonly string[],
+  permission: string
+): Promise<void> {
+  for (const siteId of new Set(siteIds)) {
+    await requireSiteAccess(context, siteId, permission);
+  }
+}
+
+/** Nombre de cada sede, para que el informe no hable de identificadores. */
+async function siteNames(
+  context: Context,
+  siteIds: readonly string[]
+): Promise<Map<string, string>> {
+  const rows = await context.db
+    .select({ id: site.id, name: site.name })
+    .from(site)
+    .where(inArray(site.id, [...new Set(siteIds)]));
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+/** Dias del ano ya bloqueados como feriado, por sede. */
 async function blockedHolidayDays(
   context: Context,
-  siteId: string,
+  siteIds: readonly string[],
   year: number
-): Promise<Set<string>> {
+): Promise<Map<string, Set<string>>> {
   const rows = await context.db
-    .select({ startAt: scheduleException.startAt })
+    .select({
+      siteId: scheduleException.siteId,
+      startAt: scheduleException.startAt,
+    })
     .from(scheduleException)
     .where(
       and(
-        eq(scheduleException.siteId, siteId),
+        inArray(scheduleException.siteId, [...new Set(siteIds)]),
         eq(scheduleException.exceptionType, "holiday"),
         eq(scheduleException.status, "active"),
         gte(scheduleException.startAt, startOfLocalDay(`${year}-01-01`)),
         lt(scheduleException.startAt, endOfLocalDay(`${year}-12-31`))
       )
     );
-  return new Set(rows.map((row) => localDateKey(row.startAt)));
+
+  const bySite = new Map<string, Set<string>>();
+  for (const siteId of siteIds) {
+    bySite.set(siteId, new Set());
+  }
+  for (const row of rows) {
+    bySite.get(row.siteId)?.add(localDateKey(row.startAt));
+  }
+  return bySite;
 }
 
 const listHolidaysProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
   .input(
     z.object({
       country: holidayCountrySchema,
-      siteId: idSchema,
+      siteIds: siteIdsSchema,
       year: holidayYearSchema,
     })
   )
-  .use(
-    siteScopedProcedure(
-      PERMISSIONS.SCHEDULING_READ,
-      (input) => (input as { siteId: string }).siteId
-    )
-  )
   .output(z.object({ holidays: z.array(holidaySchema) }))
   .handler(async ({ context, input }) => {
+    await assertSitesAllowed(
+      context,
+      input.siteIds,
+      PERMISSIONS.SCHEDULING_READ
+    );
+
     /*
-      Se marca cuales ya estan bloqueados para que aplicar dos veces el mismo
-      ano no cree duplicados y quien mira la lista vea exactamente cuales
-      faltan.
+      Se marca en cuantas sedes esta ya bloqueado para que aplicar dos veces el
+      mismo ano no cree duplicados, y para que quien mira la lista distinga
+      «puesto en todas» de «puesto en tres de cinco», que es el estado en que
+      queda una institucion que dio de alta una sede a mitad de ano.
     */
-    const blocked = await blockedHolidayDays(context, input.siteId, input.year);
+    const blocked = await blockedHolidayDays(
+      context,
+      input.siteIds,
+      input.year
+    );
+    const total = new Set(input.siteIds).size;
 
     return {
-      holidays: holidaysForYear(input.country, input.year).map((holiday) => ({
-        ...holiday,
-        alreadyBlocked: blocked.has(holiday.date),
-      })),
+      holidays: holidaysForYear(input.country, input.year).map((holiday) => {
+        let blockedSites = 0;
+        for (const days of blocked.values()) {
+          if (days.has(holiday.date)) {
+            blockedSites++;
+          }
+        }
+        return {
+          ...holiday,
+          alreadyBlocked: blockedSites === total,
+          blockedSites,
+        };
+      }),
     };
   });
 
@@ -2551,26 +2658,39 @@ const applyHolidaysProcedure = permissionProcedure(
        * mayo desmarca ese dia en la pantalla y el resto se aplica igual.
        */
       dates: z.array(z.string()).default([]),
-      siteId: idSchema,
+      siteIds: siteIdsSchema,
       year: holidayYearSchema,
     })
   )
-  .use(
-    siteScopedProcedure(
-      PERMISSIONS.SCHEDULING_MANAGE,
-      (input) => (input as { siteId: string }).siteId
-    )
-  )
   .output(
     z.object({
+      /** Fechas que se aplicaron en al menos una sede. */
       appliedDates: z.array(z.string()),
       blockedSlots: z.number(),
       cancelledAppointments: z.number(),
+      /** Que paso en cada sede, con su nombre: el informe no habla de ids. */
+      perSite: z.array(
+        z.object({
+          appliedDates: z.array(z.string()),
+          blockedSlots: z.number(),
+          cancelledAppointments: z.number(),
+          siteId: z.string(),
+          siteName: z.string(),
+          skippedDates: z.array(z.string()),
+        })
+      ),
       seriesId: z.string().nullable(),
+      /** Fechas que no hizo falta tocar en ninguna sede. */
       skippedDates: z.array(z.string()),
     })
   )
   .handler(async ({ context, input }) => {
+    await assertSitesAllowed(
+      context,
+      input.siteIds,
+      PERMISSIONS.SCHEDULING_MANAGE
+    );
+
     const catalog = holidaysForYear(input.country, input.year);
     const wanted =
       input.dates.length > 0
@@ -2585,38 +2705,71 @@ const applyHolidaysProcedure = permissionProcedure(
       });
     }
 
-    const blocked = await blockedHolidayDays(context, input.siteId, input.year);
-    const pending = selected.filter((holiday) => !blocked.has(holiday.date));
-    const skippedDates = selected
-      .filter((holiday) => blocked.has(holiday.date))
-      .map((holiday) => holiday.date);
+    /*
+      Cada sede va por su cuenta al decidir que falta: una que se dio de alta a
+      mitad de ano puede tener puestos los de diciembre y ninguno de los de
+      marzo. Aplicar sobre lo que ya esta no duplica, se omite.
+    */
+    const blocked = await blockedHolidayDays(
+      context,
+      input.siteIds,
+      input.year
+    );
+    const names = await siteNames(context, input.siteIds);
 
-    if (pending.length === 0) {
+    const perSitePlan = [...new Set(input.siteIds)].map((siteId) => {
+      const already = blocked.get(siteId) ?? new Set<string>();
+      return {
+        pending: selected.filter((holiday) => !already.has(holiday.date)),
+        siteId,
+        skipped: selected
+          .filter((holiday) => already.has(holiday.date))
+          .map((holiday) => holiday.date),
+      };
+    });
+
+    const plans: BlockPlan[] = perSitePlan
+      .filter((entry) => entry.pending.length > 0)
+      .map((entry) => ({
+        ranges: entry.pending.map((holiday) => ({
+          endAt: endOfLocalDay(holiday.date),
+          reason: `Feriado nacional: ${holiday.name}`,
+          startAt: startOfLocalDay(holiday.date),
+        })),
+        target: {
+          exceptionType: "holiday",
+          practitionerId: null,
+          siteId: entry.siteId,
+        },
+      }));
+
+    const emptyReport = perSitePlan.map((entry) => ({
+      appliedDates: [] as string[],
+      blockedSlots: 0,
+      cancelledAppointments: 0,
+      siteId: entry.siteId,
+      siteName: names.get(entry.siteId) ?? entry.siteId,
+      skippedDates: entry.skipped,
+    }));
+
+    if (plans.length === 0) {
       return {
         appliedDates: [],
         blockedSlots: 0,
         cancelledAppointments: 0,
+        perSite: emptyReport,
         seriesId: null,
-        skippedDates,
+        skippedDates: selected.map((holiday) => holiday.date),
       };
     }
 
     const label = `Feriados nacionales ${input.country} ${input.year}`;
-    const result = await applyBlockBatch(
-      context,
-      { exceptionType: "holiday", practitionerId: null, siteId: input.siteId },
-      pending.map((holiday) => ({
-        endAt: endOfLocalDay(holiday.date),
-        reason: `Feriado nacional: ${holiday.name}`,
-        startAt: startOfLocalDay(holiday.date),
-      })),
-      {
-        cancelAffectedAppointments: input.cancelAffectedAppointments,
-        createdBy: context.session.user.id,
-        reason: label,
-        recurrenceLabel: label,
-      }
-    );
+    const result = await applyBlockBatch(context, plans, {
+      cancelAffectedAppointments: input.cancelAffectedAppointments,
+      createdBy: context.session.user.id,
+      reason: label,
+      recurrenceLabel: label,
+    });
 
     recordAuditEventSafe(context, {
       actionCode: "scheduling.exception.holidays",
@@ -2625,12 +2778,34 @@ const applyHolidaysProcedure = permissionProcedure(
       resultCode: "success",
     });
 
+    const outcomeBySite = new Map(
+      result.perSite.map((outcome) => [outcome.siteId, outcome])
+    );
+    const perSite = perSitePlan.map((entry) => {
+      const outcome = outcomeBySite.get(entry.siteId);
+      return {
+        appliedDates: entry.pending.map((holiday) => holiday.date),
+        blockedSlots: outcome?.blockedSlots ?? 0,
+        cancelledAppointments: outcome?.cancelledAppointments ?? 0,
+        siteId: entry.siteId,
+        siteName: names.get(entry.siteId) ?? entry.siteId,
+        skippedDates: entry.skipped,
+      };
+    });
+
+    const appliedDates = [
+      ...new Set(perSite.flatMap((entry) => entry.appliedDates)),
+    ].sort();
+
     return {
-      appliedDates: pending.map((holiday) => holiday.date),
+      appliedDates,
       blockedSlots: result.blockedSlots,
       cancelledAppointments: result.cancelledAppointments,
+      perSite,
       seriesId: result.seriesId,
-      skippedDates,
+      skippedDates: selected
+        .map((holiday) => holiday.date)
+        .filter((date) => !appliedDates.includes(date)),
     };
   });
 
@@ -2755,16 +2930,20 @@ const createRecurringBlockProcedure = permissionProcedure(
 
     const result = await applyBlockBatch(
       context,
-      {
-        exceptionType: input.exceptionType,
-        practitionerId: input.practitionerId ?? null,
-        siteId: input.siteId,
-      },
-      occurrences.map((occurrence) => ({
-        endAt: occurrence.endAt,
-        reason: input.reason,
-        startAt: occurrence.startAt,
-      })),
+      [
+        {
+          ranges: occurrences.map((occurrence) => ({
+            endAt: occurrence.endAt,
+            reason: input.reason,
+            startAt: occurrence.startAt,
+          })),
+          target: {
+            exceptionType: input.exceptionType,
+            practitionerId: input.practitionerId ?? null,
+            siteId: input.siteId,
+          },
+        },
+      ],
       {
         cancelAffectedAppointments: input.cancelAffectedAppointments,
         createdBy: context.session.user.id,
@@ -2818,10 +2997,13 @@ const releaseExceptionSeriesProcedure = permissionProcedure(
       });
     }
 
-    /* Todas las ocurrencias de una serie nacen en la misma sede. */
-    await requireSiteAccess(
+    /*
+      Una serie de feriados abarca varias sedes, asi que no basta con mirar la
+      primera: quien libera tiene que poder hacerlo en todas las que toca.
+    */
+    await assertSitesAllowed(
       context,
-      rows[0]?.siteId ?? "",
+      rows.map((row) => row.siteId),
       PERMISSIONS.SCHEDULING_MANAGE
     );
 

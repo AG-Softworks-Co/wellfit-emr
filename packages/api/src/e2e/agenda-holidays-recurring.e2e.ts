@@ -17,7 +17,10 @@ import { type Scenario, Scenario as ScenarioImpl, signIn } from "./client";
  */
 
 interface Holiday {
+  /** `true` solo si está bloqueado en todas las sedes consultadas. */
   alreadyBlocked: boolean;
+  /** En cuántas de esas sedes ya lo está. */
+  blockedSites: number;
   date: string;
   movable: boolean;
   name: string;
@@ -32,8 +35,12 @@ interface Session {
   rpc<T>(path: string, input?: unknown): Promise<T>;
 }
 
-/** Lo que las tres partes del recorrido necesitan compartir. */
+/** Lo que las partes del recorrido necesitan compartir. */
 interface Stage {
+  /** Manda en todas las sedes: el alcance institucional es suyo. */
+  admin: Session;
+  /** Todas las sedes de la institución: los feriados se aplican a la vez. */
+  allSiteIds: string[];
   /** Series creadas aquí, para soltarlas pase lo que pase. */
   createdSeries: string[];
   reception: Session;
@@ -97,7 +104,7 @@ async function checkCatalog(stage: Stage, year: number): Promise<void> {
 
   const peru = await scheduler.rpc<{ holidays: Holiday[] }>(
     "scheduling/listHolidays",
-    { country: "PE", siteId, year }
+    { country: "PE", siteIds: [siteId], year }
   );
   scenario.record(
     "Perú publica 16 feriados nacionales",
@@ -107,7 +114,7 @@ async function checkCatalog(stage: Stage, year: number): Promise<void> {
 
   const colombia = await scheduler.rpc<{ holidays: Holiday[] }>(
     "scheduling/listHolidays",
-    { country: "CO", siteId, year }
+    { country: "CO", siteIds: [siteId], year }
   );
   scenario.record(
     "Colombia publica 17 o 18, según coincidan dos en el mismo lunes",
@@ -147,7 +154,7 @@ async function checkCatalog(stage: Stage, year: number): Promise<void> {
       scheduler.rpc("scheduling/applyHolidays", {
         country: "PE",
         dates: [`${year}-03-17`],
-        siteId,
+        siteIds: [siteId],
         year,
       }),
     "feriado nacional"
@@ -163,7 +170,7 @@ async function checkNearHoliday(stage: Stage, year: number): Promise<void> {
 
   const { holidays } = await scheduler.rpc<{ holidays: Holiday[] }>(
     "scheduling/listHolidays",
-    { country: "PE", siteId, year }
+    { country: "PE", siteIds: [siteId], year }
   );
   const target = await findBookableHoliday(reception, siteId, holidays);
 
@@ -182,7 +189,7 @@ async function checkNearHoliday(stage: Stage, year: number): Promise<void> {
       cancelAffectedAppointments: true,
       country: "PE",
       dates: [target.date],
-      siteId,
+      siteIds: [siteId],
       year,
     }
   );
@@ -216,55 +223,145 @@ async function checkNearHoliday(stage: Stage, year: number): Promise<void> {
   );
 }
 
-/** El año entero de una vez, dos veces, y deshecho de una vez. */
-async function checkWholeYear(stage: Stage, year: number): Promise<void> {
-  const { createdSeries, scenario, scheduler, siteId } = stage;
+interface SiteOutcome {
+  appliedDates: string[];
+  blockedSlots: number;
+  siteId: string;
+  siteName: string;
+  skippedDates: string[];
+}
 
-  const applied = await scheduler.rpc<{
-    appliedDates: string[];
-    blockedSlots: number;
-    seriesId: string | null;
-  }>("scheduling/applyHolidays", { country: "PE", siteId, year });
+interface ApplyResult {
+  appliedDates: string[];
+  blockedSlots: number;
+  perSite: SiteOutcome[];
+  seriesId: string | null;
+  skippedDates: string[];
+}
+
+/**
+ * El año entero, en todas las sedes de la institución, de una vez y deshecho
+ * de una vez.
+ *
+ * Un feriado no es de una sede: es del país. Aplicarlo sede por sede es la
+ * forma segura de que a la cuarta alguien se distraiga y esa sede publique
+ * cupos el 25 de diciembre.
+ */
+async function checkWholeYear(stage: Stage, year: number): Promise<void> {
+  const { admin, allSiteIds, createdSeries, scenario, scheduler } = stage;
+
+  scenario.record(
+    "la institución tiene más de una sede que atender",
+    allSiteIds.length > 1,
+    `${allSiteIds.length} sedes`
+  );
+
+  const applied = await admin.rpc<ApplyResult>("scheduling/applyHolidays", {
+    country: "PE",
+    siteIds: allSiteIds,
+    year,
+  });
 
   const seriesId = applied.seriesId ?? "";
   if (seriesId) {
     createdSeries.push(seriesId);
   }
   scenario.record(
-    "se bloquean los 16 días de una vez",
-    applied.appliedDates.length === 16,
-    `${applied.appliedDates.length} días · ${applied.blockedSlots} cupos bloqueados`
+    "se bloquean los 16 días en todas las sedes de una vez",
+    applied.appliedDates.length === 16 &&
+      applied.perSite.length === allSiteIds.length &&
+      applied.perSite.every((entry) => entry.appliedDates.length === 16),
+    `${applied.perSite.length} sedes · ${applied.blockedSlots} cupos bloqueados`
   );
 
-  const again = await scheduler.rpc<{
-    appliedDates: string[];
-    skippedDates: string[];
-  }>("scheduling/applyHolidays", { country: "PE", siteId, year });
   scenario.record(
-    "aplicar el mismo año otra vez no duplica nada",
-    again.appliedDates.length === 0 && again.skippedDates.length === 16,
-    `${again.skippedDates.length} omitidos por estar ya bloqueados`
+    "el informe nombra cada sede en vez de devolver identificadores",
+    applied.perSite.every(
+      (entry) => entry.siteName.length > 0 && entry.siteName !== entry.siteId
+    ),
+    applied.perSite.map((entry) => entry.siteName).join(" · ")
   );
 
-  const revisited = await scheduler.rpc<{ holidays: Holiday[] }>(
+  scenario.record(
+    "todas las ocurrencias comparten una sola serie",
+    seriesId.length > 0
+  );
+
+  const again = await admin.rpc<ApplyResult>("scheduling/applyHolidays", {
+    country: "PE",
+    siteIds: allSiteIds,
+    year,
+  });
+  scenario.record(
+    "aplicar el mismo año otra vez no duplica nada en ninguna sede",
+    again.appliedDates.length === 0 &&
+      again.perSite.every((entry) => entry.skippedDates.length === 16),
+    `${again.perSite.length} sedes sin cambios`
+  );
+
+  const revisited = await admin.rpc<{ holidays: Holiday[] }>(
     "scheduling/listHolidays",
-    { country: "PE", siteId, year }
+    { country: "PE", siteIds: allSiteIds, year }
   );
   scenario.record(
-    "la lista los muestra como bloqueados",
-    revisited.holidays.every((holiday) => holiday.alreadyBlocked)
+    "la lista los cuenta como bloqueados en todas las sedes",
+    revisited.holidays.every(
+      (holiday) =>
+        holiday.alreadyBlocked && holiday.blockedSites === allSiteIds.length
+    ),
+    `${revisited.holidays.length} feriados en ${allSiteIds.length} sedes`
   );
+
+  /*
+    Una sede a medias no puede contarse como puesta.
+
+    Es el estado real de una institucion que da de alta una sede a mitad de
+    ano: el resto lleva el calendario completo y la nueva no lleva nada. Si la
+    lista dijera «bloqueado» sin mas, nadie sabria que falta ponerlo alli.
+
+    Se prueba con el 20 de julio, que es feriado colombiano y no peruano, para
+    no chocar con los dieciseis que se acaban de aplicar.
+  */
+  const soloUna = await admin.rpc<ApplyResult>("scheduling/applyHolidays", {
+    country: "CO",
+    dates: [`${year}-07-20`],
+    siteIds: [allSiteIds[0] ?? ""],
+    year,
+  });
+  if (soloUna.seriesId) {
+    createdSeries.push(soloUna.seriesId);
+  }
+
+  const partial = await admin.rpc<{ holidays: Holiday[] }>(
+    "scheduling/listHolidays",
+    { country: "CO", siteIds: allSiteIds, year }
+  );
+  const independencia = partial.holidays.find(
+    (holiday) => holiday.date === `${year}-07-20`
+  );
+  scenario.record(
+    "un feriado puesto en una sola sede se cuenta, pero no figura como bloqueado",
+    independencia?.blockedSites === 1 && independencia.alreadyBlocked === false,
+    `${independencia?.name ?? "?"}: ${independencia?.blockedSites ?? 0} de ${allSiteIds.length} sedes`
+  );
+
+  if (soloUna.seriesId) {
+    await admin.rpc("scheduling/releaseExceptionSeries", {
+      seriesId: soloUna.seriesId,
+    });
+    createdSeries.pop();
+  }
 
   if (seriesId) {
-    const released = await scheduler.rpc<{ releasedBlocks: number }>(
+    const released = await admin.rpc<{ releasedBlocks: number }>(
       "scheduling/releaseExceptionSeries",
       { seriesId }
     );
     createdSeries.pop();
     scenario.record(
-      "la serie de feriados se deshace de una vez",
-      released.releasedBlocks === 16,
-      `${released.releasedBlocks} bloqueos liberados`
+      "la serie se deshace de una vez, en todas las sedes",
+      released.releasedBlocks === 16 * allSiteIds.length,
+      `${released.releasedBlocks} bloqueos liberados en ${allSiteIds.length} sedes`
     );
   }
 
@@ -276,6 +373,36 @@ async function checkWholeYear(stage: Stage, year: number): Promise<void> {
         seriesId: "no-existe",
       })
   );
+
+  await scenario.expectRejected(
+    "no se puede aplicar sin nombrar ninguna sede",
+    "BAD_REQUEST",
+    () =>
+      admin.rpc("scheduling/applyHolidays", {
+        country: "PE",
+        siteIds: [],
+        year,
+      })
+  );
+
+  /*
+    El alcance ya no es una sede sino una lista, así que la comprobación de
+    permiso tiene que ser sede por sede: colar una sede ajena en la lista no
+    puede ser la forma de bloquear la agenda de otro.
+  */
+  const otherSiteId = allSiteIds.at(1);
+  if (otherSiteId) {
+    await scenario.expectRejected(
+      "el maestro de una sede no puede bloquear la de otra colándola en la lista",
+      "FORBIDDEN",
+      () =>
+        scheduler.rpc("scheduling/applyHolidays", {
+          country: "PE",
+          siteIds: allSiteIds,
+          year,
+        })
+    );
+  }
 }
 
 interface WeeklyBase {
@@ -478,15 +605,18 @@ export async function runAgendaHolidaysRecurringScenario(): Promise<Scenario> {
 
   const { sites } = await admin.rpc<{ sites: { id: string }[] }>(
     "facilities/listSites",
-    { limit: 1, offset: 0 }
+    { limit: 50, offset: 0 }
   );
-  const siteId = sites[0]?.id ?? "";
+  const allSiteIds = sites.map((row) => row.id);
+  const siteId = allSiteIds[0] ?? "";
   if (!siteId) {
     throw new Error("Falta la sede. Ejecute `bun run seed`.");
   }
 
   const thisYear = new Date().getFullYear();
   const stage: Stage = {
+    admin,
+    allSiteIds,
     createdSeries: [],
     reception,
     scenario,
@@ -503,7 +633,7 @@ export async function runAgendaHolidaysRecurringScenario(): Promise<Scenario> {
   } finally {
     /* Lo que este recorrido bloqueó no puede quedarse bloqueando la agenda. */
     for (const seriesId of stage.createdSeries) {
-      await scheduler
+      await admin
         .rpc("scheduling/releaseExceptionSeries", { seriesId })
         .catch(() => undefined);
     }
