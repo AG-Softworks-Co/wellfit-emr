@@ -59,6 +59,7 @@ import {
 } from "../scheduling/recurrence";
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import {
+  assertValidChangeWindow,
   type BookedSlotRef,
   type ChangeWindow,
   describeScheduleChange,
@@ -70,6 +71,7 @@ import {
   resolveBookingPractitionerId,
   resolveReschedulePractitionerId,
 } from "../scheduling/schedule-offering";
+import { findOverlappingSchedule } from "../scheduling/schedule-overlap";
 import {
   buildSlotPlan,
   EXCEPTION_TYPES,
@@ -507,6 +509,61 @@ async function assertPractitionerIsResponsibleAt(
   }
 }
 
+/**
+ * Impide publicar dos parrillas del mismo profesional que se pisen.
+ *
+ * Sin esto se podian crear dos parrillas identicas y el profesional quedaba con
+ * dos cupos a la misma hora: dos pacientes citados a las 09:00 con el mismo
+ * medico, y nadie se entera hasta que llegan los dos.
+ */
+async function assertNoOverlappingSchedule(
+  context: Context,
+  practitionerId: string,
+  input: {
+    endDate: string;
+    siteId: string;
+    startDate: string;
+    weekdays: string;
+  },
+  envelope: { endTime: string; startTime: string }
+): Promise<void> {
+  const existing = await context.db
+    .select({
+      endDate: availabilitySchedule.endDate,
+      endTime: availabilitySchedule.endTime,
+      id: availabilitySchedule.id,
+      startDate: availabilitySchedule.startDate,
+      startTime: availabilitySchedule.startTime,
+      weekdays: availabilitySchedule.weekdays,
+    })
+    .from(availabilitySchedule)
+    .where(
+      and(
+        eq(availabilitySchedule.practitionerId, practitionerId),
+        eq(availabilitySchedule.siteId, input.siteId),
+        eq(availabilitySchedule.status, "active")
+      )
+    );
+
+  const clash = findOverlappingSchedule(
+    {
+      endDate: input.endDate,
+      endTime: envelope.endTime,
+      id: "nueva",
+      startDate: input.startDate,
+      startTime: envelope.startTime,
+      weekdays: input.weekdays,
+    },
+    existing
+  );
+
+  if (clash) {
+    throw new ORPCError("CONFLICT", {
+      message: `El profesional ya tiene una parrilla activa que se cruza con esta (${clash.startDate} a ${clash.endDate}, ${clash.startTime}–${clash.endTime}). Ajuste el horario o archive la anterior.`,
+    });
+  }
+}
+
 const createScheduleProcedure = permissionProcedure(
   PERMISSIONS.SCHEDULING_MANAGE
 )
@@ -553,6 +610,13 @@ const createScheduleProcedure = permissionProcedure(
         practitionerId,
         input.siteId,
         input.startDate
+      );
+
+      await assertNoOverlappingSchedule(
+        context,
+        practitionerId,
+        input,
+        envelope
       );
     }
 
@@ -954,6 +1018,14 @@ async function buildScheduleChangePlan(
     from: input.effectiveFrom ? startOfLocalDay(input.effectiveFrom) : null,
     until: input.effectiveUntil ? endOfLocalDay(input.effectiveUntil) : null,
   };
+  try {
+    assertValidChangeWindow(window);
+  } catch (error) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+
   const scopedRows = scopeToChangeWindow(slotRows, window);
   plannedSlots = scopeToChangeWindow(plannedSlots, window);
 

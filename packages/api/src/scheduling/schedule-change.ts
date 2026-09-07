@@ -116,6 +116,23 @@ export interface ChangeWindow {
   until: Date | null;
 }
 
+/**
+ * Una ventana con el fin antes del inicio no selecciona nada: el cambio se
+ * aplicaba «correctamente» sobre cero cupos y la pantalla decia que no habia
+ * nada que hacer. Es un error de quien la pide, no un resultado.
+ */
+export function assertValidChangeWindow(window: ChangeWindow): void {
+  if (
+    window.from &&
+    window.until &&
+    window.until.getTime() <= window.from.getTime()
+  ) {
+    throw new Error(
+      "La fecha final de la ventana debe ser posterior a la inicial."
+    );
+  }
+}
+
 export function isWithinChangeWindow(
   startAt: Date,
   window: ChangeWindow

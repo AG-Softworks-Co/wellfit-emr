@@ -6,7 +6,19 @@
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const MINUTES_PER_DAY = 24 * 60;
-const MAX_GENERATED_SLOTS = 5000;
+/**
+ * Tope de cupos por parrilla.
+ *
+ * 5.000 se quedaba corto para escenarios normales de hospital: un ano de lunes
+ * a viernes con citas de 20 minutos son 5.520 cupos, y un semestre de lunes a
+ * domingo con jornada de 14 horas tambien lo pasaba. Las clinicas publican
+ * calendario anual, asi que el tope tiene que dar para un ano de verdad.
+ *
+ * 20.000 cubre el caso mas exigente que tiene sentido —un ano, todos los dias,
+ * jornada larga, citas cortas— y sigue frenando una configuracion absurda
+ * antes de que intente escribir cientos de miles de filas.
+ */
+const MAX_GENERATED_SLOTS = 20_000;
 
 /** Bloque de jornada (p. ej. Turno Mañana 08:00–13:00). */
 export interface TimeBlock {
@@ -140,6 +152,29 @@ export function normalizeTimeBlocks(
   return normalized;
 }
 
+/**
+ * Un turno mas corto que la propia cita no produce ningun cupo, y eso pasaba en
+ * silencio: la parrilla se vaciaba y quien la editaba creia haberla guardado
+ * bien. Vale mas negarse y decir cual es el turno que no cabe.
+ */
+function assertBlocksFitSlot(
+  blocks: readonly {
+    endMinutes: number;
+    label: string;
+    startMinutes: number;
+  }[],
+  slotSpan: number
+): void {
+  for (const block of blocks) {
+    const blockMinutes = block.endMinutes - block.startMinutes;
+    if (blockMinutes < slotSpan) {
+      throw new SlotPlanError(
+        `${block.label}: dura ${blockMinutes} min y no cabe una cita de ${slotSpan} min. Alargue el turno o acorte la cita.`
+      );
+    }
+  }
+}
+
 /** Construye la parrilla completa de slots planificados para la vigencia. */
 export function buildSlotPlan(input: SlotPlanInput): PlannedSlot[] {
   const span = daysBetween(input.startDate, input.endDate);
@@ -161,6 +196,9 @@ export function buildSlotPlan(input: SlotPlanInput): PlannedSlot[] {
   }
 
   const blocks = normalizeTimeBlocks(input.timeBlocks);
+
+  assertBlocksFitSlot(blocks, input.slotDurationMinutes + input.bufferMinutes);
+
   const weekdays = new Set(parseWeekdays(input.weekdays));
   const base = parseLocalDate(input.startDate);
   const step = input.slotDurationMinutes + input.bufferMinutes;

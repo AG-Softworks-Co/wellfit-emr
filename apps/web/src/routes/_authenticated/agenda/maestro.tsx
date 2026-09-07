@@ -28,6 +28,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { PageHeader } from "@/components/page-header";
+import { PractitionerSelect } from "@/components/practitioner-select";
+import { SiteSelect } from "@/components/site-select";
 import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
@@ -39,10 +41,8 @@ import {
   formatDateShort,
   formatTime,
   MODALITY_LABELS,
-  PractitionerSelect,
   SelectSiteNotice,
   ServiceUnitSelect,
-  SiteSelect,
   SLOT_STATUS_CONFIG,
   startOfWeek,
   statusChipClass,
@@ -307,6 +307,18 @@ function MasterAgendaPage() {
     setDraft(null);
   }, [activeScheduleId]);
 
+  const [view, setView] = useState<"day" | "week">("week");
+
+  /**
+   * Dia o semana. `ParrillaGrid` pinta los dias que se le pasen, asi que la
+   * vista solo decide cuantos: uno o los siete. Se conserva el ancla para que
+   * cambiar de vista no mueva al usuario de fecha.
+   */
+  const visibleDays = useMemo(
+    () => (view === "day" ? [anchor] : days),
+    [anchor, days, view]
+  );
+
   const gridDays: GridDay[] = useMemo(() => {
     const scheduleWeekdays = activeSchedule
       ? weekdaySet(activeSchedule.weekdays)
@@ -314,7 +326,7 @@ function MasterAgendaPage() {
     const draftWeekdays = new Set(draft?.weekdays ?? []);
     const exceptions = exceptionsQuery.data?.exceptions ?? [];
 
-    return days.map((day) => {
+    return visibleDays.map((day) => {
       const dayKey = day.toDateString();
       const daySlots = allSlots.filter(
         (slot) => slot.startAt.toDateString() === dayKey
@@ -386,7 +398,14 @@ function MasterAgendaPage() {
               : [],
       };
     });
-  }, [activeSchedule, allSlots, days, draft, editing, exceptionsQuery.data]);
+  }, [
+    activeSchedule,
+    allSlots,
+    draft,
+    editing,
+    exceptionsQuery.data,
+    visibleDays,
+  ]);
 
   const counters = useMemo(() => {
     const totals = { available: 0, blocked: 0, booked: 0 };
@@ -417,7 +436,7 @@ function MasterAgendaPage() {
   );
 
   const shift = (direction: number) => {
-    setAnchor((prev) => addDays(prev, direction * 7));
+    setAnchor((prev) => addDays(prev, direction * (view === "day" ? 1 : 7)));
     setSelected(null);
   };
 
@@ -430,9 +449,19 @@ function MasterAgendaPage() {
     setEditing(true);
   };
 
-  const rangeLabel = `${formatDateShort(rangeStart)} – ${formatDateShort(
-    addDays(rangeStart, 6)
-  )} ${rangeStart.getFullYear()}`;
+  const rangeLabel =
+    view === "day"
+      ? capitalizeFirst(
+          anchor.toLocaleDateString("es-PE", {
+            day: "numeric",
+            month: "long",
+            weekday: "long",
+            year: "numeric",
+          })
+        )
+      : `${formatDateShort(rangeStart)} – ${formatDateShort(
+          addDays(rangeStart, 6)
+        )} ${rangeStart.getFullYear()}`;
 
   const activeFilters: Array<{ label: string; onClear: () => void }> = [];
   if (specialtyCode) {
@@ -582,6 +611,25 @@ function MasterAgendaPage() {
               Hoy
             </Button>
             <span className="ml-2 font-medium text-sm">{rangeLabel}</span>
+
+            <div className="ml-2 flex items-center rounded-sm border p-0.5">
+              {(["day", "week"] as const).map((option) => (
+                <button
+                  aria-pressed={view === option}
+                  className={cn(
+                    "rounded-[3px] px-2.5 py-1 font-medium text-xs transition-colors",
+                    view === option
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  key={option}
+                  onClick={() => setView(option)}
+                  type="button"
+                >
+                  {option === "day" ? "Día" : "Semana"}
+                </button>
+              ))}
+            </div>
           </div>
 
           {activeFilters.length > 0 && (
