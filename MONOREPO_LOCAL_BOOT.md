@@ -435,6 +435,48 @@ replaced had already drifted.
   check works on it because ATC is international, but the drug master data
   itself still has to be replaced with the Peruvian one.
 
+## 7b. Domain invariants — asking the database if it holds an impossible state
+
+```bash
+cd packages/api && bun run invariants
+DATABASE_URL=file:/path/to/a/copy.db bun run invariants
+```
+
+Nine statements about states the model must never admit: a bed occupied by a
+closed encounter, an inpatient with no location, an encounter closed without a
+payer or without a principal diagnosis, a dispense dated after the encounter
+ended, overlapping coverage periods, a practitioner still listed as responsible
+for a finished visit.
+
+These are **not** unit tests. A unit test says a function behaves for the inputs
+I hand it; this says the database does not contain an impossible state, wherever
+it came from. When one fails, do not fix the check — there is a code path that
+broke the model.
+
+They are written in SQL rather than through the ORM on purpose: an invariant has
+to run against *any* database — a production copy, a dump attached to a support
+report — without dragging the whole application behind it.
+
+**Declared debt, not silent debt.** Known violations live in
+`compliance_exception` with a reason and the date the rule came into force.
+What is in that table prints as known; what is not prints red, and the process
+exits non-zero — so it works as a gate in CI, not only as a report someone has
+to read carefully.
+
+```bash
+cd packages/api && bun run sanitize
+```
+
+Repairs what is repair (a participation closed with its own encounter's end
+date, the bed's status mirror against the open stay period, synthetic seed
+dates), assigns a payer where the patient has a registered coverage, and
+*declares* what cannot be fixed without rewriting the past. A patient with no
+registered coverage is **left without a payer** — inventing one would be exactly
+the mistake these rules exist to prevent.
+
+Expected output on a freshly seeded database: nine green, two declared
+(`ANTERIOR_A_REGLA`).
+
 ## 8. Optional — object storage
 
 For patient document upload/download:
