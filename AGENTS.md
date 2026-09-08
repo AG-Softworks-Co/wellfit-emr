@@ -207,6 +207,17 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-06 — La agenda del día, girada: horas en las filas, profesionales en las columnas
+
+- **`agenda-day-board.e2e.ts`, 15 comprobaciones.** Total: **1.052 pruebas y 222 comprobaciones E2E en diecisiete recorridos**. Documentado en [`docs/agenda-del-dia-tablero.md`](docs/agenda-del-dia-tablero.md).
+- **La lista no responde las dos preguntas que se hacen a diario:** «¿quién tiene hueco hoy a las once?», con el paciente delante, y «¿cómo va la sede?». Las dos se contestan mirando a todos los profesionales a la vez. `Agenda del día` gana un conmutador de tres posiciones —Día, Profesionales, Disponibilidad— y filtros por sede, especialidad, profesional y **consultorio**.
+- **`scheduling.dayBoard` sirve la rejilla desde el servidor**, no pivotando en el navegador: el nombre del paciente no vive en el cupo, hay que cruzar dos tablas, y **quien no tiene `patients.read` recibe la misma rejilla sin nombres**. El Maestro de Agenda ve la capacidad de la sede y los cupos ocupados, pero no quién los ocupa.
+- **Defecto encontrado por el propio recorrido E2E: había un estado de cupo que se pintaba libre.** `toCellState` tenía un `default` optimista y la tabla tiene más estados que los cuatro previstos —`closed`, entre otros—. El mostrador ofrecía el cupo y el servidor lo rechazaba con «el cupo ya no está disponible» delante del paciente. Ahora solo `available` se ofrece; lo desconocido se pinta bloqueado.
+- **Descansar no es lo mismo que no trabajar.** Una hora sin cupo dentro de la jornada es una *pausa* —sobre la que alguien puede abrir un sobrecupo— y fuera de ella es *no disponible*. Pintarlas igual obliga a preguntárselo a un tercero.
+- **Los filtros pasaron a la URL.** Desde que pulsar un hueco lleva a agendar, volver atrás devolvía la pantalla en blanco. Además hace que la agenda de un día concreto se pueda pasar por chat como un enlace.
+- **Pulsar un hueco no abre un formulario propio:** lleva al alta de admisión que ya comprueba cruces, sugiere primera vez o control y emite comprobante. Dos formularios serían dos sitios donde arreglar la misma regla.
+- **Dos comprobaciones mías pasaban sin probar nada** y se rehicieron: la de privacidad corría sobre un día sin citas —«no se ve ningún nombre» era cierto por vacío— y la de cancelación daba por supuesto que el cupo siempre vuelve, cuando solo vuelve si queda antelación suficiente.
+
 ### 2026-09-06 — Feriados nacionales y bloqueos recurrentes, en todas las sedes
 
 - **`agenda-holidays-recurring.e2e.ts`, 31 comprobaciones.** Total: **1.027 pruebas y 206 comprobaciones E2E en dieciséis recorridos**. Documentado en [`docs/agenda-feriados-y-bloqueos-recurrentes.md`](docs/agenda-feriados-y-bloqueos-recurrentes.md).

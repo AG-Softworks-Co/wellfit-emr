@@ -11,7 +11,7 @@ import {
 import { Textarea } from "@ibt-his-platform/ui/components/textarea";
 import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRightLeft,
   BadgeCheck,
@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { PractitionerSelect } from "@/components/practitioner-select";
@@ -46,15 +47,42 @@ import {
   formatDateLong,
   formatTime,
   SelectSiteNotice,
+  ServiceUnitSelect,
   SiteSelect,
   toDateInput,
 } from "./-components/agenda-shared";
+import {
+  type BoardCell,
+  type BoardColumn,
+  BoardStats,
+  PractitionerBoard,
+} from "./-components/practitioner-board";
 import { RescheduleDialog } from "./-components/reschedule-dialog";
 import { StartEncounterDialog } from "./-components/start-encounter-dialog";
+
+/**
+ * Los filtros viven en la URL, no en el componente.
+ *
+ * Desde que pulsar un hueco del tablero lleva a agendar, volver atras devolvia
+ * la pantalla en blanco: la sede, el dia y la vista se perdian y habia que
+ * elegirlo todo otra vez para seguir donde se estaba. Ademas hace que la
+ * agenda de un dia concreto se pueda enviar por chat como un enlace.
+ */
+const agendaSearchSchema = z.object({
+  date: z.string().optional(),
+  practitionerId: z.string().optional(),
+  serviceUnitId: z.string().optional(),
+  siteId: z.string().optional(),
+  specialtyCode: z.string().optional(),
+  view: z.enum(["dia", "profesionales", "disponibilidad"]).optional(),
+});
+
+type AgendaSearch = z.infer<typeof agendaSearchSchema>;
 
 export const Route = createFileRoute("/_authenticated/agenda/admision")({
   beforeLoad: routeAccessBeforeLoad("/agenda/admision"),
   component: AdmissionWorklistPage,
+  validateSearch: agendaSearchSchema,
 });
 
 const STATUS_CONFIG: Record<
@@ -97,6 +125,22 @@ const STATUS_CONFIG: Record<
     chip: "border-slate-400/40 bg-slate-400/10 text-slate-600",
     row: "border-l-slate-400 bg-muted/40",
   },
+};
+
+/**
+ * Las tres formas de mirar el mismo día.
+ *
+ * «Día» trabaja una cita detrás de otra, que es lo que hace admisión.
+ * «Profesionales» gira la agenda para ver la sede entera de un vistazo, y
+ * «Disponibilidad» es esa misma rejilla leída al revés: no quién ocupa cada
+ * hora, sino dónde cabe alguien.
+ */
+type BoardView = "dia" | "profesionales" | "disponibilidad";
+
+const VIEW_LABELS: Record<BoardView, string> = {
+  dia: "Día",
+  disponibilidad: "Disponibilidad",
+  profesionales: "Profesionales",
 };
 
 const STATUS_ORDER = [
@@ -147,10 +191,40 @@ function AdmissionWorklistPage() {
   const canOpenEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_WRITE);
   const canReadEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_READ);
 
-  const [siteId, setSiteId] = useState("");
-  const [practitionerId, setPractitionerId] = useState("");
-  const [specialtyCode, setSpecialtyCode] = useState("");
-  const [date, setDate] = useState(() => toDateInput(new Date()));
+  const navigate = useNavigate();
+  const search = Route.useSearch();
+
+  const siteId = search.siteId ?? "";
+  const practitionerId = search.practitionerId ?? "";
+  const specialtyCode = search.specialtyCode ?? "";
+  const serviceUnitId = search.serviceUnitId ?? "";
+  const view: BoardView = search.view ?? "dia";
+  const date = search.date ?? toDateInput(new Date());
+
+  /**
+   * Un filtro cambia la URL, y la URL es la que manda.
+   *
+   * `replace` para que cambiar de sede tres veces no deje tres pasos que
+   * deshacer: al volver atras se sale de la agenda, que es lo que se espera.
+   */
+  const patchSearch = (patch: Partial<AgendaSearch>) => {
+    navigate({
+      replace: true,
+      search: { ...search, ...patch },
+      to: "/agenda/admision",
+    });
+  };
+
+  const setSiteId = (value: string) =>
+    patchSearch({ siteId: value || undefined });
+  const setPractitionerId = (value: string) =>
+    patchSearch({ practitionerId: value || undefined });
+  const setSpecialtyCode = (value: string) =>
+    patchSearch({ specialtyCode: value || undefined });
+  const setServiceUnitId = (value: string) =>
+    patchSearch({ serviceUnitId: value || undefined });
+  const setView = (value: BoardView) => patchSearch({ view: value });
+  const setDate = (value: string) => patchSearch({ date: value });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
 
@@ -195,6 +269,44 @@ function AdmissionWorklistPage() {
     }),
     enabled: Boolean(siteId),
   });
+
+  /*
+    La rejilla del día. Solo se pide cuando se está mirando, que no es gratis:
+    cruza los cupos de todos los profesionales con las citas del día.
+  */
+  const { data: boardData, isLoading: boardLoading } = useQuery({
+    ...orpc.scheduling.dayBoard.queryOptions({
+      input: {
+        date: dayStart,
+        practitionerId: practitionerId || undefined,
+        serviceUnitId: serviceUnitId || undefined,
+        siteId,
+        specialtyCode: specialtyCode || undefined,
+      },
+    }),
+    enabled: Boolean(siteId) && view !== "dia",
+  });
+
+  /**
+   * Un hueco del tablero lleva a agendar con todo precargado.
+   *
+   * No se abre aquí un formulario propio: el de admisión ya comprueba cruces,
+   * sugiere primera vez o control y emite el comprobante. Duplicarlo sería
+   * tener dos sitios donde arreglar la misma regla.
+   */
+  const pickSlot = (cell: BoardCell, column: BoardColumn) => {
+    navigate({
+      search: {
+        date,
+        practitionerId: column.practitionerId || undefined,
+        serviceUnitId: serviceUnitId || undefined,
+        siteId,
+        slotId: cell.slotId ?? undefined,
+        specialtyCode: column.specialtyCode ?? undefined,
+      },
+      to: "/agenda/agendar",
+    });
+  };
 
   const dayStrip = useMemo(
     () => Array.from({ length: 5 }, (_, index) => addDays(dayStart, index - 4)),
@@ -402,6 +514,15 @@ function AdmissionWorklistPage() {
             </Select>
           </div>
 
+          <div className="w-52 space-y-1">
+            <Label htmlFor="worklist-service-unit">Consultorio</Label>
+            <ServiceUnitSelect
+              onChange={setServiceUnitId}
+              siteId={siteId}
+              value={serviceUnitId}
+            />
+          </div>
+
           <div className="flex items-center gap-2">
             <Button
               onClick={() => setDate(toDateInput(addDays(dayStart, -1)))}
@@ -438,10 +559,35 @@ function AdmissionWorklistPage() {
               {capitalizeFirst(formatDateLong(selectedDate))}
             </span>
           </div>
+
+          <div className="ml-auto flex items-center rounded-sm border p-0.5">
+            {(["dia", "profesionales", "disponibilidad"] as const).map(
+              (option) => (
+                <button
+                  aria-pressed={view === option}
+                  className={cn(
+                    "rounded-[3px] px-3 py-1 font-medium text-xs transition-colors",
+                    view === option
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  key={option}
+                  onClick={() => setView(option)}
+                  type="button"
+                >
+                  {VIEW_LABELS[option]}
+                </button>
+              )
+            )}
+          </div>
         </div>
 
-        {siteId && counts && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {siteId && view !== "dia" && boardData && (
+          <BoardStats counts={boardData.counts} />
+        )}
+
+        {siteId && view === "dia" && counts && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
             <CountTile
               icon={CalendarDays}
               label="Total"
@@ -478,17 +624,56 @@ function AdmissionWorklistPage() {
               tone="amber"
               value={counts.noShow}
             />
+            <CountTile
+              icon={XCircle}
+              label="Canceladas"
+              tone="neutral"
+              value={counts.cancelled}
+            />
           </div>
         )}
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 gap-3 p-3",
+          view === "profesionales"
+            ? "grid-cols-1"
+            : "lg:grid-cols-[minmax(0,1fr)_320px]"
+        )}
+      >
         <div className="flex min-h-0 flex-col gap-3">
           {!siteId && (
             <SelectSiteNotice message="Seleccione una sede para ver la agenda del día." />
           )}
 
-          {siteId && (
+          {siteId && view !== "dia" && (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm border bg-card">
+              <div className="shrink-0 border-b px-4 py-2.5">
+                <h2 className="font-semibold text-sm">
+                  {view === "profesionales"
+                    ? "Disponibilidad del día por profesional"
+                    : "Dónde queda hueco hoy"}
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  {view === "profesionales"
+                    ? "Todos los profesionales de la sede, hora por hora."
+                    : "Pulse un hueco libre para agendar en ese horario."}
+                </p>
+              </div>
+              <PractitionerBoard
+                board={boardData}
+                canBook={canWrite}
+                loading={boardLoading}
+                onPickSlot={pickSlot}
+                variant={
+                  view === "profesionales" ? "occupancy" : "availability"
+                }
+              />
+            </div>
+          )}
+
+          {siteId && view === "dia" && (
             <>
               <div className="flex shrink-0 items-center gap-2">
                 <Button
@@ -656,7 +841,23 @@ function AdmissionWorklistPage() {
           )}
         </div>
 
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-sm border bg-card">
+        {view === "disponibilidad" && (
+          <AppliedFilters
+            practitionerId={practitionerId}
+            serviceUnitId={serviceUnitId}
+            specialtyName={
+              (specialties ?? []).find((item) => item.code === specialtyCode)
+                ?.name ?? null
+            }
+          />
+        )}
+
+        <aside
+          className={cn(
+            "flex min-h-0 flex-col overflow-hidden rounded-sm border bg-card",
+            view !== "dia" && "hidden"
+          )}
+        >
           <button
             className="flex shrink-0 items-center justify-between border-b px-4 py-3 text-left"
             onClick={() => setDetailsOpen((open) => !open)}
@@ -1071,6 +1272,57 @@ function AppointmentDetails({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Qué se está mirando ahora mismo.
+ *
+ * La rejilla de disponibilidad esconde lo que los filtros dejan fuera, y sin
+ * decirlo un día entero puede parecer vacío cuando en realidad hay un filtro
+ * puesto de la consulta anterior.
+ */
+function AppliedFilters({
+  practitionerId,
+  serviceUnitId,
+  specialtyName,
+}: {
+  practitionerId: string;
+  serviceUnitId: string;
+  specialtyName: string | null;
+}) {
+  const rows = [
+    { label: "Especialidad", value: specialtyName ?? "Todas" },
+    {
+      label: "Profesional",
+      value: practitionerId ? "Uno seleccionado" : "Todos",
+    },
+    {
+      label: "Consultorio",
+      value: serviceUnitId ? "Uno seleccionado" : "Todos",
+    },
+  ];
+
+  return (
+    <aside className="flex min-h-0 flex-col overflow-hidden rounded-sm border bg-card">
+      <div className="border-b px-4 py-3">
+        <h2 className="font-semibold text-sm">Filtros aplicados</h2>
+      </div>
+      <dl className="space-y-2 p-4">
+        {rows.map((row) => (
+          <div className="flex items-baseline gap-2" key={row.label}>
+            <dt className="w-28 shrink-0 text-muted-foreground text-xs">
+              {row.label}
+            </dt>
+            <dd className="min-w-0 flex-1 text-sm">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="px-4 pb-4 text-[11px] text-muted-foreground">
+        Cambie los filtros arriba para ampliar o acotar lo que se ve en la
+        rejilla.
+      </p>
+    </aside>
   );
 }
 

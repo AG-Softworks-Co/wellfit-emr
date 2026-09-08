@@ -40,6 +40,7 @@ import {
   canTransitionAppointment,
   patientHasOverlap,
 } from "../scheduling/appointment-lifecycle";
+import { buildDayBoard } from "../scheduling/day-board";
 import {
   describeRecurringBlock,
   expandRecurringBlock,
@@ -4096,6 +4097,176 @@ const suggestVisitTypeProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     });
   });
 
+/*
+  La rejilla del dia: horas en las filas, profesionales en las columnas.
+
+  La agenda del dia se leia como una lista, y eso deja sin responder las dos
+  preguntas que se hacen delante del paciente: «¿quien tiene hueco hoy a las
+  once?» y «¿como va la sede?». Las dos se contestan mirando a todos los
+  profesionales a la vez.
+
+  Se sirve desde el servidor y no pivotando en el navegador porque el nombre
+  del paciente no vive en el cupo: hay que cruzar dos tablas, y quien no tiene
+  `patients.read` debe recibir la misma rejilla sin esa parte — la capacidad de
+  la sede no es informacion clinica.
+*/
+
+const boardCellSchema = z.object({
+  appointmentId: z.string().nullable(),
+  appointmentStatus: z.string().nullable(),
+  label: z.string(),
+  patientId: z.string().nullable(),
+  patientName: z.string().nullable(),
+  slotId: z.string().nullable(),
+  state: z.enum([
+    "available",
+    "blocked",
+    "booked",
+    "cancelled",
+    "pause",
+    "off",
+  ]),
+});
+
+const dayBoardProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
+  .input(
+    z.object({
+      date: localDaySchema,
+      modality: modalitySchema.optional(),
+      practitionerId: idSchema.optional(),
+      serviceUnitId: idSchema.optional(),
+      siteId: idSchema,
+      specialtyCode: idSchema.optional(),
+    })
+  )
+  .use(
+    siteScopedProcedure(
+      PERMISSIONS.SCHEDULING_READ,
+      (input) => (input as { siteId: string }).siteId
+    )
+  )
+  .output(
+    z.object({
+      columns: z.array(
+        z.object({
+          availableCount: z.number(),
+          bookedCount: z.number(),
+          cells: z.array(boardCellSchema),
+          practitionerId: z.string(),
+          practitionerName: z.string(),
+          serviceUnitName: z.string().nullable(),
+          specialtyCode: z.string().nullable(),
+          specialtyName: z.string().nullable(),
+        })
+      ),
+      counts: z.object({
+        available: z.number(),
+        blocked: z.number(),
+        booked: z.number(),
+        cancelled: z.number(),
+        total: z.number(),
+      }),
+      rows: z.array(z.string()),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const dayStart = new Date(input.date);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const slotRows = await context.db
+      .select({
+        appointmentId: availabilitySlot.appointmentId,
+        durationMinutes: availabilitySlot.durationMinutes,
+        endAt: availabilitySlot.endAt,
+        id: availabilitySlot.id,
+        practitionerId: availabilitySlot.practitionerId,
+        practitionerName: practitioner.fullName,
+        serviceUnitName: serviceUnit.name,
+        specialtyCode: availabilitySlot.specialtyCode,
+        specialtyName: availabilitySlot.specialtyName,
+        startAt: availabilitySlot.startAt,
+        status: availabilitySlot.status,
+      })
+      .from(availabilitySlot)
+      .leftJoin(
+        practitioner,
+        eq(practitioner.id, availabilitySlot.practitionerId)
+      )
+      .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .where(
+        and(
+          eq(availabilitySlot.siteId, input.siteId),
+          gte(availabilitySlot.startAt, dayStart),
+          lt(availabilitySlot.startAt, dayEnd),
+          input.practitionerId
+            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+            : undefined,
+          input.specialtyCode
+            ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
+            : undefined,
+          input.serviceUnitId
+            ? eq(availabilitySlot.serviceUnitId, input.serviceUnitId)
+            : undefined,
+          input.modality
+            ? eq(availabilitySlot.modality, input.modality)
+            : undefined
+        )
+      )
+      .orderBy(asc(availabilitySlot.startAt));
+
+    /*
+      Las citas se piden aparte y solo si quien mira puede ver pacientes. Sin
+      ese permiso la rejilla llega igual —con sus cupos ocupados— pero sin
+      nombres: se ve la capacidad de la sede, no quien la ocupa.
+    */
+    const canSeePhi = context.actor.permissions.has(PERMISSIONS.PATIENTS_READ);
+    const appointments = canSeePhi
+      ? await context.db
+          .select({
+            appointmentId: appointment.id,
+            durationMinutes: appointment.durationMinutes,
+            firstName: patient.firstName,
+            lastName1: patient.lastName1,
+            lastName2: patient.lastName2,
+            middleName: patient.middleName,
+            patientId: appointment.patientId,
+            practitionerId: appointment.practitionerId,
+            scheduledAt: appointment.scheduledAt,
+            status: appointment.status,
+          })
+          .from(appointment)
+          .leftJoin(patient, eq(patient.id, appointment.patientId))
+          .where(
+            and(
+              eq(appointment.siteId, input.siteId),
+              gte(appointment.scheduledAt, dayStart),
+              lt(appointment.scheduledAt, dayEnd)
+            )
+          )
+      : [];
+
+    return buildDayBoard(
+      slotRows,
+      appointments.map((row) => ({
+        appointmentId: row.appointmentId,
+        durationMinutes: row.durationMinutes,
+        patientId: row.patientId,
+        patientName: row.firstName
+          ? patientFullName({
+              firstName: row.firstName,
+              lastName1: row.lastName1 ?? "",
+              lastName2: row.lastName2,
+              middleName: row.middleName,
+            })
+          : null,
+        practitionerId: row.practitionerId,
+        scheduledAt: row.scheduledAt,
+        status: row.status,
+      }))
+    );
+  });
+
 const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(
     z.object({
@@ -5212,6 +5383,7 @@ export interface SchedulingRouter extends Record<string, AnyRouter> {
   createSchedule: typeof createScheduleProcedure;
   dailyWorklist: typeof dailyWorklistProcedure;
   dayAvailability: typeof dayAvailabilityProcedure;
+  dayBoard: typeof dayBoardProcedure;
   deactivateSchedule: typeof deactivateScheduleProcedure;
   deleteSchedule: typeof deleteScheduleProcedure;
   getBookingReceipt: typeof getBookingReceiptProcedure;
@@ -5252,6 +5424,7 @@ export const schedulingRouter: SchedulingRouter = {
   closeNoShows: closeNoShowsProcedure,
   opportunityReport: opportunityReportProcedure,
   dailyWorklist: dailyWorklistProcedure,
+  dayBoard: dayBoardProcedure,
   dayAvailability: dayAvailabilityProcedure,
   bookSlot: bookSlotProcedure,
   applyHolidays: applyHolidaysProcedure,

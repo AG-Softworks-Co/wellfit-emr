@@ -1,6 +1,7 @@
 import { runAccessBoundariesScenario } from "./access-boundaries.e2e";
 import { runAdmissionAndPractitionerScenario } from "./admission-and-practitioner.e2e";
 import { runAgendaAdvancedScenario } from "./agenda-advanced.e2e";
+import { runAgendaDayBoardScenario } from "./agenda-day-board.e2e";
 import { runAgendaHolidaysRecurringScenario } from "./agenda-holidays-recurring.e2e";
 import { runAgendaSlotsScenario } from "./agenda-slots.e2e";
 import { runAllergyCheckScenario } from "./allergy-check.e2e";
@@ -40,6 +41,7 @@ const scenarios: (() => Promise<Scenario>)[] = [
   runAgendaSlotsScenario,
   runAgendaAdvancedScenario,
   runAgendaHolidaysRecurringScenario,
+  runAgendaDayBoardScenario,
   runCensusBedsScenario,
   runAllergyCheckScenario,
   runAllergyRecodingScenario,

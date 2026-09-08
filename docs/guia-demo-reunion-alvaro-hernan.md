@@ -45,6 +45,7 @@ Mensaje clave: el Maestro publica capacidad, pero deliberadamente no ve el nombr
 
 Entrar como `reception@ibt-his.local`.
 
+0. Abrir **Agenda del día** y pasar por las tres lecturas: la lista con el detalle de la cita, la rejilla por profesional —la sede entera hora por hora, con el estado de cada paciente— y la de disponibilidad, donde se pulsa un hueco libre y se cae en el alta con todo precargado.
 1. Abrir **Agenda → Agendar cita**.
 2. Buscar un paciente existente o mostrar la creación con validación de duplicados.
 3. Filtrar sede → servicio → especialidad → modalidad → profesional.
@@ -80,6 +81,7 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - Calendario oficial de feriados de Perú y Colombia —incluidos los móviles de Semana Santa y los que la ley Emiliani corre al lunes— aplicable a un año entero y a todas las sedes de una vez.
 - Bloqueos recurrentes semanales o mensuales por ordinal («el primer lunes de cada mes»), creados en una sola transacción y deshacibles como serie.
 - Agenda de admisión día/semana/mes/lista, filtros, estados, reprogramación, cancelación y sobrecupo controlado.
+- Agenda del día en tres lecturas —lista, rejilla por profesional y rejilla de disponibilidad— con filtros por sede, especialidad, profesional y consultorio, y alta directa desde un hueco libre.
 - Lista de espera y ofrecimiento de cupos liberados.
 - Series de citas y clasificación primera vez/control.
 - Inasistencia automática y métricas de oportunidad.
@@ -104,10 +106,11 @@ Mensaje clave: cita, atención, expediente, auditoría y facturación no son isl
 - Rama: `feat/maestro-parrilla-en-linea-actual`
 - Commit verificado: `39d096f`
 - Migraciones: correctas
-- Pruebas ejecutadas localmente: **1.027 aprobadas, 0 fallos**
-- Recorridos E2E contra la pila levantada: **206 comprobaciones, todo verde**
+- Pruebas ejecutadas localmente: **1.052 aprobadas, 0 fallos**
+- Recorridos E2E contra la pila levantada: **222 comprobaciones, todo verde**
 - Auditoría del editor de parrilla: [`maestro-parrilla-qa.md`](maestro-parrilla-qa.md)
 - Feriados y bloqueos recurrentes: [`agenda-feriados-y-bloqueos-recurrentes.md`](agenda-feriados-y-bloqueos-recurrentes.md)
+- Agenda del día por profesional: [`agenda-del-dia-tablero.md`](agenda-del-dia-tablero.md)
 - Dataset actual: 10 pacientes, 22 citas, 22 atenciones, 20 profesionales, 2 parrillas, 1.625 cupos y 7 bloqueos
 - Web y API verificadas con HTTP 200
 - Acceso real verificado para Administrador, Maestro de Agenda, Admisión, Médico, Enfermería, Facturación, Auditoría, Seguridad y Soporte
