@@ -165,7 +165,17 @@ is registered and you simply are not authenticated.
 bun run check-types
 bun run build
 bun run test
+bun run seed -- --clean          # ver la nota de abajo
+cd packages/api && bun run invariants && bun run e2e && bun run e2e:ui
 ```
+
+**The clean seed belongs in the gate, not before it.** Types, tests, E2E and the
+domain invariants once ran all green while `bun run seed --clean` was failing:
+every one of them ran against an *already seeded* database, so none exercised
+the path that creates the data. Underneath was a state the seed had been
+producing all along — two patients booked with the same practitioner at the same
+minute. Green on existing data says the system does not break on rows that are
+already there. It says nothing about the code that writes them.
 
 `bun run test` is the canonical form: it runs the suite against
 `apps/server/.env.test` (`local.test.db`). Do **not** run the suite with

@@ -207,6 +207,16 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — La siembra limpia encontró lo que las puertas verdes no
+
+- **Total: 1.209 pruebas, 291 comprobaciones E2E, 10 por pantalla, 9 invariantes con 0 incumplimientos.** Integrados los PR 15 (regresión de desactivación de parrilla) y 19 (gobernanza del repo); del PR 16 se rescató solo el trozo que aquí faltaba. Los otros siete PRs abiertos ya estaban contenidos en esta rama.
+- **`bun run seed --clean` fallaba, y las puertas estaban verdes.** Es el hallazgo que importa del día: las pruebas, el E2E y las invariantes corrían sobre una base **ya sembrada**, así que ninguna ejercitaba el camino que crea los datos desde cero. La guardia de reserva (H-A) llevaba horas en verde sin que nadie hubiera comprobado si el seed podía cruzarla.
+- **Dos defectos debajo, y el segundo llevaba ahí desde siempre:**
+  - Las citas históricas del seed se crean a horas que no salen de ninguna parrilla. Ahora se declaran `MIGRACION_HISTORICA`, que es lo que son.
+  - **El seed citaba a dos pacientes con el mismo profesional al mismo minuto.** La hora era idéntica para todos —solo cambiaba el mes— y la rotación de profesionales hacía coincidir a dos. Es exactamente el estado que la guardia existe para impedir, produciéndose en la siembra de demostración. Cada paciente se separa ahora 45 minutos: no 30, porque las citas duran 30 y dejar el margen justo invita a que el próximo cambio lo rompa sin enterarse.
+- **Regla que sale de esto, y que amplía R-OP-4:** una siembra limpia es parte de las puertas, no un paso previo. Verde sobre una base existente solo dice que el sistema no se rompe con datos que ya están; no dice nada sobre el camino que los crea. **`bun run seed --clean` va antes que el E2E, siempre.**
+- **Del PR 16 se rescató la reconciliación del correo de la cuenta de siembra.** La cuenta se identifica por id fijo, así que una base sembrada antes del cambio de dominio `wellfit → ibt-his` conservaba el correo viejo: el que anuncian los documentos y el acceso rápido del login no existía, y no había error visible hasta el intento de sesión. En una máquina que no sea la de desarrollo, eso es una demostración que no arranca.
+
 ### 2026-09-08 — La cita se podía crear rodeando la agenda entera, y el episodio cerrarse sin nada
 
 - **`appointments.create` dejaba citar a dos pacientes a las 09:00 con el mismo médico.** Comprobado con una petición real antes de tocar nada: sin cupo, sin comprobar cruce, sin consumir parrilla, en un día sin parrilla ninguna. Total: **1.193 pruebas y 291 comprobaciones E2E**, 9 invariantes con 0 incumplimientos. Migración `0025_handy_black_panther`. Auditorías en [`docs/governance/auditoria-puertas-de-escritura.md`](docs/governance/auditoria-puertas-de-escritura.md) y [`auditoria-rutas-de-usuario.md`](docs/governance/auditoria-rutas-de-usuario.md).

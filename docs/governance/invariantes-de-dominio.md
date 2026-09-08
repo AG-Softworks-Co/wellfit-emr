@@ -174,6 +174,23 @@ Esto ya cobró una vez: el seed producía 24 episodios cerrados sin financiador,
 sin diagnóstico principal y 24 participaciones abiertas. El saneador los
 arreglaba después. Ahora no hay nada que sanear.
 
+**Y cobró una segunda vez, con una lección más incómoda.** Con las pruebas, el
+E2E y las invariantes **todas en verde**, `bun run seed --clean` fallaba: la
+guardia de reserva rechazaba las citas que el propio seed creaba. Ninguna puerta
+lo vio porque todas corrían sobre una base **ya sembrada** — ninguna ejercitaba
+el camino que crea los datos desde cero.
+
+Debajo había un estado imposible que el seed llevaba produciendo desde siempre:
+**dos pacientes citados con el mismo profesional al mismo minuto**. La hora era
+idéntica para todos y solo cambiaba el mes.
+
+De ahí sale el añadido a esta regla:
+
+> **Una siembra limpia es parte de las puertas, no un paso previo.** Verde sobre
+> una base existente solo dice que el sistema no se rompe con datos que ya
+> están; no dice nada sobre el camino que los crea. `bun run seed --clean` va
+> antes que el E2E, siempre.
+
 ## R-OP-5 · Toda ruta de creación que un usuario recorre por pantalla necesita un E2E que pase por la pantalla
 
 `Nueva atención` no podía crear **ninguna** atención: su desplegable de clase

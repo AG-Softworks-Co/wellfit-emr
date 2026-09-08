@@ -2052,6 +2052,13 @@ async function createEncounterBundle(
     serviceRequests: 0,
   };
 
+  /*
+    `MIGRACION_HISTORICA` porque es la verdad: estas son citas de un historial
+    que se esta sembrando, a horas que no salen de ninguna parrilla publicada.
+    La guardia de reserva las paro en la primera siembra limpia despues de
+    encenderla, y la respuesta correcta era declararlas —no aflojar la regla ni
+    fabricarle al seed una parrilla que justificara cada hora.
+  */
   await client.appointments.create({
     patientId,
     practitionerId: practitioner.id,
@@ -2059,6 +2066,7 @@ async function createEncounterBundle(
     serviceUnitId: facility.serviceUnitId,
     scheduledAt,
     durationMinutes: 30,
+    extemporaneousReason: "MIGRACION_HISTORICA",
     reason: encNarrative.appointmentReason,
     notes: encNarrative.notes || null,
   });
@@ -2796,6 +2804,17 @@ async function createPatientData(
       throw new Error("No practitioner available for encounter.");
     }
 
+    /*
+      Cada paciente se separa 45 minutos del anterior. Sin ese desplazamiento
+      la hora era la misma para todos —solo cambiaba el mes— y dos pacientes
+      que compartian profesional acababan citados al mismo minuto. Lo encontro
+      la guardia de reserva en la primera siembra limpia tras encenderla: un
+      estado que el seed llevaba produciendo y que nadie miraba.
+
+      45 y no 30 porque las citas duran 30: dos consecutivas se tocan, y
+      tocarse no es solaparse, pero dejar el margen justo invita a que el
+      proximo cambio lo rompa sin enterarse.
+    */
     const scheduledAt = new Date(
       Date.now() -
         (narrative.encounters.length - encounterIndex) *
@@ -2803,7 +2822,8 @@ async function createPatientData(
           24 *
           60 *
           60 *
-          1000
+          1000 +
+        docIndex * 45 * 60_000
     );
 
     const bundle = await createEncounterBundle(
