@@ -141,6 +141,13 @@
       "when": 1788878822217,
       "tag": "0019_appointment_arrived_at",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1788880200986,
+      "tag": "0020_care_handoff",
+      "breakpoints": true
     }
   ]
 }

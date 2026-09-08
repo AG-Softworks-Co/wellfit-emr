@@ -207,6 +207,17 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — El traspaso de responsabilidad ED → planta
+
+- **`care-handoff.e2e.ts`, 16 comprobaciones** con tres sesiones. Total: **1.114 pruebas y 253 comprobaciones E2E en diecinueve recorridos**. Documentado en [`docs/clinical-handoff-ed-ward.md`](docs/clinical-handoff-ed-ward.md).
+- **El traslado mueve la cama; el traspaso mueve la responsabilidad.** Eso se perdía entre la nota de urgencias y la primera evolución de planta. Son tablas distintas a propósito: `care_handoff` no abre tramo de ubicación, no cambia la clase del episodio y no lo cierra — el recorrido comprueba que tras entregar uno el episodio sigue en la misma unidad y sigue abierto, que es la misma frontera que protege R—02.
+- **Nunca bloquea el traslado.** Un paciente crítico no espera a que alguien termine de escribir: el movimiento ocurre y el traspaso queda pendiente en la bandeja de quien recibe. Un requisito documental que retiene a un paciente en la puerta es peor que un traspaso que llega diez minutos tarde.
+- **SBAR, y cada parte en su columna.** No se inventó estructura: es como se traspasa en la práctica y lo que la OMS recomienda. Juntas en un texto libre sería imposible saber si falta la evaluación, que es justo lo que se pierde en un traspaso apurado. El relleno —«sin novedad», «no aplica»— se rechaza: un traspaso que dice «ok» en las cuatro partes aparenta que la información viajó cuando no lo hizo.
+- **Quien entrega no puede aceptar su propio traspaso**, aceptar dos veces se rechaza y un traspaso aceptado no se anula: ya cambió de manos y quien lo recibió actuó sobre él.
+- **Defecto encontrado: ningún médico del seed era nadie.** `user_practitioner_link` existe desde el principio y solo lo usaba el administrador, así que un usuario podía tener rol de médico y no poder firmar como profesional. Médico y enfermería quedan vinculados a profesionales distintos, que es lo que permite recorrer el circuito.
+- **Defecto encontrado: el seed cerraba el episodio nada más crearlo** y luego escribía dentro diagnósticos, procedimientos y medicación. Aguantó hasta que se prohibió administrar después del alta; entonces el seed dejó de correr entero y la base quedaba con un paciente y ningún cupo. Ahora se cierra al final, que es cuando termina de verdad.
+- **Y un tercero de rebote:** los episodios en curso nacían sin ningún acto clínico —un hospital que no existe— y el recorrido de facturación tomaba el primer episodio abierto, así que fallaba por suerte y no por un defecto. Ahora el seed deja actos pendientes de facturar y el recorrido busca uno que sirva.
+
 ### 2026-09-08 — La agenda del día deja de ser una lista
 
 - **`agenda-day-console.e2e.ts`, 12 comprobaciones.** Total: **1.090 pruebas y 237 comprobaciones E2E en dieciocho recorridos**. Documentado en [`docs/agenda-del-dia-rediseno.md`](docs/agenda-del-dia-rediseno.md).

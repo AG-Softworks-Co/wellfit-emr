@@ -323,6 +323,75 @@ export const encounterLocation = sqliteTable(
   ]
 );
 
+/**
+ * Traspaso de responsabilidad clinica entre servicios.
+ *
+ * El traslado —`encounter_location`— mueve la cama; esto mueve **la
+ * responsabilidad y lo que el que recibe necesita saber**. Son tablas
+ * distintas a proposito: hoy el paciente llega a planta y lo que urgencias
+ * sabia de el se pierde entre una nota suelta y la memoria de quien lo llevo.
+ *
+ * No cierra ni mueve nada. Es informacion sobre un cambio que ya ocurrio, y
+ * por eso **nunca bloquea el traslado**: el paciente se mueve y el traspaso
+ * queda pendiente para la unidad que recibe.
+ */
+export const careHandoff = sqliteTable(
+  "care_handoff",
+  {
+    id: text("id").primaryKey(),
+    encounterId: text("encounter_id")
+      .notNull()
+      .references(() => encounter.id, { onDelete: "cascade" }),
+    fromServiceUnitId: text("from_service_unit_id")
+      .notNull()
+      .references(() => serviceUnit.id),
+    toServiceUnitId: text("to_service_unit_id")
+      .notNull()
+      .references(() => serviceUnit.id),
+    /** Quien entrega. Sin autor no hay responsabilidad que traspasar. */
+    fromPractitionerId: text("from_practitioner_id")
+      .notNull()
+      .references(() => practitioner.id),
+    /** Quien recibe. Nulo hasta que alguien lo acepta. */
+    toPractitionerId: text("to_practitioner_id").references(
+      () => practitioner.id
+    ),
+    /*
+      Las cuatro partes de SBAR, cada una en su columna. Guardarlas juntas en
+      un texto libre haria imposible saber si falta la evaluacion, que es
+      justamente lo que se pierde en un traspaso apurado.
+    */
+    situation: text("situation").notNull(),
+    background: text("background").notNull(),
+    assessment: text("assessment").notNull(),
+    recommendation: text("recommendation"),
+    /** `pending` | `accepted` | `voided`. */
+    status: text("status").notNull().default("pending"),
+    deliveredAt: requiredTimestamp("delivered_at"),
+    acceptedAt: timestamp("accepted_at"),
+    /** Por que se anulo, cuando se anula. */
+    voidedReason: text("voided_reason"),
+    deliveredBy: text("delivered_by")
+      .notNull()
+      .references(() => user.id),
+    acceptedBy: text("accepted_by").references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("care_handoff_encounter_idx").on(
+      table.encounterId,
+      table.deliveredAt
+    ),
+    // La bandeja de la unidad que recibe: lo que tiene pendiente de aceptar.
+    index("care_handoff_inbox_idx").on(
+      table.toServiceUnitId,
+      table.status,
+      table.deliveredAt
+    ),
+  ]
+);
+
 export const referral = sqliteTable(
   "referral",
   {

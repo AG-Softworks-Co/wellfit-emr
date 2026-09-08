@@ -586,15 +586,36 @@ async function createFacilities(): Promise<FacilityContext> {
     log("FACILITIES", `Practitioner: ${created.fullName}`);
   }
 
-  const primaryPractitioner = practitioners[0];
-  if (primaryPractitioner) {
+  /*
+    Quien es cada usuario como profesional.
+
+    Solo el administrador tenia vinculo, y sin el un usuario puede tener el rol
+    de medico pero **no ser nadie** para el sistema: no puede firmar como
+    profesional, ni entregar un traspaso de responsabilidad, ni figurar como
+    quien recibe. La cuenta de medico y la de enfermeria se vinculan a
+    profesionales **distintos** a proposito: un traspaso lo entrega uno y lo
+    acepta otro, y con una sola persona ese circuito no se puede recorrer.
+  */
+  const LINKED_USERS: ReadonlyArray<{ index: number; role: string }> = [
+    { index: 0, role: "" },
+    { index: 1, role: CLINICAL_ROLES.PHYSICIAN },
+    { index: 2, role: CLINICAL_ROLES.NURSE },
+  ];
+
+  for (const link of LINKED_USERS) {
+    const target = practitioners[link.index];
+    if (!target) {
+      continue;
+    }
+    const userId = link.role ? `test-${link.role}-user` : SEED_USER.id;
     await db.insert(userPractitionerLink).values({
       id: crypto.randomUUID(),
-      userId: SEED_USER.id,
-      practitionerId: primaryPractitioner.id,
+      userId,
+      practitionerId: target.id,
       linkType: "primary",
       effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
     });
+    log("FACILITIES", `Usuario ${userId} → ${target.fullName}`);
   }
 
   // Pagadores desde el catalogo de financiamiento peruano. `CodigoEAPByNit` es
@@ -2076,12 +2097,6 @@ async function createEncounterBundle(
     startedAt,
   });
 
-  await client.encounters.close({
-    id: encounter.id,
-    endedAt,
-    status: encNarrative.status,
-  });
-
   const diagnosisIds: string[] = [];
   for (const diag of encNarrative.diagnosis) {
     const cie10Code = await resolveCode("CIE10", diag.cie10Search);
@@ -2177,6 +2192,25 @@ async function createEncounterBundle(
   stats.incapacities += enrichedStats.incapacities;
   stats.interconsultations += enrichedStats.interconsultations;
   stats.serviceRequests += enrichedStats.serviceRequests;
+
+  /*
+    El episodio se cierra **al final**, cuando ya ocurrio todo lo que ocurrio
+    dentro de el.
+
+    Se cerraba justo despues de crearlo, y todo lo demas —diagnosticos,
+    procedimientos, medicacion, administracion— se escribia sobre un episodio
+    que segun la propia historia ya habia terminado. Aguanto mientras nadie lo
+    comprobaba; el dia que se prohibio administrar despues del alta, el seed
+    dejo de correr entero y la base quedaba con un paciente y ningun cupo.
+
+    Cerrarlo aqui es ademas lo que pasa de verdad: un episodio termina cuando
+    termina, no cuando empieza.
+  */
+  await client.encounters.close({
+    id: encounter.id,
+    endedAt,
+    status: encNarrative.status,
+  });
 
   return { stats, diagnosisIds };
 }
@@ -3479,6 +3513,27 @@ async function seedOperationalAmbulatoryDemo(
           startedAt,
         });
       }
+      /*
+        Un acto clinico dentro del episodio vivo.
+
+        Los episodios en curso nacian sin ningun acto, y eso describe un
+        hospital que no existe: un paciente que ya esta en consulta tiene
+        procedimientos hechos y **pendientes de facturar** — que es justo el
+        estado que la conciliacion de R—06 existe para detectar. Sin el, la
+        pantalla de facturacion enseña siempre cero y el recorrido que la
+        defiende se queda sin material contra el que probar.
+      */
+      await db.insert(procedureRecord).values({
+        cupsCode: "890201",
+        description: "Consulta de primera vez por medicina especializada",
+        encounterId,
+        id: crypto.randomUUID(),
+        patientId: demoPatient.id,
+        performedAt: startedAt,
+        performerId: slot.practitionerId,
+        status: "completed",
+      });
+
       encountersCreated++;
     }
 

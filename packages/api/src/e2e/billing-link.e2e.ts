@@ -1,9 +1,4 @@
-import {
-  findOpenEncounter,
-  type Scenario,
-  Scenario as ScenarioImpl,
-  signIn,
-} from "./client";
+import { type Scenario, Scenario as ScenarioImpl, signIn } from "./client";
 
 /**
  * Recorrido E2E de R—06: la facturación se deriva del acto clínico.
@@ -46,6 +41,46 @@ interface Reconciliation {
   unbilledActs: UnbilledAct[];
 }
 
+/**
+ * Primer episodio abierto con al menos un acto sin facturar.
+ *
+ * La conciliacion la lee el facturador, que es quien tiene el permiso; el
+ * medico aporta el episodio. Las dos sesiones hacen falta, y esa separacion es
+ * parte de la regla que el recorrido defiende.
+ */
+async function findEncounterWithUnbilledAct(
+  physician: { rpc<T>(path: string, input?: unknown): Promise<T> },
+  biller: { rpc<T>(path: string, input?: unknown): Promise<T> }
+): Promise<EncounterRow | null> {
+  const { patients } = await physician.rpc<{ patients: { id: string }[] }>(
+    "patients/list",
+    { limit: 20, offset: 0 }
+  );
+
+  for (const patient of patients) {
+    const { encounters } = await physician.rpc<{
+      encounters: { id: string; status: string }[];
+    }>("encounters/list", { limit: 10, offset: 0, patientId: patient.id });
+
+    for (const candidate of encounters) {
+      if (candidate.status === "finished") {
+        continue;
+      }
+      const reconciliation = await biller.rpc<Reconciliation>(
+        "billingItems/reconcile",
+        { encounterId: candidate.id }
+      );
+      if (reconciliation.unbilledActs.length > 0) {
+        return await physician.rpc<EncounterRow>("encounters/get", {
+          id: candidate.id,
+        });
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function runBillingLinkScenario(): Promise<Scenario> {
   const scenario = new ScenarioImpl(
     "R—06 · La facturación se deriva del acto clínico"
@@ -53,10 +88,21 @@ export async function runBillingLinkScenario(): Promise<Scenario> {
   const physician = await signIn("physician@ibt-his.local");
   const biller = await signIn("billing@ibt-his.local");
 
-  const open = await findOpenEncounter(physician);
-  const encounter = await physician.rpc<EncounterRow>("encounters/get", {
-    id: open.id,
-  });
+  /*
+    Se busca un episodio abierto **que tenga algo sin facturar**, no el primero
+    que aparezca. Tomando el primero, el recorrido dependia de que le tocara el
+    episodio adecuado: el dia que el seed cambio de orden se quedo sin material
+    y fallaba por suerte, no por un defecto del producto.
+  */
+  const encounter = await findEncounterWithUnbilledAct(physician, biller);
+  if (!encounter) {
+    scenario.record(
+      "hay un episodio abierto con actos sin facturar",
+      false,
+      "ninguna atención abierta tiene actos pendientes; ejecute `bun run seed`"
+    );
+    return scenario;
+  }
 
   const { items: payers } = await biller.rpc<{ items: { id: string }[] }>(
     "payers/list",

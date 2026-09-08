@@ -225,8 +225,10 @@ Es decir: la adaptación está **empezada y honestamente etiquetada**, no hecha.
 
 ### Se puede, sin esperar a nadie
 
-1. **Handoff ED→ward** como artefacto propio (§2.3). No depende de ninguna
-   decisión abierta.
+1. ~~**Handoff ED→ward** como artefacto propio (§2.3).~~ **Construido** — el
+   circuito entero está en el servidor y probado:
+   [`clinical-handoff-ed-ward.md`](../clinical-handoff-ed-ward.md). Falta la
+   pantalla.
 2. **Fijar como invariante que la cola de urgencias no se apoya en citas**
    (§1.1). Hoy es cierto por construcción, no por prueba; una invariante con
    recorrido lo protege de deshacerse sin querer.

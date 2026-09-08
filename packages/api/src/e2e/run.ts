@@ -9,6 +9,7 @@ import { runAllergyCheckScenario } from "./allergy-check.e2e";
 import { runAllergyRecodingScenario } from "./allergy-recoding.e2e";
 import { runAppointmentBoundaryScenario } from "./appointment-boundary.e2e";
 import { runBillingLinkScenario } from "./billing-link.e2e";
+import { runCareHandoffScenario } from "./care-handoff.e2e";
 import { runCensusBedsScenario } from "./census-beds.e2e";
 import type { Scenario } from "./client";
 import { runClinicalJourneyScenario } from "./clinical-journey.e2e";
@@ -45,6 +46,7 @@ const scenarios: (() => Promise<Scenario>)[] = [
   runAgendaDayBoardScenario,
   runAgendaDayConsoleScenario,
   runCensusBedsScenario,
+  runCareHandoffScenario,
   runAllergyCheckScenario,
   runAllergyRecodingScenario,
   runEmergencyTriageScenario,

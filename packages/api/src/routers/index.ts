@@ -8,6 +8,7 @@ import { attachmentsRouter } from "./attachments";
 import { auditEventsRouter } from "./audit-events";
 import { billingItemsRouter } from "./billing-items";
 import { bootstrapRouter } from "./bootstrap";
+import { careHandoffsRouter } from "./care-handoffs";
 import { clinicalDocumentsRouter } from "./clinical-documents";
 import { clinicalRecordsRouter } from "./clinical-records";
 import { consentsRouter } from "./consents";
@@ -57,6 +58,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   auditEvents: typeof auditEventsRouter;
   billingItems: typeof billingItemsRouter;
   bootstrap: typeof bootstrapRouter;
+  careHandoffs: typeof careHandoffsRouter;
   clinicalDocuments: typeof clinicalDocumentsRouter;
   clinicalRecords: typeof clinicalRecordsRouter;
   consents: typeof consentsRouter;
@@ -107,6 +109,7 @@ export const appRouter: AppRouter = {
   dashboard: dashboardRouter,
   coverage: coverageRouter,
   aiGovernance: aiGovernanceRouter,
+  careHandoffs: careHandoffsRouter,
   discharge: dischargeRouter,
   emergency: emergencyRouter,
   encounterLocations: encounterLocationsRouter,
