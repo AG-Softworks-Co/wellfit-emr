@@ -43,7 +43,6 @@ const encounterRowExtras = {
 
 const encounterRecord = {
   admissionSource: null,
-  careModality: "presential",
   causeExternalCode: null,
   condicionDestinoCode: null,
   coverageId: null,
@@ -53,7 +52,6 @@ const encounterRecord = {
   endedAt: null,
   finalidadConsultaCode: null,
   id: "encounter-id",
-  modalidadAtencionCode: null,
   patientId: "patient-id",
   reasonForVisit: "Consulta de control",
   serviceGroupCode: null,
@@ -105,7 +103,6 @@ describe("encountersRouter", () => {
     });
 
     const result = await client.encounters.create({
-      careModality: "presential",
       encounterClass: "AMB",
       patientId: "patient-id",
       reasonForVisit: "Consulta de control",
@@ -119,7 +116,6 @@ describe("encountersRouter", () => {
 
     expect(result).toEqual(encounterRecord);
     expect(insertedValue).toMatchObject({
-      careModality: "presential",
       encounterClass: "AMB",
       encounterType: "clinical",
       patientId: "patient-id",
@@ -135,7 +131,6 @@ describe("encountersRouter", () => {
   test("creates a documentary encounter without RIPS catalog validation", async () => {
     const documentaryEncounter = {
       ...encounterRecord,
-      careModality: "documentary",
       encounterClass: "documentary",
       encounterType: "documentary",
       reasonForVisit: "Actualización de datos del paciente",
@@ -151,7 +146,6 @@ describe("encountersRouter", () => {
     });
 
     const result = await client.encounters.create({
-      careModality: "documentary",
       encounterClass: "documentary",
       encounterType: "documentary",
       patientId: "patient-id",
@@ -388,7 +382,6 @@ describe("clase de atención y grupo de servicio son campos distintos", () => {
 
     await expect(
       client.encounters.create({
-        careModality: "intramural",
         encounterClass: "01",
         patientId: "patient-id",
         reasonForVisit: "Consulta",

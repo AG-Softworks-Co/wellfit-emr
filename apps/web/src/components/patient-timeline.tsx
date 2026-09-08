@@ -22,6 +22,7 @@ import {
 import { useCallback } from "react";
 
 import { EmptyState } from "@/components/empty-state";
+import { encounterClassLabel } from "@/lib/clinical-labels";
 import { orpc, queryClient } from "@/utils/orpc";
 
 /* ─── helpers ─── */
@@ -162,7 +163,7 @@ function buildEncounterItems(
     id: string;
     startedAt: Date;
     reasonForVisit: string;
-    careModality: string;
+    encounterClass: string;
     status: string;
   }>
 ): TimelineItem[] {
@@ -176,7 +177,7 @@ function buildEncounterItems(
       type: "encounter",
       date: new Date(e.startedAt),
       title: e.reasonForVisit,
-      subtitle: `Atención · ${e.careModality}`,
+      subtitle: `Atención · ${encounterClassLabel(e.encounterClass).label}`,
       statusBadge: (
         <span className={`font-medium text-xs ${status.color}`}>
           {status.label}

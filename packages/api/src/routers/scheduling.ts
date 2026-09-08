@@ -100,6 +100,7 @@ import {
   permissionProcedure,
   siteScopedProcedure,
 } from "../security/procedures";
+import { createEncounterRecord } from "../services/encounter-creation";
 
 const SCHEDULING_ENTITY = "availability_schedule";
 const SLOT_ENTITY = "availability_slot";
@@ -3372,7 +3373,10 @@ const setAppointmentStatusProcedure = permissionProcedure(
       */
       .set(
         input.status === "arrived"
-          ? { arrivedAt: existing.arrivedAt ?? new Date(), status: input.status }
+          ? {
+              arrivedAt: existing.arrivedAt ?? new Date(),
+              status: input.status,
+            }
           : { status: input.status }
       )
       .where(eq(appointment.id, input.appointmentId));
@@ -3560,8 +3564,13 @@ const startEncounterProcedure = permissionProcedure(
     z.object({
       appointmentId: idSchema,
       serviceUnitId: idSchema,
-      encounterClass: z.string().min(1).default("ambulatory"),
-      careModality: z.string().min(1).default("intramural"),
+      /*
+        Sin `default`. Los que habia —«ambulatory» e «intramural»— no existian
+        en ningun vocabulario del sistema: entraban por esta puerta porque esta
+        puerta no comprobaba nada. Ahora la clase se exige explicita y el punto
+        unico de creacion la valida contra `ENCOUNTER_CLASSES`.
+      */
+      encounterClass: z.string().min(1),
     })
   )
   .output(z.object({ encounterId: z.string(), appointmentId: z.string() }))
@@ -3595,21 +3604,31 @@ const startEncounterProcedure = permissionProcedure(
       });
     }
 
-    const encounterId = crypto.randomUUID();
+    /*
+      Esta puerta no crea episodios: invoca al unico punto que los crea. Antes
+      insertaba directamente y por eso se saltaba toda la validacion de
+      vocabulario — asi entraron a la base «intramural» y compañia.
 
+      La cita y el episodio se mueven dentro de la misma transaccion: si la
+      segunda escritura falla, no puede quedar un episodio abierto que ninguna
+      cita reconozca.
+    */
+    let encounterId = "";
     await context.db.transaction(async (tx) => {
-      await tx.insert(encounter).values({
-        id: encounterId,
-        patientId: existing.patientId,
-        siteId: existing.siteId,
-        serviceUnitId: input.serviceUnitId,
-        encounterType: "clinical",
-        encounterClass: input.encounterClass,
-        careModality: input.careModality,
-        reasonForVisit: existing.reason,
-        startedAt: new Date(),
-        status: "in-progress",
+      const created = await createEncounterRecord({
+        actorId: context.session.user.id,
+        db: context.db,
+        input: {
+          encounterClass: input.encounterClass,
+          patientId: existing.patientId,
+          reasonForVisit: existing.reason,
+          serviceUnitId: input.serviceUnitId,
+          siteId: existing.siteId,
+          startedAt: new Date(),
+        },
+        writer: tx,
       });
+      encounterId = created.id;
 
       await tx
         .update(appointment)

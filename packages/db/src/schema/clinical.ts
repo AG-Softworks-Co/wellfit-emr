@@ -803,12 +803,10 @@ export const encounter = sqliteTable(
      * permite que ambos sean correctos a la vez.
      */
     serviceGroupCode: text("service_group_code"),
-    careModality: text("care_modality").notNull(),
     admissionSource: text("admission_source"),
     causeExternalCode: text("cause_external_code"),
     finalidadConsultaCode: text("finalidad_consulta_code"),
     condicionDestinoCode: text("condicion_destino_code"),
-    modalidadAtencionCode: text("modalidad_atencion_code"),
     reasonForVisit: text("reason_for_visit").notNull(),
     startedAt: requiredTimestamp("started_at"),
     endedAt: timestamp("ended_at"),

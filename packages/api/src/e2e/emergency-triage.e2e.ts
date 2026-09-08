@@ -82,7 +82,6 @@ export async function runEmergencyTriageScenario(): Promise<Scenario> {
     reason: string
   ): Promise<string> {
     const encounter = await physician.rpc<Created>("encounters/create", {
-      careModality: "01",
       encounterClass: "EMER",
       patientId,
       reasonForVisit: reason,

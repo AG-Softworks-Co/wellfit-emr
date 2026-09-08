@@ -169,6 +169,13 @@
       "when": 1788888855436,
       "tag": "0023_true_lethal_legion",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1788903855886,
+      "tag": "0024_romantic_lethal_legion",
+      "breakpoints": true
     }
   ]
 }

@@ -401,7 +401,7 @@ function AssignAppointmentPage() {
             <p className="text-muted-foreground text-xs">
               {patient.primaryDocumentType} {patient.primaryDocumentNumber} ·{" "}
               {ageFromBirthDate(patient.birthDate)} años ·{" "}
-              {sexLabel(patient.sexAtBirth)}
+              {sexLabel(patient.sexAtBirth).label}
             </p>
           )}
         </div>
@@ -1060,7 +1060,7 @@ function AssignAppointmentPage() {
                       {patient.primaryDocumentType}{" "}
                       {patient.primaryDocumentNumber} ·{" "}
                       {ageFromBirthDate(patient.birthDate)} años ·{" "}
-                      {sexLabel(patient.sexAtBirth)}
+                      {sexLabel(patient.sexAtBirth).label}
                     </p>
                   )}
                 </div>

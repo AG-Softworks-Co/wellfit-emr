@@ -8,7 +8,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-
+import { ClinicalCode } from "@/components/clinical-code";
 import { EncounterStatusBadge } from "@/components/encounter-status-badge";
 import { encounterClassLabel } from "@/lib/clinical-labels";
 import { orpc } from "@/utils/orpc";
@@ -96,7 +96,9 @@ export function PatientEpisodesDialog({
                   {episode.encounterClass &&
                   episode.encounterClass !== "AMB" ? (
                     <Badge className="border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-                      {encounterClassLabel(episode.encounterClass)}
+                      <ClinicalCode
+                        value={encounterClassLabel(episode.encounterClass)}
+                      />
                     </Badge>
                   ) : null}
                   <EncounterStatusBadge status={episode.status} />

@@ -26,14 +26,17 @@ import { ClipboardList, FilterX, Plus, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-
+import { ClinicalCode } from "@/components/clinical-code";
 import { DataTable } from "@/components/data-table";
 import { EncounterRowMenu } from "@/components/encounter-row-menu";
 import { EncounterStatusBadge } from "@/components/encounter-status-badge";
 import { PageHeader } from "@/components/page-header";
 import { PersonAvatar } from "@/components/person-avatar";
 import { PractitionerSelect } from "@/components/practitioner-select";
-import { encounterClassLabel } from "@/lib/clinical-labels";
+import {
+  ENCOUNTER_CLASS_OPTIONS,
+  encounterClassLabel,
+} from "@/lib/clinical-labels";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
 import { orpc, queryClient, withInlineErrorHandling } from "@/utils/orpc";
@@ -131,18 +134,15 @@ const encounterSchema = z.object({
   serviceUnitId: z.string().min(1, "Unidad de servicio es obligatoria"),
   encounterClass: z.string().min(1, "Clase de atención es obligatoria"),
   encounterType: z.enum([CLINICAL_ENCOUNTER_TYPE, DOCUMENTARY_ENCOUNTER_TYPE]),
-  careModality: z.string().min(1, "Modalidad es obligatoria"),
   reasonForVisit: z.string().min(1, "Motivo de consulta es obligatorio"),
   startedAt: z.string().min(1, "Fecha de inicio es obligatoria"),
   admissionSource: z.string(),
   causeExternalCode: z.string(),
   finalidadConsultaCode: z.string(),
-  modalidadAtencionCode: z.string(),
 });
 
 interface EncounterRow {
   admissionSource: string | null;
-  careModality: string;
   causeExternalCode: string | null;
   condicionDestinoCode: string | null;
   createdAt: Date | string;
@@ -151,7 +151,6 @@ interface EncounterRow {
   endedAt: Date | string | null;
   finalidadConsultaCode: string | null;
   id: string;
-  modalidadAtencionCode: string | null;
   patientId: string;
   reasonForVisit: string;
   serviceUnitId: string;
@@ -178,8 +177,6 @@ function EncounterForm({
   const queryClient = useQueryClient();
 
   const [patientSearch, setPatientSearch] = useState("");
-  const [groupSearch, setGroupSearch] = useState("");
-  const [modalitySearch, setModalitySearch] = useState("");
   const [admissionSearch, setAdmissionSearch] = useState("");
   const [causeSearch, setCauseSearch] = useState("");
   const [finalidadSearch, setFinalidadSearch] = useState("");
@@ -260,26 +257,6 @@ function EncounterForm({
     })
   );
 
-  const { data: groupData, isLoading: groupLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "GrupoServicios",
-        limit: 20,
-        search: groupSearch || undefined,
-      },
-    })
-  );
-
-  const { data: modalityData, isLoading: modalityLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "ModalidadAtencion",
-        limit: 20,
-        search: modalitySearch || undefined,
-      },
-    })
-  );
-
   const { data: admissionData, isLoading: admissionLoading } = useQuery(
     orpc.ripsReference.listEntries.queryOptions({
       input: {
@@ -346,8 +323,6 @@ function EncounterForm({
       encounterClass:
         initialValues?.encounterClass ?? (isDocumentary ? "documentary" : ""),
       encounterType: initialValues?.encounterType ?? requestedEncounterType,
-      careModality:
-        initialValues?.careModality ?? (isDocumentary ? "documentary" : ""),
       reasonForVisit:
         initialValues?.reasonForVisit ??
         (isDocumentary ? DOCUMENTARY_DEFAULT_REASON : ""),
@@ -357,7 +332,6 @@ function EncounterForm({
       admissionSource: initialValues?.admissionSource ?? "",
       causeExternalCode: initialValues?.causeExternalCode ?? "",
       finalidadConsultaCode: initialValues?.finalidadConsultaCode ?? "",
-      modalidadAtencionCode: initialValues?.modalidadAtencionCode ?? "",
     },
     onSubmit: async ({ value }) => {
       if (editingId) {
@@ -368,13 +342,11 @@ function EncounterForm({
           serviceUnitId: value.serviceUnitId,
           encounterClass: value.encounterClass,
           encounterType: value.encounterType,
-          careModality: value.careModality,
           reasonForVisit: value.reasonForVisit,
           startedAt: new Date(value.startedAt),
           admissionSource: value.admissionSource || null,
           causeExternalCode: value.causeExternalCode || null,
           finalidadConsultaCode: value.finalidadConsultaCode || null,
-          modalidadAtencionCode: value.modalidadAtencionCode || null,
         });
       } else {
         await createMutation.mutateAsync({
@@ -383,14 +355,12 @@ function EncounterForm({
           serviceUnitId: value.serviceUnitId,
           encounterClass: value.encounterClass,
           encounterType: value.encounterType,
-          careModality: value.careModality,
           reasonForVisit: value.reasonForVisit,
           startedAt: new Date(value.startedAt),
           status: "in-progress",
           admissionSource: value.admissionSource || null,
           causeExternalCode: value.causeExternalCode || null,
           finalidadConsultaCode: value.finalidadConsultaCode || null,
-          modalidadAtencionCode: value.modalidadAtencionCode || null,
           vidaCode: null,
           condicionDestinoCode: null,
         });
@@ -571,73 +541,43 @@ function EncounterForm({
               <form.Field name="encounterClass">
                 {(field) => (
                   <div className={fieldGrid}>
-                    <Label htmlFor={field.name}>
-                      Clase de atención (grupo servicios) *
-                    </Label>
-                    <SearchSelect
-                      emptyMessage="Escribe para buscar grupo"
-                      id={field.name}
-                      loading={groupLoading}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(v) => field.handleChange(v)}
-                      onSearchChange={setGroupSearch}
-                      options={
-                        groupData?.entries.map((e) => ({
-                          value: e.code,
-                          label: e.name,
-                          description: e.code,
-                        })) ?? []
-                      }
-                      placeholder="Buscar grupo de servicios..."
-                      search={groupSearch}
-                      value={field.state.value}
-                    />
-                    {field.state.meta.errors.map((error) => (
-                      <p
-                        className="text-destructive text-xs"
-                        key={String(error)}
-                      >
-                        {String(error)}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </form.Field>
-            )}
+                    <Label htmlFor={field.name}>Clase de atención *</Label>
+                    {/*
+                      Este control estaba conectado al catálogo RIPS
+                      «GrupoServicios», que ofrece 01–05 (Consulta externa,
+                      Internación, Quirúrgico…). El servidor valida este campo
+                      contra AMB/EMER/IMP/OBSENC, así que **el formulario no
+                      podía crear ninguna atención**: cada envío se rechazaba
+                      con «Clase de atención no válida». Nadie lo vio porque
+                      nadie lo envió — el seed y la agenda crean episodios por
+                      otros caminos.
 
-            {!isDocumentary && (
-              <form.Field name="careModality">
-                {(field) => (
-                  <div className={fieldGrid}>
-                    <Label htmlFor={field.name}>Modalidad de atención *</Label>
-                    <SearchSelect
-                      emptyMessage="Escribe para buscar modalidad"
-                      id={field.name}
-                      loading={modalityLoading}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(v) => {
-                        field.handleChange(v);
-                        const currentModalidad = form.getFieldValue(
-                          "modalidadAtencionCode"
-                        );
-                        if (!currentModalidad) {
-                          form.setFieldValue("modalidadAtencionCode", v);
-                        }
-                      }}
-                      onSearchChange={setModalitySearch}
-                      options={
-                        modalityData?.entries.map((e) => ({
-                          value: e.code,
-                          label: e.name,
-                          description: e.code,
-                        })) ?? []
+                      Ahora sale del vocabulario del dominio, que es la única
+                      lista que el servidor va a aceptar.
+                    */}
+                    <Select
+                      onValueChange={(value) =>
+                        field.handleChange(String(value))
                       }
-                      placeholder="Buscar modalidad..."
-                      search={modalitySearch}
                       value={field.state.value}
-                    />
+                    >
+                      <SelectTrigger id={field.name}>
+                        <SelectValue placeholder="Seleccione clase">
+                          {(value) =>
+                            value
+                              ? encounterClassLabel(String(value)).label
+                              : "Seleccione clase"
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ENCOUNTER_CLASS_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     {field.state.meta.errors.map((error) => (
                       <p
                         className="text-destructive text-xs"
@@ -780,44 +720,6 @@ function EncounterForm({
                       }
                       placeholder="Buscar finalidad..."
                       search={finalidadSearch}
-                      value={field.state.value}
-                    />
-                  </div>
-                )}
-              </form.Field>
-            )}
-
-            {!isDocumentary && (
-              <form.Field name="modalidadAtencionCode">
-                {(field) => (
-                  <div className={fieldGrid}>
-                    <Label htmlFor={field.name}>
-                      Modalidad atención (RIPS)
-                    </Label>
-                    <SearchSelect
-                      clearable
-                      emptyMessage="Escribe para buscar modalidad"
-                      id={field.name}
-                      loading={modalityLoading}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(v) => {
-                        field.handleChange(v);
-                        const currentCare = form.getFieldValue("careModality");
-                        if (!currentCare) {
-                          form.setFieldValue("careModality", v);
-                        }
-                      }}
-                      onSearchChange={setModalitySearch}
-                      options={
-                        modalityData?.entries.map((e) => ({
-                          value: e.code,
-                          label: e.name,
-                          description: e.code,
-                        })) ?? []
-                      }
-                      placeholder="Buscar modalidad RIPS..."
-                      search={modalitySearch}
                       value={field.state.value}
                     />
                   </div>
@@ -1094,7 +996,7 @@ function EncountersPage() {
           */}
           {row.encounterClass && row.encounterClass !== "AMB" ? (
             <span className="rounded-sm border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-semibold text-[10px] text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-              {encounterClassLabel(row.encounterClass)}
+              <ClinicalCode value={encounterClassLabel(row.encounterClass)} />
             </span>
           ) : null}
           {row.encounterType === DOCUMENTARY_ENCOUNTER_TYPE && (

@@ -181,7 +181,6 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
     const encounter = await physician.rpc<Created & { status: string }>(
       "encounters/create",
       {
-        careModality: "01",
         encounterClass: "AMB",
         patientId,
         reasonForVisit: "Control de agudeza visual",

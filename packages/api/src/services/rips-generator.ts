@@ -491,7 +491,7 @@ function buildConsultas(
         : ctx.fechaInicio,
       numAutorizacion: null,
       codConsulta: proc.cupsCode,
-      modalidadGrupoServicioTecSal: ctx.enc.careModality,
+      modalidadGrupoServicioTecSal: retiredModalitySource(),
       // El grupo de servicio tiene columna propia; los episodios anteriores al
       // reparto la tienen vacia y conservan el codigo en la clase.
       grupoServicios: ctx.enc.serviceGroupCode ?? ctx.enc.encounterClass,
@@ -573,7 +573,7 @@ function buildProcedimientos(
       numAutorizacion: null,
       codProcedimiento: proc.cupsCode,
       viaIngresoServicioSalud: "01",
-      modalidadGrupoServicioTecSal: ctx.enc.careModality,
+      modalidadGrupoServicioTecSal: retiredModalitySource(),
       // El grupo de servicio tiene columna propia; los episodios anteriores al
       // reparto la tienen vacia y conservan el codigo en la clase.
       grupoServicios: ctx.enc.serviceGroupCode ?? ctx.enc.encounterClass,
@@ -736,7 +736,76 @@ function buildOtrosServicios(
   }
 }
 
+/**
+ * Por que el generador ya no arranca.
+ *
+ * `modalidadGrupoServicioTecSal` salia de `encounter.care_modality`, una columna
+ * del catalogo colombiano de la Resolucion 2275/2023 que se retiro al legado
+ * (ADR-0001): el eje que expresaba es ortogonal a lo que §5 pide y el
+ * vocabulario no es peruano.
+ *
+ * La tentacion es emitir el campo vacio y seguir. Seria lo peor de las dos
+ * opciones: un fichero que parece completo, que se envia, que se acepta y que
+ * incumple con fecha — y nadie se entera hasta la auditoria. Un generador de
+ * legado que produce ficheros incompletos en silencio es mas peligroso que uno
+ * que se niega a arrancar, porque el segundo se descubre el primer dia.
+ *
+ * No es una regresion: es el modulo diciendo en voz alta lo que ya era. RIPS es
+ * colombiano y esta instalacion es peruana. Si alguien necesita RIPS de verdad,
+ * la conversacion que hay que tener es de que pais es el despliegue, no de que
+ * columna leer.
+ */
+export class RipsGeneratorRetiredError extends Error {
+  readonly code = "RIPS_SOURCE_RETIRED";
+
+  constructor() {
+    super(
+      "El generador RIPS no puede producir un fichero: `modalidadGrupoServicioTecSal` " +
+        "se alimentaba de `encounter.care_modality`, columna colombiana retirada al " +
+        "legado (ADR-0001). Emitir el campo vacio produciria un fichero incompleto que " +
+        "parece valido. RIPS es normativa colombiana y esta instalacion es peruana: " +
+        "revise si este despliegue deberia estar generando RIPS."
+    );
+    this.name = "RipsGeneratorRetiredError";
+  }
+}
+
+/**
+ * De donde salia `modalidadGrupoServicioTecSal`.
+ *
+ * Se deja como llamada y no como `null` a proposito: marca el punto exacto de
+ * la perdida dentro del mapeo, y hace imposible que alguien reconecte el cuerpo
+ * y obtenga un fichero con el campo silenciosamente vacio.
+ */
+function retiredModalitySource(): never {
+  throw new RipsGeneratorRetiredError();
+}
+
+// biome-ignore lint/suspicious/useAwait: `async` es deliberado, ver el comentario.
 export async function generateRipsPayload(
+  _db: Db,
+  _input: RipsGenerationInput
+): Promise<GeneratedRipsResult> {
+  /*
+    Se para en la puerta, antes de leer nada. Fallar a mitad dejaria consumido
+    el consecutivo de la exportacion y un registro de intento a medias.
+
+    `async` sin `await`: la funcion declara devolver una promesa, y una funcion
+    sincrona que lanza rompe a todo el que la llame con `.catch()` — el error le
+    llega antes de que exista la promesa. Lo encontraron sus propias pruebas.
+  */
+  throw new RipsGeneratorRetiredError();
+}
+
+/**
+ * El cuerpo del generador, conservado y sin invocar.
+ *
+ * Borrarlo perderia el mapeo campo a campo, que es documentacion del formato
+ * colombiano y lo unico que quedaria si alguna vez hubiera que reconstruirlo.
+ * G-02 pide coexistencia, no amnesia.
+ */
+
+export async function generateRipsPayloadRetiredBody(
   db: Db,
   input: RipsGenerationInput
 ): Promise<GeneratedRipsResult> {

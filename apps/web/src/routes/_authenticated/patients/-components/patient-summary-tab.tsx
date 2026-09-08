@@ -174,7 +174,7 @@ export function PatientSummaryTab({
             />
             <Item
               label="Sexo asignado al nacer"
-              value={sexLabel(patient.sexAtBirth)}
+              value={sexLabel(patient.sexAtBirth).label}
             />
             <Item
               label="Identidad de género"

@@ -158,7 +158,7 @@ function PatientPickerPage() {
                         {item.primaryDocumentType} {item.primaryDocumentNumber}
                       </span>
                       <span>{ageFromBirthDate(item.birthDate)} años</span>
-                      <span>{sexLabel(item.sexAtBirth)}</span>
+                      <span>{sexLabel(item.sexAtBirth).label}</span>
                     </span>
                   </span>
                   <span className="flex items-center gap-1.5 font-medium text-primary text-xs">

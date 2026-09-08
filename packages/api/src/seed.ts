@@ -2065,6 +2065,20 @@ async function createEncounterBundle(
   stats.appointments++;
 
   const codes = await resolveEncounterCodes(encNarrative);
+
+  /*
+    El financiador se cuelga al abrir porque el paciente ya lo trae: la
+    cobertura se sembro antes que el episodio. Sin esto, el seed producia 24
+    episodios cerrados sin financiador — un estado que D-1 prohibe y que las
+    invariantes encontraron en cuanto se sembro de cero.
+  */
+  const [seedCoverage] = await db
+    .select({ id: coverage.id })
+    .from(coverage)
+    .where(eq(coverage.patientId, patientId))
+    .limit(1);
+  const patientCoverageId = seedCoverage?.id ?? null;
+
   const startedAt = new Date(scheduledAt.getTime() + 15 * 60_000);
   const endedAt = new Date(startedAt.getTime() + 30 * 60_000);
 
@@ -2074,14 +2088,13 @@ async function createEncounterBundle(
     serviceUnitId: facility.serviceUnitId,
     encounterClass: codes.encounterClass,
     serviceGroupCode: codes.serviceGroupCode,
-    careModality: codes.modality,
+    coverageId: patientCoverageId,
     reasonForVisit: encNarrative.reasonForVisit,
     startedAt,
     status: "in-progress",
     finalidadConsultaCode: codes.finalidad,
     causeExternalCode: codes.causaExterna,
     condicionDestinoCode: codes.condicionDestino,
-    modalidadAtencionCode: codes.modality,
   });
   stats.encounters++;
 
@@ -2211,6 +2224,22 @@ async function createEncounterBundle(
     endedAt,
     status: encNarrative.status,
   });
+
+  /*
+    Y se cierra la participacion con el. `encounters.close` no pasa por el alta
+    —que si las cierra— asi que el seed dejaba 24 profesionales figurando como
+    responsables de atenciones terminadas. La fecha es la del episodio, que es
+    un hecho y no una suposicion.
+  */
+  await db
+    .update(encounterParticipant)
+    .set({ endedAt })
+    .where(
+      and(
+        eq(encounterParticipant.encounterId, encounter.id),
+        isNull(encounterParticipant.endedAt)
+      )
+    );
 
   return { stats, diagnosisIds };
 }
@@ -3108,7 +3137,6 @@ async function seedTriage(facility: FacilityContext): Promise<number> {
   for (const person of people) {
     const id = crypto.randomUUID();
     await db.insert(encounter).values({
-      careModality: "01",
       encounterClass: "EMER",
       encounterType: "clinical",
       id,
@@ -3499,6 +3527,17 @@ async function seedOperationalAmbulatoryDemo(
     if (status === "completed" || (status === "arrived" && index % 2 === 1)) {
       encounterId = crypto.randomUUID();
       const startedAt = new Date(slot.startAt.getTime() + 10 * 60_000);
+      const endedAt =
+        status === "completed"
+          ? new Date(startedAt.getTime() + 35 * 60_000)
+          : null;
+
+      const [demoCoverage] = await db
+        .select({ id: coverage.id })
+        .from(coverage)
+        .where(eq(coverage.patientId, demoPatient.id))
+        .limit(1);
+
       await db.insert(encounter).values({
         id: encounterId,
         patientId: demoPatient.id,
@@ -3506,21 +3545,43 @@ async function seedOperationalAmbulatoryDemo(
         serviceUnitId: facility.serviceUnitId,
         encounterType: "clinical",
         encounterClass: "AMB",
-        careModality: "intramural",
+        coverageId: demoCoverage?.id ?? null,
         reasonForVisit: reasons[index] ?? "Consulta ambulatoria programada",
         startedAt,
-        endedAt:
-          status === "completed"
-            ? new Date(startedAt.getTime() + 35 * 60_000)
-            : null,
+        endedAt,
         status: status === "completed" ? "finished" : "in-progress",
       });
+
+      /*
+        Un episodio cerrado lleva diagnostico principal (D-2). Estos nacian sin
+        ninguno: eran los dos que las invariantes marcaban como «cerrado sin
+        diagnostico principal» en cada siembra limpia. No es un adorno — una
+        atencion de la que no consta de que se atendio al paciente no describe
+        ninguna consulta real, y el seed esta para describir un hospital que
+        podria existir.
+      */
+      if (endedAt) {
+        await db.insert(diagnosis).values({
+          certainty: "confirmed",
+          code: "Z000",
+          codeSystem: "CIE10",
+          description: "Examen medico general",
+          diagnosisType: "01",
+          encounterId,
+          id: crypto.randomUUID(),
+          onsetAt: startedAt,
+          rank: 1,
+        });
+      }
       // El profesional del cupo es quien atiende: la agenda ya lo sabe y sin
       // copiarlo aqui el episodio nace sin responsable. Un cupo de servicio no
       // tiene profesional, y en ese caso no se inventa uno.
       if (slot.practitionerId) {
         await db.insert(encounterParticipant).values({
           encounterId,
+          // La participacion termina cuando termina el episodio. Dejarla
+          // abierta deja al profesional como responsable de algo terminado.
+          endedAt,
           id: crypto.randomUUID(),
           participantRole: "primary",
           practitionerId: slot.practitionerId,

@@ -126,7 +126,7 @@ export function PatientProfileHeader({
             <p className="mt-1.5 text-muted-foreground text-sm">
               {patient.primaryDocumentType} {patient.primaryDocumentNumber} ·{" "}
               {ageOf(patient.birthDate)} años ·{" "}
-              {patient.genderIdentity ?? sexLabel(patient.sexAtBirth)}
+              {patient.genderIdentity ?? sexLabel(patient.sexAtBirth).label}
             </p>
 
             <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border bg-muted/40 py-1 pr-1 pl-2.5">

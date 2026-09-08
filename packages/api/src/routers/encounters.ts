@@ -1,6 +1,5 @@
 import {
   appointment,
-  coverage,
   encounter,
   encounterCoveragePeriod,
   encounterParticipant,
@@ -30,13 +29,8 @@ import {
   type CoveragePeriod,
   currentCoveragePeriod,
   planCoverageChange,
-  validateCoverageChange,
 } from "../clinical/encounter-coverage";
-import {
-  ENCOUNTER_CLASSES,
-  isEncounterClass,
-} from "../clinical/encounter-transfer";
-import type { Context, Db } from "../context";
+import type { Context } from "../context";
 import { canTransitionAppointment } from "../scheduling/appointment-lifecycle";
 import {
   recordAuditEventSafe,
@@ -55,9 +49,10 @@ import {
 } from "../security/procedures";
 import { buildClinicalRecordIndex } from "../services/clinical-record-index";
 import {
-  RIPS_TABLE_NAMES,
-  validateRipsCode,
-} from "../services/rips-validation";
+  assertCoverageAssignable,
+  createEncounterRecord,
+  validateEncounterVocabularies,
+} from "../services/encounter-creation";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
@@ -65,7 +60,6 @@ const encounterTypeSchema = z.enum(["clinical", "documentary"]);
 
 const encounterSchema = z.object({
   admissionSource: z.string().nullable(),
-  careModality: z.string(),
   causeExternalCode: z.string().nullable(),
   condicionDestinoCode: z.string().nullable(),
   /** Financiador del episodio. Nulo mientras no se ha verificado. */
@@ -77,7 +71,6 @@ const encounterSchema = z.object({
   endedAt: z.date().nullable(),
   finalidadConsultaCode: z.string().nullable(),
   id: z.string(),
-  modalidadAtencionCode: z.string().nullable(),
   patientId: z.string(),
   reasonForVisit: z.string(),
   serviceUnitId: z.string(),
@@ -90,7 +83,6 @@ const encounterSchema = z.object({
 
 const createEncounterSchema = z.object({
   admissionSource: optionalNullableStringSchema,
-  careModality: nonEmptyStringSchema,
   causeExternalCode: optionalNullableStringSchema,
   condicionDestinoCode: optionalNullableStringSchema,
   /**
@@ -106,7 +98,6 @@ const createEncounterSchema = z.object({
   serviceGroupCode: z.string().min(1).nullable().optional(),
   encounterType: encounterTypeSchema.default("clinical"),
   finalidadConsultaCode: optionalNullableStringSchema,
-  modalidadAtencionCode: optionalNullableStringSchema,
   patientId: nonEmptyStringSchema,
   reasonForVisit: nonEmptyStringSchema,
   serviceUnitId: nonEmptyStringSchema,
@@ -187,81 +178,6 @@ const listEncountersResponseSchema = z.object({
   total: z.number(),
 });
 
-async function validateEncounterRipsFields(
-  db: Parameters<typeof validateRipsCode>[0],
-  input: Partial<z.infer<typeof createEncounterSchema>>
-) {
-  // La clase es FHIR y el grupo de servicio es RIPS: cada uno se comprueba
-  // contra lo suyo. Validar la clase contra el catalogo RIPS —como se hacia—
-  // obligaba a escribir «01» en el campo que el traslado y el censo leen como
-  // nivel de atencion.
-  if (input.encounterClass && !isEncounterClass(input.encounterClass)) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: `Clase de atención no válida: use ${ENCOUNTER_CLASSES.join(", ")}.`,
-    });
-  }
-  if (input.serviceGroupCode) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.grupoServicios,
-      input.serviceGroupCode,
-      {
-        requireEnabled: true,
-      }
-    );
-  }
-  if (input.careModality) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.modalidadAtencion,
-      input.careModality,
-      { requireEnabled: true }
-    );
-  }
-  if (input.admissionSource) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.viaIngreso,
-      input.admissionSource,
-      {
-        requireEnabled: true,
-      }
-    );
-  }
-  if (input.causeExternalCode) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.causaExterna,
-      input.causeExternalCode,
-      { requireEnabled: true }
-    );
-  }
-  if (input.finalidadConsultaCode) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.finalidadConsulta,
-      input.finalidadConsultaCode,
-      { requireEnabled: true }
-    );
-  }
-  if (input.condicionDestinoCode) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.condicionDestino,
-      input.condicionDestinoCode,
-      { requireEnabled: true }
-    );
-  }
-  if (input.modalidadAtencionCode) {
-    await validateRipsCode(
-      db,
-      RIPS_TABLE_NAMES.modalidadAtencion,
-      input.modalidadAtencionCode,
-      { requireEnabled: true }
-    );
-  }
-}
-
 const createEncounterProcedure = permissionProcedure(
   PERMISSIONS.ENCOUNTERS_WRITE
 )
@@ -276,54 +192,17 @@ const createEncounterProcedure = permissionProcedure(
   .handler(async ({ context, input }) => {
     await requirePatientAccess(context, input.patientId, "write");
 
-    if (input.encounterType === "clinical") {
-      await validateEncounterRipsFields(context.db, input);
-    }
-
     /*
-      Si viene cobertura, se valida antes de escribir nada. Asignar la poliza de
-      otro paciente no es un error de tecleo cualquiera: facturaria esta
-      atencion contra un tercero.
+      No se inserta aqui. `createEncounterRecord` es el unico punto de creacion
+      de episodios del sistema, y este procedimiento es una de las dos puertas
+      que pasan por el. Lo que vive aqui es lo unico que no puede vivir alli:
+      quien pide y si tiene permiso.
     */
-    if (input.coverageId) {
-      await assertCoverageAssignable(context, {
-        coverageId: input.coverageId,
-        encounterEndedAt: null,
-        occurredAt: input.startedAt,
-        patientId: input.patientId,
-        previous: null,
-        reason: null,
-      });
-    }
-
-    const [createdEncounter] = await context.db
-      .insert(encounter)
-      .values({
-        ...input,
-        id: crypto.randomUUID(),
-      })
-      .returning();
-
-    if (!createdEncounter) {
-      throw new ORPCError("INTERNAL_SERVER_ERROR", {
-        message: "Failed to create encounter.",
-      });
-    }
-
-    // El primer tramo se abre con el episodio: la columna dice la cobertura de
-    // ahora, la tabla dice por donde ha pasado, y las dos tienen que nacer
-    // juntas o la segunda empieza mintiendo.
-    if (input.coverageId) {
-      await context.db.insert(encounterCoveragePeriod).values({
-        coverageId: input.coverageId,
-        encounterId: createdEncounter.id,
-        id: crypto.randomUUID(),
-        recordedBy: context.session.user.id,
-        startedAt: createdEncounter.startedAt,
-      });
-    }
-
-    return createdEncounter;
+    return await createEncounterRecord({
+      actorId: context.session.user.id,
+      db: context.db,
+      input,
+    });
   });
 
 const setCoverageSchema = z.object({
@@ -395,7 +274,7 @@ const setCoverageProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
       | null;
     const occurredAt = input.occurredAt ?? new Date();
 
-    await assertCoverageAssignable(context, {
+    await assertCoverageAssignable(context.db, {
       coverageId: input.coverageId,
       encounterEndedAt: existing.endedAt,
       occurredAt,
@@ -453,49 +332,6 @@ const setCoverageProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
   });
 
 /** Carga la cobertura, la valida y traduce el error del dominio a la API. */
-async function assertCoverageAssignable(
-  context: Parameters<typeof recordAuditEventSafe>[0] & { db: Db },
-  params: {
-    coverageId: string;
-    encounterEndedAt: Date | null;
-    occurredAt: Date;
-    patientId: string;
-    previous: CoveragePeriod | null;
-    reason: string | null;
-  }
-): Promise<void> {
-  const [row] = await context.db
-    .select({
-      effectiveFrom: coverage.effectiveFrom,
-      effectiveTo: coverage.effectiveTo,
-      id: coverage.id,
-      patientId: coverage.patientId,
-    })
-    .from(coverage)
-    .where(eq(coverage.id, params.coverageId))
-    .limit(1);
-
-  const error = validateCoverageChange({
-    coverage: row ?? null,
-    encounterEndedAt: params.encounterEndedAt,
-    encounterPatientId: params.patientId,
-    occurredAt: params.occurredAt,
-    previous: params.previous,
-    reason: params.reason,
-  });
-
-  if (!error) {
-    return;
-  }
-
-  // `NOT_FOUND` para lo que no existe; el resto es un conflicto con el estado
-  // actual, no una peticion malformada.
-  throw new ORPCError(
-    error.code === "COVERAGE_NOT_FOUND" ? "NOT_FOUND" : "CONFLICT",
-    { message: error.message }
-  );
-}
-
 const getEncounterProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
   .input(getEncounterSchema)
   .use(
@@ -585,7 +421,6 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
     const [encounters, totalRows] = await Promise.all([
       context.db
         .select({
-          careModality: encounter.careModality,
           causeExternalCode: encounter.causeExternalCode,
           condicionDestinoCode: encounter.condicionDestinoCode,
           coverageId: encounter.coverageId,
@@ -596,7 +431,6 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
           endedAt: encounter.endedAt,
           finalidadConsultaCode: encounter.finalidadConsultaCode,
           id: encounter.id,
-          modalidadAtencionCode: encounter.modalidadAtencionCode,
           patientBirthDate: patient.birthDate,
           patientDocumentNumber: patient.primaryDocumentNumber,
           patientDocumentType: patient.primaryDocumentType,
@@ -686,7 +520,7 @@ const updateEncounterProcedure = permissionProcedure(
     const nextEncounterType =
       data.encounterType ?? existingEncounter.encounterType;
     if (nextEncounterType === "clinical") {
-      await validateEncounterRipsFields(context.db, data);
+      await validateEncounterVocabularies(context.db, data);
     }
 
     const [updatedEncounter] = await context.db

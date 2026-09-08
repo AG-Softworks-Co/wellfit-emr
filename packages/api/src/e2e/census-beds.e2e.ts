@@ -97,7 +97,6 @@ export async function runCensusBedsScenario(): Promise<Scenario> {
 
   async function admit(patientId: string, bedId: string, unitId: string) {
     const encounter = await physician.rpc<Created>("encounters/create", {
-      careModality: "01",
       encounterClass: "IMP",
       patientId,
       reasonForVisit: "Ingreso hospitalario — recorrido E2E de censo",
@@ -187,7 +186,6 @@ export async function runCensusBedsScenario(): Promise<Scenario> {
       del episodio y no el recurso fisico.
     */
     const second = await physician.rpc<Created>("encounters/create", {
-      careModality: "01",
       encounterClass: "IMP",
       patientId: patients[1]?.id ?? "",
       reasonForVisit: "Segundo ingreso — recorrido E2E de censo",

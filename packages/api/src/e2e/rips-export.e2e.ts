@@ -138,6 +138,41 @@ export async function runRipsExportScenario(): Promise<Scenario> {
       `CUPSRips: ${cups?.entryCount ?? 0} entradas`
     );
 
+    // ------------------- 4b. y desde ADR-0001 el generador ya no genera
+    /*
+      La puerta HTTP esta cerrada dos veces: primero por el segundo factor
+      (seccion 3) y detras por la retirada del generador. Se comprueba aqui
+      porque es donde alguien vendria a mirar el dia que se pregunte «¿por que
+      no salen los RIPS?» — y la respuesta no es un fallo, es una decision.
+
+      El generador se alimentaba de `encounter.care_modality`, columna
+      colombiana retirada al legado. Emitir el campo vacio habria producido un
+      fichero que parece completo, se envia, se acepta e incumple con fecha.
+    */
+    let generatorRefuses = false;
+    let refusalMessage = "";
+    try {
+      const { generateRipsPayload } = await import(
+        "../services/rips-generator"
+      );
+      await generateRipsPayload({} as never, {
+        operationType: "FEV_RIPS",
+        organizationTaxId: "900123456",
+        payerId: "x",
+        periodFrom: new Date("2026-01-01"),
+        periodTo: new Date("2026-01-31"),
+      });
+    } catch (caught) {
+      refusalMessage = (caught as Error).message;
+      generatorRefuses = refusalMessage.includes("ADR-0001");
+    }
+
+    scenario.record(
+      "el generador RIPS se niega a producir fichero, y dice por qué",
+      generatorRefuses,
+      refusalMessage.slice(0, 120)
+    );
+
     // ----------------------------- 5. leer el catálogo no es exportarlo
     /*
       Consultar un CIE-10 lo hace cualquiera que documente; exportar es otra

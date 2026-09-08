@@ -130,7 +130,7 @@ export function EncounterPatientHeader({
             <span>
               {formatAge(patient.birthDate)} ({formatDate(patient.birthDate)})
             </span>
-            <span>{sexLabel(patient.sexAtBirth)}</span>
+            <span>{sexLabel(patient.sexAtBirth).label}</span>
           </div>
 
           {activeAllergies.length > 0 ? (

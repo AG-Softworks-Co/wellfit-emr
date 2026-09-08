@@ -69,6 +69,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PatientTimeline } from "@/components/patient-timeline";
 import { useMyAccess } from "@/hooks/use-my-access";
+import { encounterClassLabel, sexLabel } from "@/lib/clinical-labels";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { formatAge } from "@/utils/age";
@@ -110,12 +111,6 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   TI: "Tarjeta de identidad (heredado)",
   RC: "Registro civil (heredado)",
   PA: "Pasaporte (heredado)",
-};
-
-const SEX_AT_BIRTH_LABELS: Record<string, string> = {
-  M: "Masculino",
-  F: "Femenino",
-  I: "Intersexual",
 };
 
 function isPatientTabId(value: unknown): value is PatientTabId {
@@ -1665,8 +1660,9 @@ function EncountersSection({ patientId }: { patientId: string }) {
       ),
     },
     {
-      header: "Modalidad",
-      accessor: (row: { careModality: string }) => row.careModality,
+      header: "Clase",
+      accessor: (row: { encounterClass: string }) =>
+        encounterClassLabel(row.encounterClass).label,
     },
   ];
 
@@ -2242,10 +2238,9 @@ function PatientCreateActions({ patientId }: { patientId: string }) {
 function buildPatientDescription(patient: Patient): string {
   const docTypeLabel =
     DOC_TYPE_LABELS[patient.primaryDocumentType] ?? patient.primaryDocumentType;
-  const sexLabel =
-    SEX_AT_BIRTH_LABELS[patient.sexAtBirth] ?? patient.sexAtBirth;
+  const sexAtBirth = sexLabel(patient.sexAtBirth).label;
   const age = formatAge(patient.birthDate);
-  return `${docTypeLabel} ${patient.primaryDocumentNumber} · ${age} · ${sexLabel}`;
+  return `${docTypeLabel} ${patient.primaryDocumentNumber} · ${age} · ${sexAtBirth}`;
 }
 
 function PatientDetailPage() {

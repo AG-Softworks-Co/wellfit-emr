@@ -550,7 +550,7 @@ function EncounterDetailPage() {
 
         {encounter ? (
           <EncounterSidebar
-            careModality={encounter.careModality}
+            encounterClass={encounter.encounterClass}
             encounterId={encounterId}
             endedAt={encounter.endedAt}
             patientId={encounter.patientId}

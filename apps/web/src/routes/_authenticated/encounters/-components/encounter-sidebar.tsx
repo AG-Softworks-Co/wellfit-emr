@@ -17,9 +17,12 @@ import {
   Stethoscope,
   Timer,
 } from "lucide-react";
-
+import { ClinicalCode } from "@/components/clinical-code";
 import { PersonAvatar } from "@/components/person-avatar";
-import { careModalityLabel, participantRoleLabel } from "@/lib/clinical-labels";
+import {
+  encounterClassLabel,
+  participantRoleLabel,
+} from "@/lib/clinical-labels";
 import { orpc } from "@/utils/orpc";
 
 function formatMoment(value: Date | string): string {
@@ -88,7 +91,7 @@ function SummaryRow({
  * duda si se comprobó.
  */
 export function EncounterSidebar({
-  careModality,
+  encounterClass,
   encounterId,
   endedAt,
   patientId,
@@ -97,7 +100,7 @@ export function EncounterSidebar({
   siteName,
   startedAt,
 }: {
-  careModality: string;
+  encounterClass: string;
   encounterId: string;
   endedAt: Date | string | null;
   patientId: string;
@@ -182,10 +185,15 @@ export function EncounterSidebar({
             label="Servicio"
             value={serviceUnitName}
           />
+          {/*
+            Era «Modalidad», leida de `careModality`. Esa columna se retiro al
+            legado (ADR-0001): decia lo mismo que la clase con vocabulario
+            colombiano. Ahora se lee de donde vive el hecho.
+          */}
           <SummaryRow
             icon={Building2}
-            label="Modalidad"
-            value={careModalityLabel(careModality)}
+            label="Clase de atención"
+            value={<ClinicalCode value={encounterClassLabel(encounterClass)} />}
           />
           <SummaryRow icon={Building2} label="Sede" value={siteName} />
           <SummaryRow
@@ -257,7 +265,9 @@ export function EncounterSidebar({
                     {participant.practitionerName ?? participant.practitionerId}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {participantRoleLabel(participant.participantRole)}
+                    <ClinicalCode
+                      value={participantRoleLabel(participant.participantRole)}
+                    />
                   </p>
                 </div>
                 {participant.endedAt ? null : (

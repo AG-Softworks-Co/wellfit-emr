@@ -19,10 +19,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { Loader2, Stethoscope } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-
+import type { EncounterClass } from "@/lib/clinical-labels";
 import {
-  CARE_MODALITY_LABELS as CARE_MODALITIES,
-  ENCOUNTER_CLASS_LABELS as ENCOUNTER_CLASSES,
+  ENCOUNTER_CLASS_LABELS,
+  ENCOUNTER_CLASS_OPTIONS,
 } from "@/lib/clinical-labels";
 import { orpc } from "@/utils/orpc";
 
@@ -53,8 +53,13 @@ export function StartEncounterDialog({
   const [serviceUnitId, setServiceUnitId] = useState(
     defaultServiceUnitId ?? ""
   );
-  const [encounterClass, setEncounterClass] = useState("ambulatory");
-  const [careModality, setCareModality] = useState("intramural");
+  /*
+    «AMB» y no «ambulatory». El valor por defecto de antes no existia en el
+    vocabulario del dominio: entraba a la base porque esta pantalla llamaba a un
+    procedimiento que no comprobaba nada. Ahora el punto unico de creacion lo
+    valida, y un defecto invalido seria un dialogo que falla al abrirse.
+  */
+  const [encounterClass, setEncounterClass] = useState<EncounterClass>("AMB");
 
   const mutation = useMutation({
     ...orpc.scheduling.startEncounter.mutationOptions(),
@@ -119,40 +124,26 @@ export function StartEncounterDialog({
             <div className="space-y-1">
               <Label htmlFor="encounter-class">Clase de atención</Label>
               <Select
-                onValueChange={(value) => setEncounterClass(String(value))}
+                onValueChange={(value) =>
+                  setEncounterClass(value as EncounterClass)
+                }
                 value={encounterClass}
               >
                 <SelectTrigger id="encounter-class">
                   <SelectValue>
-                    {(value) =>
-                      ENCOUNTER_CLASSES[String(value)] ?? String(value)
-                    }
+                    {(value) => ENCOUNTER_CLASS_LABELS[value as EncounterClass]}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(ENCOUNTER_CLASSES).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="care-modality">Modalidad</Label>
-              <Select
-                onValueChange={(value) => setCareModality(String(value))}
-                value={careModality}
-              >
-                <SelectTrigger id="care-modality">
-                  <SelectValue>
-                    {(value) => CARE_MODALITIES[String(value)] ?? String(value)}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(CARE_MODALITIES).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
+                  {/*
+                    Desde el vocabulario, no desde el mapa de etiquetas. Cuando
+                    se construia desde el mapa —que tenia alias— este desplegable
+                    ofrecia «Ambulatoria» dos veces y una «Virtual» que el
+                    servidor rechaza.
+                  */}
+                  {ENCOUNTER_CLASS_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -172,7 +163,6 @@ export function StartEncounterDialog({
                 appointmentId,
                 serviceUnitId,
                 encounterClass,
-                careModality,
               })
             }
             type="button"

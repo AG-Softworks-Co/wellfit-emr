@@ -959,7 +959,6 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
             status: item.status,
           })),
           encounters: encounters.map((item) => ({
-            careModality: item.careModality,
             encounterClass: item.encounterClass,
             endedAt: formatDate(item.endedAt),
             id: item.id,
@@ -1136,7 +1135,6 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           reasonForVisit: e.reasonForVisit,
           status: e.status,
           encounterClass: e.encounterClass,
-          careModality: e.careModality,
           startedAt: new Date(e.startedAt).toLocaleDateString("es-PE"),
           endedAt: e.endedAt
             ? new Date(e.endedAt).toLocaleDateString("es-PE")
@@ -1808,7 +1806,6 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
             "es-PE"
           ),
           encounterClass: activeEncounter.encounterClass,
-          careModality: activeEncounter.careModality,
         };
       },
     }),

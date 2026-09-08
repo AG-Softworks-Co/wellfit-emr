@@ -168,7 +168,7 @@ export function AppointmentDetailDrawer({
           <p className="text-[11px] text-muted-foreground">
             {[
               item.patientAge === null ? null : `${item.patientAge} años`,
-              item.patientSex ? sexLabel(item.patientSex) : null,
+              item.patientSex ? sexLabel(item.patientSex).label : null,
             ]
               .filter(Boolean)
               .join(" · ")}
