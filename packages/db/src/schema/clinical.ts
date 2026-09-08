@@ -157,6 +157,38 @@ export const medicationDispense = sqliteTable(
       .references(() => encounter.id, { onDelete: "cascade" }),
     lotNumber: text("lot_number"),
     expiresAt: timestamp("expires_at"),
+    /**
+     * Qué producto comercial se entregó.
+     *
+     * La prescripción nombra un **principio activo**; farmacia entrega un
+     * producto concreto, con su marca y su presentación. Eran dos cosas
+     * distintas y solo constaba la primera: se sabía que salió «paracetamol
+     * 500 mg» y no cuál de los treinta del mercado. Sin esto no hay
+     * trazabilidad de lote hacia el paciente, y una alerta sanitaria sobre un
+     * fabricante no se puede convertir en una lista de pacientes.
+     */
+    productName: text("product_name"),
+    /**
+     * Código SISMED del producto. **Nullable, y no por comodidad.**
+     *
+     * El padrón oficial no está cargado (GAP-MED-001). Un `NOT NULL` aquí
+     * pararía a farmacia por un hueco de catálogo que no depende de este
+     * equipo — el pecado exacto del sistema al que se está sustituyendo. La
+     * exigencia sube por la escalera OFF/SOFT/HARD de
+     * `config/master-data/medication-product-policy.v0.yaml`.
+     */
+    codigoSismed: text("codigo_sismed"),
+    /**
+     * De dónde salió la identificación del producto.
+     *
+     * **Es el campo que impide que un dato local se confunda con uno oficial.**
+     * Sin él, un nombre tecleado a mano y un código del padrón se leen igual.
+     * Todo lo dispensado antes de que existiera este concepto queda como
+     * `NO_IDENTIFICADO`: no se retro-adivina (R—07, decisión C-2).
+     */
+    origenDato: text("origen_dato").notNull().default("NO_IDENTIFICADO"),
+    /** Por qué se despachó sin código, cuando el modo lo exige. Tipificado. */
+    sismedMissingReason: text("sismed_missing_reason"),
     quantity: integer("quantity").notNull(),
     unit: text("unit").notNull(),
     /** Costo unitario en centimos: entero, sin decimales que arrastrar. */
@@ -180,6 +212,9 @@ export const medicationDispense = sqliteTable(
     index("dispense_encounter_idx").on(table.encounterId, table.dispensedAt),
     index("dispense_status_idx").on(table.status, table.dispensedAt),
     index("dispense_lot_idx").on(table.lotNumber),
+    // Para contar cuanta dispensacion sigue sin identificar, que es el
+    // indicador que dice cuando se puede subir un peldaño de la escalera.
+    index("dispense_origen_idx").on(table.origenDato),
   ]
 );
 

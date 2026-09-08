@@ -1,0 +1,102 @@
+# IBT HIS Platform — identificación del producto dispensado (v0)
+#
+# # Qué problema resuelve
+#
+# La prescripción nombra un **principio activo** (`generic_name` + `atc_code`).
+# Farmacia entrega un **producto comercial concreto**, con su marca, su
+# presentación y su lote. Son dos cosas distintas y hasta ahora el sistema solo
+# guardaba la primera: lo que se entregó de verdad no constaba en ninguna parte.
+#
+# Este fichero es la política de cuánto se exige saber sobre ese producto.
+#
+# # Por qué es una escalera y no una regla
+#
+# El padrón oficial peruano —SISMED y el Registro Sanitario de DIGEMID— no está
+# cargado y no depende de este equipo. Encender la exigencia antes de que exista
+# la fuente convertiría un hueco de catálogo en una farmacia parada.
+#
+# Arranca en `OFF`. Sube a `SOFT` cuando haya un maestro interno con el que
+# farmacia pueda buscar. Sube a `HARD` cuando el padrón oficial esté cargado y
+# un código sea siempre obtenible.
+#
+# **Ningún modo impide despachar.** En `HARD`, despachar sin código exige decir
+# por qué, y ese motivo queda registrado — pero el medicamento sale. Una regla
+# de datos que detiene a farmacia es el pecado del sistema que estamos
+# sustituyendo, y no se repite aquí.
+
+version: v0
+country: PE
+rule_ref: C-1
+
+# OFF | SOFT | HARD — ver la escalera de arriba.
+sismed_validation_mode: "OFF"
+
+# Por qué está en este modo y qué haría falta para subirlo. Se pide en el
+# esquema: un modo sin motivo es un modo que nadie sabe si sigue vigente.
+mode_rationale: >-
+  El padrón SISMED no está cargado (GAP-MED-001). Exigir el código hoy dejaría a
+  farmacia sin poder registrar ninguna dispensación con su producto real.
+
+# De dónde salió la identificación del producto. **Nunca se inventa un código**:
+# si no consta, consta que no consta.
+#
+# Los códigos de este vocabulario son deliberadamente palabras en mayúsculas con
+# guion bajo, y no numéricos: un `01` aquí se podría confundir con un código
+# oficial DIGEMID o SISMED, y esa confusión es justo lo que hay que impedir.
+data_origins:
+  - code: NO_IDENTIFICADO
+    display_name: No identificado
+    description: >-
+      No consta qué producto se entregó. Es el estado de todo lo dispensado
+      antes de que existiera este concepto: no se retro-adivina (R—07).
+    accepts_new: false
+    is_official: false
+
+  - code: CAPTURA_MANUAL
+    display_name: Capturado a mano por farmacia
+    description: >-
+      Quien despachó escribió el nombre del producto. Sirve para saber qué
+      salió; no es un código y no debe tratarse como tal.
+    accepts_new: true
+    is_official: false
+
+  - code: CATALOGO_LOCAL
+    display_name: Maestro interno de la institución
+    description: >-
+      De un catálogo propio del hospital. Consistente dentro de casa, no
+      reportable hacia fuera.
+    accepts_new: true
+    is_official: false
+
+  - code: CATALOGO_OFICIAL_SISMED
+    display_name: Padrón SISMED
+    description: Del padrón oficial. Reportable.
+    accepts_new: false # Hasta cargar el padrón (GAP-MED-001).
+    is_official: true
+
+  - code: CATALOGO_OFICIAL_DIGEMID
+    display_name: Registro Sanitario DIGEMID
+    description: Del registro sanitario oficial. Reportable.
+    accepts_new: false # Hasta cargar el registro (GAP-MED-001).
+    is_official: true
+
+# Por qué se despacha sin código cuando el modo lo exige. Tipificado a propósito:
+# una nota libre no se puede contar, y lo que no se cuenta no se corrige.
+missing_code_reasons:
+  - code: PRODUCTO_SIN_CODIGO
+    display_name: El producto no tiene código en el padrón
+    description: Existe y se entregó, pero el padrón no lo recoge.
+
+  - code: PADRON_NO_DISPONIBLE
+    display_name: El padrón no está disponible en este momento
+    description: Caída del catálogo o instalación sin padrón cargado.
+
+  - code: URGENCIA_ASISTENCIAL
+    display_name: Urgencia asistencial
+    description: >-
+      No había tiempo de buscarlo. Se despacha y se completa después; el motivo
+      queda para que alguien lo complete, no para archivarlo.
+
+  - code: DONACION_O_MUESTRA
+    display_name: Donación o muestra médica
+    description: Producto fuera del circuito de compra habitual.

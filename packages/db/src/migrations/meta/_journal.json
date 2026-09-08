@@ -183,6 +183,13 @@
       "when": 1788906094658,
       "tag": "0025_handy_black_panther",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1788911475828,
+      "tag": "0026_strong_union_jack",
+      "breakpoints": true
     }
   ]
 }

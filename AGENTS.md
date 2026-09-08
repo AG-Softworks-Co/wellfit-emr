@@ -207,6 +207,17 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — Qué producto se entregó, y una escalera que nunca para a farmacia
+
+- **Punto 3 del plan peruano (C-1 y C-2).** Total: **1.221 pruebas, 296 comprobaciones E2E, 10 por pantalla**, 9 invariantes con 0 incumplimientos. Migración `0026_strong_union_jack`. Política en [`config/master-data/medication-product-policy.v0.yaml`](config/master-data/medication-product-policy.v0.yaml).
+- **La prescripción nombra un principio activo; farmacia entrega un producto.** Eran dos cosas distintas y solo constaba la primera: se sabía que salió «paracetamol 500 mg» y no cuál de los treinta del mercado. Sin eso no hay trazabilidad de lote hacia el paciente, y una alerta sanitaria sobre un fabricante no se puede convertir en una lista de pacientes. `medication_dispense` gana `product_name`, `codigo_sismed`, `origen_dato` y `sismed_missing_reason`.
+- **`codigoSismed` es nullable, y no por comodidad.** El padrón oficial no está cargado y no depende de este equipo (GAP-MED-001). Un `NOT NULL` pararía a farmacia por un hueco de catálogo — el pecado exacto del sistema al que se sustituye.
+- **La escalera OFF → SOFT → HARD, y ninguna posición detiene a farmacia.** `OFF` no pregunta; `SOFT` acepta el vacío y lo deja escrito; `HARD` exige un **motivo tipificado** para despachar sin código. `HARD` no es un muro: es una pregunta que siempre se puede contestar eligiendo de una lista, no consiguiendo el código. **Verificado subiendo el modo a HARD y ejercitando las dos mitades**: sin motivo rechaza con un mensaje que dice cómo seguir; con motivo despacha y registra el hueco.
+- **`origenDato` es el campo que impide confundir un dato local con uno oficial.** Sin él, un nombre tecleado a mano y un código de padrón se leen igual. Su vocabulario es deliberadamente de palabras (`CAPTURA_MANUAL`, `CATALOGO_LOCAL`) y no numérico: un `01` aquí se podría confundir con un código DIGEMID o SISMED, que es justo la confusión a impedir. Y **no se ofrecen los orígenes oficiales** mientras su padrón no esté cargado — ofrecerlos invitaría a marcar como venido de SISMED algo tecleado a mano.
+- **El histórico se declara, no se retro-adivina (C-2, R—07).** Las 24 dispensaciones previas quedan como `NO_IDENTIFICADO` por el `DEFAULT` de la migración. Se podrían inferir por principio activo y fecha, y sería mentira con apariencia de dato: un producto inferido pasa las validaciones y llega al regulador como si alguien lo hubiera visto.
+- **La política se pregunta, no se hardcodea.** `medicationDispenses/productPolicy` devuelve el modo, **el porqué del modo** y los orígenes seleccionables. Quien vea que no se le pide el código merece saber si es que no hace falta o que el padrón no está cargado — sin eso, el hueco se lee como descuido.
+- **Una incoherencia de formulario no para una dispensación.** Un motivo de ausencia junto a un código presente se descarta y queda dicho en la nota, en vez de rechazarse: el producto se identificó, y detener la entrega por una contradicción que no afecta al hecho sería la regla equivocada.
+
 ### 2026-09-08 — La siembra limpia encontró lo que las puertas verdes no
 
 - **Total: 1.209 pruebas, 291 comprobaciones E2E, 10 por pantalla, 9 invariantes con 0 incumplimientos.** Integrados los PR 15 (regresión de desactivación de parrilla) y 19 (gobernanza del repo); del PR 16 se rescató solo el trozo que aquí faltaba. Los otros siete PRs abiertos ya estaban contenidos en esta rama.

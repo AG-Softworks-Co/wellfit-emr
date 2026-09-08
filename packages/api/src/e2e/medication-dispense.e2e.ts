@@ -184,6 +184,92 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
       })
   );
 
+  // ------------------- identificación del producto entregado (C-1 y C-2)
+  /*
+    La prescripcion nombra un principio activo; farmacia entrega un producto
+    concreto. Estas comprobaciones son sobre lo segundo, que hasta ahora no
+    constaba en ninguna parte.
+
+    Los tres peldaños de la escalera (OFF/SOFT/HARD) se ejercitan en las pruebas
+    unitarias de `dispensed-product.ts`: el modo se lee del YAML al arrancar el
+    modulo, asi que cambiarlo desde aqui exigiria reiniciar el servidor a mitad
+    de recorrido. Lo que si se comprueba aqui es lo que **no depende del modo**,
+    que es lo que de verdad hay que defender.
+  */
+  const policy = await session.rpc<{
+    mode: string;
+    modeRationale: string;
+    origins: { code: string; isOfficial: boolean }[];
+  }>("medicationDispenses/productPolicy", {});
+
+  scenario.record(
+    "la pantalla puede preguntar qué se le exige hoy a farmacia, y por qué",
+    Boolean(policy.mode && policy.modeRationale.length > 20),
+    `modo ${policy.mode} · ${policy.modeRationale.slice(0, 70)}…`
+  );
+
+  scenario.record(
+    "no se ofrece marcar como oficial un origen cuyo padrón no está cargado",
+    policy.origins.every((origin) => !origin.isOfficial),
+    // Ofrecerlo invitaria a marcar como venido de SISMED algo tecleado a mano:
+    // la peor version del problema que este campo existe para impedir.
+    `${policy.origins.length} orígenes seleccionables, ninguno oficial`
+  );
+
+  const withoutCode = await session.rpc<{ id: string }>(
+    "medicationDispenses/dispense",
+    {
+      dispensedBy: practitionerId,
+      medicationOrderId: order.id,
+      productName: "Paracetamol 500 mg · recorrido E2E",
+      quantity: 1,
+      unit: "tableta",
+      unitCostCents: 120,
+    }
+  );
+
+  /*
+    La comprobacion que sostiene la decision C-1. Si esto fallara, una regla de
+    datos estaria deteniendo a farmacia por un hueco de catalogo que no depende
+    de este equipo — el pecado exacto del sistema al que se sustituye.
+  */
+  scenario.record(
+    "se despacha sin código SISMED: ninguna regla de datos para a farmacia",
+    Boolean(withoutCode.id),
+    `dispensación ${withoutCode.id} sin código, con el padrón sin cargar`
+  );
+
+  await scenario.expectRejected(
+    "pero un origen del dato inventado sí se rechaza, en cualquier modo",
+    "BAD_REQUEST",
+    () =>
+      session.rpc("medicationDispenses/dispense", {
+        dispensedBy: practitionerId,
+        medicationOrderId: order.id,
+        origenDato: "PADRON_QUE_ME_INVENTO",
+        quantity: 1,
+        unit: "tableta",
+      }),
+    // Sin origen conocido, una fila no se puede interpretar: un nombre tecleado
+    // a mano y un codigo de padron se leerian igual.
+    "Origen del dato no reconocido"
+  );
+
+  const dispensed = await session.rpc<{
+    dispenses: {
+      codigoSismed: string | null;
+      id: string;
+      origenDato: string;
+    }[];
+  }>("medicationDispenses/listByEncounter", { encounterId: encounter.id });
+
+  const mine = dispensed.dispenses.find((row) => row.id === withoutCode.id);
+  scenario.record(
+    "y queda escrito de dónde salió la identificación, no en blanco",
+    mine?.origenDato === "CAPTURA_MANUAL" && mine?.codigoSismed === null,
+    `origen ${mine?.origenDato ?? "?"} · código ${mine?.codigoSismed ?? "ninguno"}`
+  );
+
   /*
     Se retira lo que el recorrido creo. Sin esto la siguiente ejecucion arranca
     sobre la basura de la anterior, y un E2E que solo pasa la primera vez es un

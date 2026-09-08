@@ -9,7 +9,10 @@ import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { z } from "zod";
-
+import {
+  identifyProduct,
+  isIdentificationError,
+} from "../clinical/dispensed-product";
 import {
   nextDispenseStatus,
   RETURN_DESTINATIONS,
@@ -20,6 +23,15 @@ import {
 } from "../clinical/medication-dispense";
 import type { Context } from "../context";
 import { listReturnReasons } from "../master-data/demographics";
+import {
+  isDataOrigin,
+  isMissingCodeReason,
+  medicationProductPolicy,
+  missingCodeReasons,
+  SISMED_MODES,
+  selectableDataOrigins,
+  sismedMode,
+} from "../master-data/medication-product-policy";
 import { recordAuditEventSafe } from "../security/audit";
 import {
   requireEncounterAccess,
@@ -45,6 +57,64 @@ async function loadDispenseOrThrow(context: Context, id: string) {
 }
 
 /** Motivos de devolución que la UI puede ofrecer. */
+/**
+ * Qué se le pide hoy a farmacia sobre el producto que entrega.
+ *
+ * La pantalla no puede adivinar el peldaño de la escalera: si lo hardcodea,
+ * subir la exigencia obliga a un despliegue de frontend y las dos mitades del
+ * sistema pueden discrepar durante horas. Se pregunta.
+ *
+ * Devuelve también el porqué del modo. Quien vea que no se le pide el código
+ * merece saber si es que no hace falta o que el padrón no está cargado — sin
+ * eso, el hueco se lee como descuido.
+ */
+const productPolicyProcedure = permissionProcedure(
+  PERMISSIONS.CLINICAL_RECORDS_READ
+)
+  .output(
+    z.object({
+      missingCodeReasons: z.array(
+        z.object({
+          code: z.string(),
+          description: z.string(),
+          displayName: z.string(),
+        })
+      ),
+      mode: z.enum(SISMED_MODES),
+      modeRationale: z.string(),
+      origins: z.array(
+        z.object({
+          code: z.string(),
+          description: z.string(),
+          displayName: z.string(),
+          isOfficial: z.boolean(),
+        })
+      ),
+    })
+  )
+  .handler(() => {
+    const policy = medicationProductPolicy();
+    return {
+      missingCodeReasons: missingCodeReasons().map((reason) => ({
+        code: reason.code,
+        description: reason.description,
+        displayName: reason.display_name,
+      })),
+      mode: policy.sismed_validation_mode,
+      modeRationale: policy.mode_rationale,
+      // Solo los que admiten filas nuevas: ofrecer «Padron SISMED» cuando el
+      // padron no esta cargado invitaria a marcar como oficial algo que se
+      // tecleo a mano, que es la peor version del problema que este campo
+      // existe para impedir.
+      origins: selectableDataOrigins().map((origin) => ({
+        code: origin.code,
+        description: origin.description,
+        displayName: origin.display_name,
+        isOfficial: origin.is_official,
+      })),
+    };
+  });
+
 const listReturnReasonsProcedure = permissionProcedure(
   PERMISSIONS.CLINICAL_RECORDS_READ
 )
@@ -84,11 +154,26 @@ const dispenseProcedure = permissionProcedure(
 )
   .input(
     z.object({
+      /** Código SISMED del producto entregado, si se pudo obtener. */
+      codigoSismed: z.string().nullish(),
       dispensedBy: idSchema,
       expiresAt: z.coerce.date().nullish(),
       lotNumber: z.string().nullish(),
       medicationOrderId: idSchema,
+      /**
+       * De dónde salió la identificación del producto.
+       *
+       * Por defecto `CAPTURA_MANUAL`: lo normal hoy es que farmacia escriba el
+       * nombre. Poner por defecto un origen oficial haría que un dato tecleado
+       * se leyera como venido de un padrón, que es justo la confusión que este
+       * campo existe para impedir.
+       */
+      origenDato: z.string().min(1).default("CAPTURA_MANUAL"),
+      /** Nombre comercial de lo que se entregó. */
+      productName: z.string().nullish(),
       quantity: z.number().int().positive(),
+      /** Por qué se despacha sin código, cuando el modo lo exige. */
+      sismedMissingReason: z.string().nullish(),
       unit: z.string().min(1),
       unitCostCents: z.number().int().min(0).default(0),
     })
@@ -137,8 +222,36 @@ const dispenseProcedure = permissionProcedure(
       });
     }
 
+    /*
+      La identificacion del producto se decide antes de escribir, y en ningun
+      modo detiene la dispensacion: lo unico que puede rechazar es despachar
+      sin codigo **y sin decir por que** cuando la exigencia esta en HARD — y
+      eso se resuelve eligiendo un motivo de una lista, no consiguiendo el
+      codigo. El medicamento sale siempre.
+    */
+    const identification = identifyProduct(
+      {
+        codigoSismed: input.codigoSismed ?? null,
+        missingReason: input.sismedMissingReason ?? null,
+        origenDato: input.origenDato,
+      },
+      {
+        isKnownOrigin: isDataOrigin,
+        isKnownReason: isMissingCodeReason,
+        mode: sismedMode(),
+      }
+    );
+
+    if (isIdentificationError(identification)) {
+      throw new ORPCError("BAD_REQUEST", { message: identification.message });
+    }
+
     const id = crypto.randomUUID();
     await context.db.insert(medicationDispense).values({
+      codigoSismed: input.codigoSismed?.trim() || null,
+      origenDato: input.origenDato,
+      productName: input.productName ?? null,
+      sismedMissingReason: identification.missingReason,
       createdBy: context.session.user.id,
       dispensedAt: new Date(),
       dispensedBy: input.dispensedBy,
@@ -160,6 +273,9 @@ const dispenseProcedure = permissionProcedure(
       entityId: id,
       entityType: "medication_dispense",
       patientId: order.patientId,
+      // Queda en el acta como quedo identificado el producto. Un hueco que no
+      // deja huella no se puede contar, y lo que no se cuenta no se corrige.
+      reasonCode: identification.status,
       resultCode: "success",
     });
 
@@ -291,9 +407,13 @@ const listByEncounterProcedure = permissionProcedure(
     z.object({
       dispenses: z.array(
         z.object({
+          codigoSismed: z.string().nullable(),
           dispensedAt: z.date(),
           id: z.string(),
           lotNumber: z.string().nullable(),
+          /** De dónde salió la identificación del producto. Nunca vacío. */
+          origenDato: z.string(),
+          productName: z.string().nullable(),
           quantity: z.number(),
           returnableQuantity: z.number(),
           returnedQuantity: z.number(),
@@ -315,9 +435,12 @@ const listByEncounterProcedure = permissionProcedure(
 
     return {
       dispenses: rows.map((row) => ({
+        codigoSismed: row.codigoSismed,
         dispensedAt: row.dispensedAt,
         id: row.id,
         lotNumber: row.lotNumber,
+        origenDato: row.origenDato,
+        productName: row.productName,
         quantity: row.quantity,
         returnableQuantity: returnableQuantity({
           dispensedQuantity: row.quantity,
@@ -403,6 +526,7 @@ export interface MedicationDispensesRouter extends Record<string, AnyRouter> {
   dispense: typeof dispenseProcedure;
   listByEncounter: typeof listByEncounterProcedure;
   listReturnReasons: typeof listReturnReasonsProcedure;
+  productPolicy: typeof productPolicyProcedure;
   returnDispense: typeof returnDispenseProcedure;
   wasteReport: typeof wasteReportProcedure;
 }
@@ -411,6 +535,7 @@ export const medicationDispensesRouter: MedicationDispensesRouter = {
   dispense: dispenseProcedure,
   listByEncounter: listByEncounterProcedure,
   listReturnReasons: listReturnReasonsProcedure,
+  productPolicy: productPolicyProcedure,
   returnDispense: returnDispenseProcedure,
   wasteReport: wasteReportProcedure,
 };
