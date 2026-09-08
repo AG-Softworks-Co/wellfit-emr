@@ -507,6 +507,7 @@ Uses RustFS on `:9000` / console `:9001` with bucket `ibt-his-platform`.
 | Auth works but chat fails | Placeholder AI keys | Set real `GOOGLE_*` / `FIREWORKS_*` |
 | Attachments fail | S3/RustFS down | `docker compose up -d` or skip document features |
 | Wrong README ports | Stale Better-T-Stack defaults | Use **3001 / 3004** (this guide) |
+| `bun run seed --clean` fails mid-run with a libSQL session error | SQLite takes a write lock; the dev server was serving requests against the same file. Seen once, not reproducible across three consecutive runs afterwards | Stop the dev server before reseeding, then restart it |
 | New oRPC route returns `404` while others return `401` | Hot reload did not register the new module | Restart the API (`bun run dev:server`) |
 | Allergen picker missing groups after a catalog change | Per-process cache not invalidated | Re-run `ripsReference.syncTable`, or restart the API |
 | Prescription form refuses to save without saying why | A `SearchSelect` has typed text but no option selected | Pick an option from the dropdown; the field value is the code, not the text |
