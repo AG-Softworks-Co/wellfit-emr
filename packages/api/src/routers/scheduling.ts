@@ -4305,6 +4305,12 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
           patientId: z.string(),
           patientName: z.string(),
           patientDocument: z.string(),
+          /** Para la edad: la ficha la calcula, no la guarda. */
+          patientBirthDate: z.date().nullable(),
+          /** `presencial` | `teleconsulta`, del cupo que ocupa la cita. */
+          modality: z.string().nullable(),
+          /** `first-visit` | `follow-up`, cuando se registro. */
+          visitType: z.string().nullable(),
           practitionerId: z.string().nullable(),
           practitionerName: z.string().nullable(),
           serviceUnitId: z.string().nullable(),
@@ -4339,11 +4345,13 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
         lastName2: patient.lastName2,
         documentType: patient.primaryDocumentType,
         documentNumber: patient.primaryDocumentNumber,
+        birthDate: patient.birthDate,
         practitionerName: practitioner.fullName,
         serviceUnitName: serviceUnit.name,
         siteName: site.name,
         specialtyName: availabilitySlot.specialtyName,
         specialtyCode: availabilitySlot.specialtyCode,
+        modality: availabilitySlot.modality,
       })
       .from(appointment)
       .leftJoin(patient, eq(patient.id, appointment.patientId))
@@ -4413,6 +4421,9 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
         patientDocument: [row.documentType, row.documentNumber]
           .filter(Boolean)
           .join(" "),
+        patientBirthDate: row.birthDate,
+        modality: row.modality,
+        visitType: row.appointment.visitType,
         practitionerId: row.appointment.practitionerId,
         practitionerName: row.practitionerName,
         serviceUnitId: row.appointment.serviceUnitId,
@@ -4469,6 +4480,15 @@ const dayAvailabilityProcedure = permissionProcedure(
           bookable: z.boolean(),
           /** Por que no es reservable: `booked` | `blocked` | `past`. */
           unavailableReason: z.string().nullable(),
+          /**
+           * Motivo del bloqueo, cuando lo hay.
+           *
+           * «Bloqueado» a secas no le sirve a quien mira la agenda: no es lo
+           * mismo un almuerzo —que se puede interrumpir por una urgencia— que
+           * una capacitacion institucional o la ausencia del profesional.
+           */
+          blockReason: z.string().nullable(),
+          blockType: z.string().nullable(),
         })
       ),
       bookableCount: z.number(),
@@ -4481,9 +4501,11 @@ const dayAvailabilityProcedure = permissionProcedure(
 
     const rows = await context.db
       .select({
-        slot: availabilitySlot,
+        blockReason: scheduleException.reason,
+        blockType: scheduleException.exceptionType,
         practitionerName: practitioner.fullName,
         serviceUnitName: serviceUnit.name,
+        slot: availabilitySlot,
       })
       .from(availabilitySlot)
       .leftJoin(
@@ -4491,6 +4513,10 @@ const dayAvailabilityProcedure = permissionProcedure(
         eq(practitioner.id, availabilitySlot.practitionerId)
       )
       .leftJoin(serviceUnit, eq(serviceUnit.id, availabilitySlot.serviceUnitId))
+      .leftJoin(
+        scheduleException,
+        eq(scheduleException.id, availabilitySlot.blockedByExceptionId)
+      )
       .where(
         and(
           eq(availabilitySlot.siteId, input.siteId),
@@ -4525,17 +4551,19 @@ const dayAvailabilityProcedure = permissionProcedure(
       }
 
       return {
-        id: row.slot.id,
-        startAt: row.slot.startAt,
-        endAt: row.slot.endAt,
+        blockReason: row.blockReason,
+        blockType: row.blockType,
+        bookable: unavailableReason === null,
         durationMinutes: row.slot.durationMinutes,
+        endAt: row.slot.endAt,
+        id: row.slot.id,
         modality: row.slot.modality,
         practitionerId: row.slot.practitionerId,
         practitionerName: row.practitionerName,
-        specialtyName: row.slot.specialtyName,
-        serviceUnitName: row.serviceUnitName,
         requiresPractitionerSelection: !row.slot.practitionerId,
-        bookable: unavailableReason === null,
+        serviceUnitName: row.serviceUnitName,
+        specialtyName: row.slot.specialtyName,
+        startAt: row.slot.startAt,
         unavailableReason,
       };
     });

@@ -1,3 +1,4 @@
+import { mergeContiguous } from "@ibt-his-platform/api/scheduling/free-gaps";
 import { Button, buttonVariants } from "@ibt-his-platform/ui/components/button";
 import { Input } from "@ibt-his-platform/ui/components/input";
 import { Label } from "@ibt-his-platform/ui/components/label";
@@ -17,6 +18,7 @@ import {
   BadgeCheck,
   CalendarCheck,
   CalendarDays,
+  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -40,9 +42,9 @@ import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
-
 import {
   addDays,
+  ageFromBirthDate,
   capitalizeFirst,
   formatDateLong,
   formatTime,
@@ -51,6 +53,11 @@ import {
   SiteSelect,
   toDateInput,
 } from "./-components/agenda-shared";
+import {
+  DayTimeline,
+  StatusLegend,
+  type TimelineEntry as TimelineBlock,
+} from "./-components/day-timeline";
 import {
   type BoardCell,
   type BoardColumn,
@@ -70,6 +77,8 @@ import { StartEncounterDialog } from "./-components/start-encounter-dialog";
  */
 const agendaSearchSchema = z.object({
   date: z.string().optional(),
+  /** Estado de cita encendido desde los indicadores, o «disponible». */
+  status: z.string().optional(),
   practitionerId: z.string().optional(),
   serviceUnitId: z.string().optional(),
   siteId: z.string().optional(),
@@ -143,20 +152,100 @@ const VIEW_LABELS: Record<BoardView, string> = {
   profesionales: "Profesionales",
 };
 
-const STATUS_ORDER = [
-  "scheduled",
-  "confirmed",
-  "arrived",
-  "completed",
-  "no-show",
-  "cancelled",
-] as const;
+/**
+ * Las ocho lecturas del día.
+ *
+ * «Total» no filtra nada —es el día entero— y «Disponibles» no cuenta citas
+ * sino cupos: es la pregunta contraria, dónde queda sitio, y por eso su número
+ * viene de la parrilla y no de la lista de citas.
+ */
+/** Primera vez o control: lo que el mockup llama «modalidad». */
+const VISIT_TYPE_LABELS: Record<string, string> = {
+  "first-visit": "Primera vez",
+  "follow-up": "Control",
+};
+
+const DAY_TILES: {
+  icon: React.ElementType;
+  key:
+    | "total"
+    | "scheduled"
+    | "confirmed"
+    | "arrived"
+    | "completed"
+    | "noShow"
+    | "cancelled"
+    | "available";
+  label: string;
+  status: string | null;
+  tone: keyof typeof TILE_TONES;
+}[] = [
+  {
+    icon: CalendarDays,
+    key: "total",
+    label: "Total",
+    status: null,
+    tone: "neutral",
+  },
+  {
+    icon: Clock,
+    key: "scheduled",
+    label: "Por confirmar",
+    status: "scheduled",
+    tone: "blue",
+  },
+  {
+    icon: BadgeCheck,
+    key: "confirmed",
+    label: "Confirmadas",
+    status: "confirmed",
+    tone: "emerald",
+  },
+  {
+    icon: UserCheck,
+    key: "arrived",
+    label: "En sala",
+    status: "arrived",
+    tone: "violet",
+  },
+  {
+    icon: CalendarCheck,
+    key: "completed",
+    label: "Atendidas",
+    status: "completed",
+    tone: "teal",
+  },
+  {
+    icon: UserX,
+    key: "noShow",
+    label: "No asistió",
+    status: "no-show",
+    tone: "amber",
+  },
+  {
+    icon: XCircle,
+    key: "cancelled",
+    label: "Canceladas",
+    status: "cancelled",
+    tone: "neutral",
+  },
+  {
+    icon: CalendarPlus,
+    key: "available",
+    label: "Disponibles",
+    status: "disponible",
+    tone: "emerald",
+  },
+];
 
 interface WorklistRow {
   appointmentId: string;
   durationMinutes: number;
   encounterId: string | null;
+  modality: string | null;
   notes: string | null;
+  /** La ficha calcula la edad; la base guarda la fecha. */
+  patientBirthDate: Date | null;
   patientDocument: string;
   patientId: string;
   patientName: string;
@@ -169,20 +258,22 @@ interface WorklistRow {
   siteName: string | null;
   specialtyName: string | null;
   status: string;
+  visitType: string | null;
 }
 
 interface FreeSlotRow {
+  /** Motivo del bloqueo: «Bloqueado» a secas no le sirve a quien mira. */
+  blockReason: string | null;
   bookable: boolean;
   durationMinutes: number;
   id: string;
+  practitionerId: string | null;
   practitionerName: string | null;
+  serviceUnitName: string | null;
+  specialtyName: string | null;
   startAt: Date;
   unavailableReason: string | null;
 }
-
-type TimelineEntry =
-  | { kind: "appointment"; at: Date; row: WorklistRow }
-  | { kind: "slot"; at: Date; slot: FreeSlotRow };
 
 /** Consola operativa de Admisión: agenda del día con el ciclo de vida de cada cita. */
 function AdmissionWorklistPage() {
@@ -225,6 +316,16 @@ function AdmissionWorklistPage() {
     patchSearch({ serviceUnitId: value || undefined });
   const setView = (value: BoardView) => patchSearch({ view: value });
   const setDate = (value: string) => patchSearch({ date: value });
+  /**
+   * Filtro por estado, el que enciende una tarjeta de indicadores.
+   *
+   * `disponible` no es un estado de cita: es la pregunta contraria —dónde
+   * queda sitio—, y por eso deja fuera todas las citas y enseña solo huecos.
+   */
+  const statusFilter = search.status ?? null;
+  const setStatusFilter = (value: string | null) =>
+    patchSearch({ status: value ?? undefined });
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
 
@@ -303,6 +404,29 @@ function AdmissionWorklistPage() {
         siteId,
         slotId: cell.slotId ?? undefined,
         specialtyCode: column.specialtyCode ?? undefined,
+      },
+      to: "/agenda/agendar",
+    });
+  };
+
+  /**
+   * Un hueco de la agenda lleva al alta con el cupo ya elegido.
+   *
+   * Es el mismo destino que desde la rejilla: el formulario de admisión ya
+   * comprueba cruces, sugiere primera vez o control y emite el comprobante.
+   */
+  const bookFreeBlock = (entry: TimelineBlock) => {
+    const slotId = entry.id.startsWith("slot-")
+      ? entry.id.slice("slot-".length)
+      : undefined;
+    navigate({
+      search: {
+        date,
+        practitionerId: practitionerId || undefined,
+        serviceUnitId: serviceUnitId || undefined,
+        siteId,
+        slotId,
+        specialtyCode: specialtyCode || undefined,
       },
       to: "/agenda/agendar",
     });
@@ -401,34 +525,110 @@ function AdmissionWorklistPage() {
   const counts = data?.counts;
   const selected = rows.find((row) => row.appointmentId === selectedId) ?? null;
 
-  // Timeline: citas y cupos libres del día ordenados por hora.
-  const timeline = useMemo<TimelineEntry[]>(() => {
-    const taken = new Set(
-      rows
-        .filter((row) => row.status !== "cancelled")
-        .map((row) => row.scheduledAt.getTime())
-    );
-    const entries: TimelineEntry[] = rows.map((row) => ({
-      kind: "appointment",
-      at: row.scheduledAt,
-      row,
-    }));
+  /*
+    La línea de tiempo del día: citas, huecos y bloqueos, cada uno con su
+    duración real. Los tres tienen que estar: sin los huecos no se ve dónde
+    cabe alguien, y sin los bloqueos un hueco tapado parece libre.
+  */
+  const timeline = useMemo<TimelineBlock[]>(() => {
+    const blocks: TimelineBlock[] = [];
 
-    for (const slot of (dayData?.slots ?? []) as FreeSlotRow[]) {
-      if (
-        slot.unavailableReason === "booked" ||
-        taken.has(slot.startAt.getTime())
-      ) {
-        continue;
+    const wantsFreeOnly = statusFilter === "disponible";
+
+    if (!wantsFreeOnly) {
+      for (const row of rows) {
+        if (statusFilter && row.status !== statusFilter) {
+          continue;
+        }
+        blocks.push({
+          appointmentStatus: row.status,
+          durationMinutes: row.durationMinutes,
+          endAt: new Date(
+            row.scheduledAt.getTime() + row.durationMinutes * 60_000
+          ),
+          id: row.appointmentId,
+          kind: "appointment",
+          note: row.reason,
+          practitionerName: row.practitionerName,
+          serviceUnitName: row.serviceUnitName,
+          specialtyName: row.specialtyName,
+          startAt: row.scheduledAt,
+          title: row.patientName,
+        });
       }
-      entries.push({ kind: "slot", at: slot.startAt, slot });
     }
 
-    return entries.sort((a, b) => a.at.getTime() - b.at.getTime());
-  }, [rows, dayData]);
+    /*
+      Un cupo reservado ya está representado por su cita: pintarlo otra vez
+      duplicaría la franja. Los cancelados tampoco entran — el cupo volvió a
+      la agenda o se retiró, y en ninguno de los dos casos hay nada que hacer
+      con él en la línea de tiempo.
+    */
+    const openSlots = ((dayData?.slots ?? []) as FreeSlotRow[]).filter(
+      (slot) => slot.unavailableReason !== "booked"
+    );
+
+    /*
+      Los cupos seguidos del mismo profesional se juntan en una franja. Sin
+      esto, una parrilla de 07:00 a 20:00 con citas de media hora pintaba 26
+      rectángulos idénticos por profesional —150 en una sede de seis— y el
+      ruido tapaba justo lo que se busca mirando huecos: dónde hay un rato
+      libre y cuánto dura.
+    */
+    const merge = (rowsToMerge: FreeSlotRow[], kind: "block" | "free") =>
+      mergeContiguous(
+        rowsToMerge.map((slot) => ({
+          endAt: new Date(
+            slot.startAt.getTime() + slot.durationMinutes * 60_000
+          ),
+          groupKey: `${slot.practitionerId ?? "sin-profesional"}|${slot.blockReason ?? ""}`,
+          id: slot.id,
+          slot,
+          startAt: slot.startAt,
+        }))
+      ).map((gap) => {
+        const lead = gap.items[0]?.slot;
+        const minutes = Math.round(
+          (gap.endAt.getTime() - gap.startAt.getTime()) / 60_000
+        );
+        return {
+          count: gap.items.length,
+          durationMinutes: minutes,
+          endAt: gap.endAt,
+          id: `slot-${gap.leadId}`,
+          kind,
+          note: lead?.blockReason ?? null,
+          practitionerName: lead?.practitionerName ?? null,
+          serviceUnitName: lead?.serviceUnitName ?? null,
+          specialtyName: lead?.specialtyName ?? null,
+          startAt: gap.startAt,
+          title: kind === "block" ? "Bloqueado" : "Espacio disponible",
+        } satisfies TimelineBlock;
+      });
+
+    if (!statusFilter || wantsFreeOnly) {
+      blocks.push(
+        ...merge(
+          openSlots.filter((slot) => slot.unavailableReason !== "blocked"),
+          "free"
+        )
+      );
+    }
+
+    /* Un bloqueo no es un estado de cita: se ve salvo que se filtre por uno. */
+    if (!statusFilter) {
+      blocks.push(
+        ...merge(
+          openSlots.filter((slot) => slot.unavailableReason === "blocked"),
+          "block"
+        )
+      );
+    }
+
+    return blocks;
+  }, [rows, dayData, statusFilter]);
 
   const isToday = date === toDateInput(new Date());
-  const nowLabel = formatTime(new Date());
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -587,49 +787,26 @@ function AdmissionWorklistPage() {
         )}
 
         {siteId && view === "dia" && counts && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
-            <CountTile
-              icon={CalendarDays}
-              label="Total"
-              tone="neutral"
-              value={counts.total}
-            />
-            <CountTile
-              icon={Clock}
-              label="Por confirmar"
-              tone="blue"
-              value={counts.scheduled}
-            />
-            <CountTile
-              icon={BadgeCheck}
-              label="Confirmadas"
-              tone="emerald"
-              value={counts.confirmed}
-            />
-            <CountTile
-              icon={UserCheck}
-              label="En sala"
-              tone="violet"
-              value={counts.arrived}
-            />
-            <CountTile
-              icon={CalendarCheck}
-              label="Atendidas"
-              tone="teal"
-              value={counts.completed}
-            />
-            <CountTile
-              icon={UserX}
-              label="No asistió"
-              tone="amber"
-              value={counts.noShow}
-            />
-            <CountTile
-              icon={XCircle}
-              label="Canceladas"
-              tone="neutral"
-              value={counts.cancelled}
-            />
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+            {DAY_TILES.map((tile) => (
+              <CountTile
+                active={statusFilter === tile.status}
+                icon={tile.icon}
+                key={tile.key}
+                label={tile.label}
+                onToggle={() =>
+                  setStatusFilter(
+                    statusFilter === tile.status ? null : tile.status
+                  )
+                }
+                tone={tile.tone}
+                value={
+                  tile.key === "available"
+                    ? (dayData?.bookableCount ?? 0)
+                    : counts[tile.key]
+                }
+              />
+            ))}
           </div>
         )}
       </div>
@@ -735,28 +912,28 @@ function AdmissionWorklistPage() {
                 </Button>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                {STATUS_ORDER.map((status) => (
-                  <span
-                    className="flex items-center gap-1.5 text-muted-foreground"
-                    key={status}
-                  >
-                    <span
-                      className={cn(
-                        "size-2 rounded-full",
-                        STATUS_CONFIG[status]?.dot
-                      )}
-                    />
-                    {STATUS_CONFIG[status]?.label}
-                  </span>
-                ))}
+              <div className="shrink-0">
+                <StatusLegend />
               </div>
 
-              <div className="min-h-0 flex-1 overflow-auto rounded-sm border bg-card">
-                <div className="sticky top-0 z-10 border-b bg-muted/60 px-4 py-2 text-center font-medium text-sm backdrop-blur">
-                  {practitionerId
-                    ? (rows.at(0)?.practitionerName ?? "Profesional")
-                    : "Todos los profesionales"}
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm border bg-card">
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2">
+                  <span className="font-medium text-sm">
+                    {practitionerId
+                      ? (rows.at(0)?.practitionerName ?? "Profesional")
+                      : "Todos los profesionales"}
+                  </span>
+                  {statusFilter && (
+                    <Button
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => setStatusFilter(null)}
+                      size="sm"
+                      variant="outline"
+                    >
+                      <XCircle className="mr-1" size={12} />
+                      Quitar filtro
+                    </Button>
+                  )}
                 </div>
 
                 {isLoading && (
@@ -764,77 +941,26 @@ function AdmissionWorklistPage() {
                     Cargando...
                   </p>
                 )}
+
                 {!isLoading && timeline.length === 0 && (
-                  <p className="p-8 text-center text-muted-foreground text-sm">
-                    No hay agenda ni citas para este día.
-                  </p>
+                  <EmptyDay
+                    filtered={statusFilter !== null}
+                    onClear={() => setStatusFilter(null)}
+                  />
                 )}
 
-                <div className="divide-y">
-                  {timeline.map((entry) => {
-                    if (entry.kind === "slot") {
-                      return (
-                        <TimelineSlot
-                          key={`slot-${entry.slot.id}`}
-                          slot={entry.slot}
-                        />
-                      );
-                    }
-
-                    const row = entry.row;
-                    const status = STATUS_CONFIG[row.status];
-                    const active = row.appointmentId === selectedId;
-                    return (
-                      <button
-                        className={cn(
-                          "flex w-full items-center gap-3 border-l-4 px-3 py-2.5 text-left transition-colors hover:bg-accent",
-                          status?.row ?? "border-l-border",
-                          active && "ring-2 ring-primary ring-inset"
-                        )}
-                        key={row.appointmentId}
-                        onClick={() => {
-                          setSelectedId(row.appointmentId);
-                          setDetailsOpen(true);
-                        }}
-                        type="button"
-                      >
-                        <span className="w-16 shrink-0">
-                          <span className="block font-semibold text-sm">
-                            {formatTime(row.scheduledAt)}
-                          </span>
-                          <span className="block text-[11px] text-muted-foreground">
-                            {row.durationMinutes} min
-                          </span>
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium text-sm">
-                            {row.patientName}
-                          </span>
-                          <span className="block truncate text-[11px] text-muted-foreground">
-                            {row.specialtyName ?? row.reason}
-                          </span>
-                        </span>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-sm border px-2 py-0.5 text-xs",
-                            status?.chip ??
-                              "border-border bg-muted text-muted-foreground"
-                          )}
-                        >
-                          {status?.label ?? row.status}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {isToday && timeline.length > 0 && (
-                  <div className="flex items-center gap-2 border-t bg-red-500/5 px-3 py-1.5">
-                    <span className="rounded-sm bg-red-600 px-1.5 py-0.5 font-medium text-[10px] text-white">
-                      {nowLabel} Ahora
-                    </span>
-                    <span className="h-px flex-1 bg-red-500/50" />
-                  </div>
+                {!isLoading && timeline.length > 0 && (
+                  <DayTimeline
+                    canBook={canWrite}
+                    entries={timeline}
+                    isToday={isToday}
+                    onBookFree={(entry) => bookFreeBlock(entry)}
+                    onSelect={(entry) => {
+                      setSelectedId(entry.id);
+                      setDetailsOpen(true);
+                    }}
+                    selectedId={selectedId}
+                  />
                 )}
               </div>
             </>
@@ -1027,49 +1153,6 @@ function AdmissionWorklistPage() {
   );
 }
 
-/** Hueco libre o bloqueo de la parrilla dentro del timeline. */
-function TimelineSlot({ slot }: { slot: FreeSlotRow }) {
-  if (slot.bookable) {
-    return (
-      <div className="flex items-center gap-3 px-3 py-2">
-        <span className="w-16 shrink-0">
-          <span className="block font-medium text-muted-foreground text-sm">
-            {formatTime(slot.startAt)}
-          </span>
-          <span className="block text-[11px] text-muted-foreground">
-            {slot.durationMinutes} min
-          </span>
-        </span>
-        <Link
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-sm border border-dashed py-1.5 text-muted-foreground text-xs transition-colors hover:border-primary hover:text-primary"
-          to="/agenda/agendar"
-        >
-          <Plus size={13} />
-          Agendar cita
-        </Link>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex items-center gap-3 bg-muted/40 px-3 py-2">
-      <span className="w-16 shrink-0">
-        <span className="block font-medium text-muted-foreground text-sm">
-          {formatTime(slot.startAt)}
-        </span>
-        <span className="block text-[11px] text-muted-foreground">
-          {slot.durationMinutes} min
-        </span>
-      </span>
-      <span className="flex-1 text-muted-foreground text-xs">
-        {slot.unavailableReason === "blocked"
-          ? "Bloqueado · No disponible"
-          : "No disponible"}
-      </span>
-    </div>
-  );
-}
-
 /** Panel lateral: datos y acciones disponibles según el estado de la cita. */
 function AppointmentDetails({
   row,
@@ -1121,7 +1204,15 @@ function AppointmentDetails({
       </div>
 
       <dl className="space-y-2 text-xs">
-        <DetailRow label="ID paciente" value={row.patientDocument} />
+        <DetailRow label="Documento" value={row.patientDocument} />
+        <DetailRow
+          label="Edad"
+          value={
+            row.patientBirthDate
+              ? `${ageFromBirthDate(row.patientBirthDate)} años`
+              : "Sin fecha de nacimiento"
+          }
+        />
         <DetailRow label="Fecha" value={formatDateLong(row.scheduledAt)} />
         <DetailRow
           label="Hora"
@@ -1132,6 +1223,15 @@ function AppointmentDetails({
         <DetailRow
           label="Especialidad"
           value={row.specialtyName ?? "Sin especialidad"}
+        />
+        <DetailRow
+          label="Atención"
+          value={[
+            row.modality === "teleconsulta" ? "Teleconsulta" : "Presencial",
+            VISIT_TYPE_LABELS[row.visitType ?? ""] ?? null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
         <DetailRow
           label="Profesional"
@@ -1276,6 +1376,51 @@ function AppointmentDetails({
 }
 
 /**
+ * El día sin nada que enseñar.
+ *
+ * Un día vacío y un día escondido por un filtro se ven igual, y el segundo
+ * hace perder el tiempo buscando una agenda que sí está publicada. Por eso el
+ * texto distingue los dos casos y ofrece la salida de cada uno.
+ */
+function EmptyDay({
+  filtered,
+  onClear,
+}: {
+  filtered: boolean;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
+      <CalendarDays className="text-muted-foreground/50" size={32} />
+      <div>
+        <p className="font-medium text-sm">
+          {filtered
+            ? "Ningún registro coincide con el filtro"
+            : "No hay agenda ni citas para este día"}
+        </p>
+        <p className="mt-1 text-muted-foreground text-xs">
+          {filtered
+            ? "Quite el filtro para ver el resto de la agenda del día."
+            : "Publique una parrilla en Disponibilidad o elija otra fecha."}
+        </p>
+      </div>
+      {filtered ? (
+        <Button onClick={onClear} size="sm" variant="outline">
+          Quitar filtro
+        </Button>
+      ) : (
+        <Link
+          className={buttonVariants({ size: "sm", variant: "outline" })}
+          to="/agenda/disponibilidad"
+        >
+          Ir a Disponibilidad
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/**
  * Qué se está mirando ahora mismo.
  *
  * La rejilla de disponibilidad esconde lo que los filtros dejan fuera, y sin
@@ -1344,19 +1489,39 @@ const TILE_TONES: Record<string, string> = {
   amber: "bg-amber-500/10 text-amber-600",
 };
 
+/**
+ * Un indicador que además filtra.
+ *
+ * Los números decían cuántos había pero no llevaban a ninguna parte: para ver
+ * los tres pacientes en sala había que buscarlos a ojo en la agenda entera.
+ * Pulsar la tarjeta deja en la agenda exactamente lo que la tarjeta cuenta, y
+ * volver a pulsarla lo deshace.
+ */
 function CountTile({
+  active,
   label,
   value,
   icon: Icon,
+  onToggle,
   tone,
 }: {
+  active: boolean;
   icon: React.ElementType;
   label: string;
+  onToggle: () => void;
   tone: keyof typeof TILE_TONES;
   value: number;
 }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-sm border bg-card px-3 py-2">
+    <button
+      aria-pressed={active}
+      className={cn(
+        "flex items-center gap-2.5 rounded-sm border bg-card px-3 py-2 text-left transition-colors hover:border-primary/60",
+        active && "border-primary bg-primary/5 ring-1 ring-primary"
+      )}
+      onClick={onToggle}
+      type="button"
+    >
       <span
         className={cn(
           "flex size-8 shrink-0 items-center justify-center rounded-sm",
@@ -1373,6 +1538,6 @@ function CountTile({
           {label}
         </span>
       </span>
-    </div>
+    </button>
   );
 }
