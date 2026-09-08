@@ -3363,7 +3363,18 @@ const setAppointmentStatusProcedure = permissionProcedure(
 
     await context.db
       .update(appointment)
-      .set({ status: input.status })
+      /*
+        Registrar llegada sella la hora. El estado decia «en sala» pero no
+        desde cuando, y la hora de la cita no sirve para medirlo: un paciente
+        puede llegar media hora antes o veinte minutos tarde. Solo se sella la
+        primera vez —volver a marcar llegada no reinicia la espera de quien
+        lleva cuarenta minutos sentado—.
+      */
+      .set(
+        input.status === "arrived"
+          ? { arrivedAt: existing.arrivedAt ?? new Date(), status: input.status }
+          : { status: input.status }
+      )
       .where(eq(appointment.id, input.appointmentId));
 
     recordAuditEventSafe(context, {
@@ -4307,6 +4318,8 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
           patientDocument: z.string(),
           /** Para la edad: la ficha la calcula, no la guarda. */
           patientBirthDate: z.date().nullable(),
+          /** Cuando llego al mostrador: de aqui sale el tiempo de espera. */
+          arrivedAt: z.date().nullable(),
           /** `presencial` | `teleconsulta`, del cupo que ocupa la cita. */
           modality: z.string().nullable(),
           /** `first-visit` | `follow-up`, cuando se registro. */
@@ -4422,6 +4435,7 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
           .filter(Boolean)
           .join(" "),
         patientBirthDate: row.birthDate,
+        arrivedAt: row.appointment.arrivedAt,
         modality: row.modality,
         visitType: row.appointment.visitType,
         practitionerId: row.appointment.practitionerId,

@@ -1526,6 +1526,16 @@ export const appointment = sqliteTable(
     seriesId: text("series_id"),
     /** Posicion dentro de la serie, empezando en 1. */
     seriesIndex: integer("series_index"),
+    /**
+     * Cuando el paciente llego al mostrador.
+     *
+     * Sin este sello no se puede saber cuanto lleva esperando nadie: el estado
+     * decia «en sala» pero no desde cuando, y la hora de la cita no vale —un
+     * paciente puede llegar media hora antes o veinte minutos tarde—. Es el
+     * dato del que sale el tiempo de espera, que es de los pocos indicadores
+     * que se miran a media mañana y no a fin de mes.
+     */
+    arrivedAt: timestamp("arrived_at"),
     cancelledAt: timestamp("cancelled_at"),
     cancelledReason: text("cancelled_reason"),
     createdAt: createdAt(),

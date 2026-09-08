@@ -1,3 +1,4 @@
+import { buildDayAlerts } from "@ibt-his-platform/api/scheduling/day-alerts";
 import { mergeContiguous } from "@ibt-his-platform/api/scheduling/free-gaps";
 import { Button, buttonVariants } from "@ibt-his-platform/ui/components/button";
 import { Input } from "@ibt-his-platform/ui/components/input";
@@ -14,19 +15,23 @@ import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
+  AlertTriangle,
   ArrowRightLeft,
   BadgeCheck,
   CalendarCheck,
   CalendarDays,
   CalendarPlus,
+  CalendarX2,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   ClipboardList,
   Clock,
   Eye,
+  ListChecks,
   LogIn,
   Plus,
+  Search,
   Stethoscope,
   UserCheck,
   UserX,
@@ -53,6 +58,7 @@ import {
   SiteSelect,
   toDateInput,
 } from "./-components/agenda-shared";
+import { AvailabilitySearchDialog } from "./-components/availability-search";
 import {
   DayTimeline,
   StatusLegend,
@@ -240,6 +246,8 @@ const DAY_TILES: {
 
 interface WorklistRow {
   appointmentId: string;
+  /** Cuándo llegó al mostrador: de aquí sale el tiempo de espera. */
+  arrivedAt: Date | null;
   durationMinutes: number;
   encounterId: string | null;
   modality: string | null;
@@ -326,6 +334,7 @@ function AdmissionWorklistPage() {
   const setStatusFilter = (value: string | null) =>
     patchSearch({ status: value ?? undefined });
 
+  const [searchOpen, setSearchOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
 
@@ -628,6 +637,31 @@ function AdmissionWorklistPage() {
     return blocks;
   }, [rows, dayData, statusFilter]);
 
+  /*
+    Lo que hay que mirar hoy. Se calcula de lo que ya está cargado —las citas y
+    los cupos del día—: no hace falta otra consulta para decir que alguien
+    lleva media hora esperando.
+  */
+  const alerts = useMemo(
+    () =>
+      buildDayAlerts(
+        rows.map((row) => ({
+          arrivedAt: row.arrivedAt,
+          practitionerName: row.practitionerName,
+          specialtyName: row.specialtyName,
+          status: row.status,
+        })),
+        ((dayData?.slots ?? []) as FreeSlotRow[]).map((slot) => ({
+          blockReason: slot.blockReason,
+          practitionerName: slot.practitionerName,
+          serviceUnitName: slot.serviceUnitName,
+          specialtyName: slot.specialtyName,
+          unavailableReason: slot.unavailableReason,
+        }))
+      ),
+    [rows, dayData]
+  );
+
   const isToday = date === toDateInput(new Date());
 
   return (
@@ -658,6 +692,30 @@ function AdmissionWorklistPage() {
                 Cerrar inasistencias
               </Button>
             )}
+            <Button
+              disabled={!siteId}
+              onClick={() => setSearchOpen(true)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <Search className="mr-1.5" size={14} />
+              Buscar disponibilidad
+            </Button>
+            <Link
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              to="/agenda/bloqueos"
+            >
+              <CalendarX2 className="mr-1.5" size={14} />
+              Bloquear horario
+            </Link>
+            <Link
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              to="/agenda/lista-espera"
+            >
+              <ListChecks className="mr-1.5" size={14} />
+              Lista de espera
+            </Link>
             <Link
               className={buttonVariants({ size: "sm" })}
               to="/agenda/agendar"
@@ -912,6 +970,25 @@ function AdmissionWorklistPage() {
                 </Button>
               </div>
 
+              {alerts.length > 0 && (
+                <ul className="shrink-0 space-y-1">
+                  {alerts.map((alert) => (
+                    <li
+                      className={cn(
+                        "flex items-start gap-2 rounded-sm border px-3 py-1.5 text-xs",
+                        alert.level === "warning"
+                          ? "border-amber-500/40 bg-amber-500/5 text-amber-800"
+                          : "border-border bg-muted/40 text-muted-foreground"
+                      )}
+                      key={alert.id}
+                    >
+                      <AlertTriangle className="mt-0.5 shrink-0" size={13} />
+                      {alert.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
               <div className="shrink-0">
                 <StatusLegend />
               </div>
@@ -1041,6 +1118,26 @@ function AdmissionWorklistPage() {
           )}
         </aside>
       </div>
+
+      <AvailabilitySearchDialog
+        onOpenChange={setSearchOpen}
+        onPick={(slot) => {
+          setSearchOpen(false);
+          navigate({
+            search: {
+              date: toDateInput(slot.startAt),
+              practitionerId: slot.practitionerId ?? undefined,
+              siteId,
+              slotId: slot.id,
+            },
+            to: "/agenda/agendar",
+          });
+        }}
+        open={searchOpen}
+        siteId={siteId}
+        siteName={rows.at(0)?.siteName ?? "esta sede"}
+        startDate={date}
+      />
 
       <ConfirmDialog
         confirmLabel="Cancelar cita"
