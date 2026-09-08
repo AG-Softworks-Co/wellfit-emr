@@ -25,6 +25,7 @@
  * en el vocabulario se pinta **crudo y marcado**, jamás traducido.
  */
 
+import { SCHEDULE_MODALITIES } from "../scheduling/slot-generation";
 import { ENCOUNTER_CLASSES } from "./encounter-transfer";
 
 /** Qué pintar, y si el vocabulario lo reconocía. */
@@ -158,3 +159,41 @@ export const SEX_AT_BIRTH_LABELS: Record<SexAtBirth, string> = {
 export function sexLabel(code: string | null | undefined): CodeLabel {
   return labelFor(SEX_AT_BIRTH_LABELS, code);
 }
+
+// ------------------------------------------------ modalidad del cupo y la cita
+
+/**
+ * Modalidad de la parrilla, el cupo y la cita: cómo se presta la atención.
+ *
+ * **Es un eje distinto de la clase del episodio**, no una alternativa. Una
+ * teleconsulta es ambulatoria *y* telemedicina a la vez. Por eso vive en su
+ * propia columna desde siempre en la agenda, y por eso el ADR-0001 retiró la
+ * columna colombiana que intentaba decir las dos cosas con un solo campo.
+ *
+ * El vocabulario se importa de `SCHEDULE_MODALITIES`, que es lo que el servidor
+ * valida. Este mapa existía **dos veces escrito a mano** —en `agenda-shared` y
+ * en `agenda-model`— y ya había divergido: el mismo cupo se llamaba
+ * «Telemedicina» en una pantalla y «Teleconsulta» en otra.
+ *
+ * Se conserva «Telemedicina» porque es lo que dice la columna: la modalidad de
+ * un cupo es telemedicina, y la cita que se pone encima es una teleconsulta.
+ * Nombrar la modalidad por lo que se hace en ella confundía las dos cosas.
+ */
+export type ScheduleModality = (typeof SCHEDULE_MODALITIES)[number];
+
+export const SCHEDULE_MODALITY_LABELS: Record<ScheduleModality, string> = {
+  domiciliaria: "Domiciliaria",
+  presencial: "Presencial",
+  telemedicina: "Telemedicina",
+};
+
+export function scheduleModalityLabel(
+  code: string | null | undefined
+): CodeLabel {
+  return labelFor(SCHEDULE_MODALITY_LABELS, code);
+}
+
+export const SCHEDULE_MODALITY_OPTIONS = optionsOf(
+  SCHEDULE_MODALITIES,
+  SCHEDULE_MODALITY_LABELS
+);

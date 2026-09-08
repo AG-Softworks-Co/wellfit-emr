@@ -1,3 +1,7 @@
+import {
+  SCHEDULE_MODALITY_OPTIONS,
+  scheduleModalityLabel,
+} from "@ibt-his-platform/api/clinical/code-labels";
 import { Button, buttonVariants } from "@ibt-his-platform/ui/components/button";
 import { Input } from "@ibt-his-platform/ui/components/input";
 import { Label } from "@ibt-his-platform/ui/components/label";
@@ -48,7 +52,6 @@ import {
   capitalizeFirst,
   formatDateLong,
   formatTime,
-  MODALITY_LABELS,
   SiteSelect,
   toDateInput,
 } from "../-components/agenda-shared";
@@ -506,13 +509,13 @@ function AssignAppointmentPage() {
                 <SelectTrigger id="booking-modality">
                   <SelectValue placeholder="Seleccionar modalidad...">
                     {(value) =>
-                      MODALITY_LABELS[String(value)] ??
+                      scheduleModalityLabel(String(value)).label ||
                       "Seleccionar modalidad..."
                     }
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(MODALITY_LABELS).map(([value, label]) => (
+                  {SCHEDULE_MODALITY_OPTIONS.map(({ label, value }) => (
                     <SelectItem key={value} value={value}>
                       {label}
                     </SelectItem>
@@ -993,8 +996,7 @@ function AssignAppointmentPage() {
                 </p>
                 <p className="text-muted-foreground text-xs">
                   {selectedSlot.practitionerName ?? "Cualquier profesional"} ·{" "}
-                  {MODALITY_LABELS[selectedSlot.modality] ??
-                    selectedSlot.modality}
+                  {scheduleModalityLabel(selectedSlot.modality).label}
                   {serviceUnitName ? ` · ${serviceUnitName}` : ""}
                 </p>
               </div>
@@ -1084,10 +1086,7 @@ function AssignAppointmentPage() {
                 <ReviewRow
                   icon={MapPin}
                   label="Servicio"
-                  secondary={
-                    MODALITY_LABELS[selectedSlot.modality] ??
-                    selectedSlot.modality
-                  }
+                  secondary={scheduleModalityLabel(selectedSlot.modality).label}
                   value={
                     selectedSlot.serviceUnitName ??
                     serviceUnitName ??

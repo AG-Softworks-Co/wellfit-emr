@@ -1,3 +1,7 @@
+import {
+  SCHEDULE_MODALITY_OPTIONS,
+  scheduleModalityLabel,
+} from "@ibt-his-platform/api/clinical/code-labels";
 import { Button, buttonVariants } from "@ibt-his-platform/ui/components/button";
 import { Label } from "@ibt-his-platform/ui/components/label";
 import {
@@ -40,7 +44,6 @@ import {
   capitalizeFirst,
   formatDateShort,
   formatTime,
-  MODALITY_LABELS,
   SelectSiteNotice,
   ServiceUnitSelect,
   SLOT_STATUS_CONFIG,
@@ -483,7 +486,7 @@ function MasterAgendaPage() {
   }
   if (modality) {
     activeFilters.push({
-      label: MODALITY_LABELS[modality] ?? modality,
+      label: scheduleModalityLabel(modality).label,
       onClear: () => setModality(""),
     });
   }
@@ -570,12 +573,13 @@ function MasterAgendaPage() {
               <SelectTrigger id="master-modality">
                 <SelectValue placeholder="Todas las modalidades">
                   {(value) =>
-                    MODALITY_LABELS[String(value)] ?? "Todas las modalidades"
+                    scheduleModalityLabel(String(value)).label ||
+                    "Todas las modalidades"
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(MODALITY_LABELS).map(([value, label]) => (
+                {SCHEDULE_MODALITY_OPTIONS.map(({ label, value }) => (
                   <SelectItem key={value} value={value}>
                     {label}
                   </SelectItem>
@@ -927,7 +931,7 @@ function ScheduleSummaryPanel({
         </p>
         <p className="flex items-center gap-2 text-muted-foreground text-xs">
           <Stethoscope size={13} />
-          {MODALITY_LABELS[schedule.modality] ?? schedule.modality}
+          {scheduleModalityLabel(schedule.modality).label}
         </p>
       </div>
 
@@ -1153,7 +1157,7 @@ function SlotDetailPopover({
           <MapPin className="shrink-0 text-muted-foreground" size={14} />
           <span className="truncate">
             {slot.serviceUnitName ?? "Sin consultorio"} ·{" "}
-            {MODALITY_LABELS[slot.modality] ?? slot.modality}
+            {scheduleModalityLabel(slot.modality).label}
           </span>
         </p>
         <span

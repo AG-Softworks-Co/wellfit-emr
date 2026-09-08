@@ -1,3 +1,7 @@
+import {
+  SCHEDULE_MODALITY_OPTIONS,
+  scheduleModalityLabel,
+} from "@ibt-his-platform/api/clinical/code-labels";
 import { Button } from "@ibt-his-platform/ui/components/button";
 import { Input } from "@ibt-his-platform/ui/components/input";
 import { Label } from "@ibt-his-platform/ui/components/label";
@@ -16,7 +20,7 @@ import { useState } from "react";
 
 import { orpc } from "@/utils/orpc";
 
-import { MODALITY_LABELS, STATUS_ORDER, statusMeta } from "./agenda-model";
+import { STATUS_ORDER, statusMeta } from "./agenda-model";
 import {
   type AgendaPractitioner,
   ProfessionalMultiSelect,
@@ -134,12 +138,14 @@ export function AppointmentFilters({
           >
             <SelectTrigger id="agenda-modality">
               <SelectValue placeholder="Todas">
-                {(value) => MODALITY_LABELS[String(value)] ?? "Todas"}
+                {(value) =>
+                  scheduleModalityLabel(String(value)).label || "Todas"
+                }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="">Todas</SelectItem>
-              {Object.entries(MODALITY_LABELS).map(([value, label]) => (
+              {SCHEDULE_MODALITY_OPTIONS.map(({ label, value }) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>

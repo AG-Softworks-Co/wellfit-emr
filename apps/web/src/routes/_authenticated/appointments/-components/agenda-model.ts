@@ -1,3 +1,7 @@
+import {
+  SCHEDULE_MODALITY_LABELS,
+  scheduleModalityLabel,
+} from "@ibt-his-platform/api/clinical/code-labels";
 import type { LucideIcon } from "lucide-react";
 import {
   CalendarCheck,
@@ -160,17 +164,14 @@ export function statusMeta(status: string): StatusMeta {
   );
 }
 
-export const MODALITY_LABELS: Record<string, string> = {
-  presencial: "Presencial",
-  telemedicina: "Teleconsulta",
-  domiciliaria: "Domiciliaria",
-};
+/** Del dominio. Ver la nota en `code-labels.ts`: esto estaba duplicado. */
+export const MODALITY_LABELS = SCHEDULE_MODALITY_LABELS;
 
 export function modalityLabel(code: string | null): string | null {
   if (!code) {
     return null;
   }
-  return MODALITY_LABELS[code] ?? code;
+  return scheduleModalityLabel(code).label || code;
 }
 
 /**

@@ -1,3 +1,7 @@
+import {
+  SCHEDULE_MODALITY_OPTIONS,
+  scheduleModalityLabel,
+} from "@ibt-his-platform/api/clinical/code-labels";
 import { Button } from "@ibt-his-platform/ui/components/button";
 import {
   Card,
@@ -37,7 +41,6 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
 import {
-  MODALITY_LABELS,
   SelectSiteNotice,
   ServiceUnitSelect,
   SiteSelect,
@@ -406,13 +409,11 @@ function AvailabilityPage() {
                   >
                     <SelectTrigger id="modality-select">
                       <SelectValue>
-                        {(value) =>
-                          MODALITY_LABELS[String(value)] ?? String(value)
-                        }
+                        {(value) => scheduleModalityLabel(String(value)).label}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(MODALITY_LABELS).map(([value, label]) => (
+                      {SCHEDULE_MODALITY_OPTIONS.map(({ label, value }) => (
                         <SelectItem key={value} value={value}>
                           {label}
                         </SelectItem>
@@ -706,8 +707,7 @@ function AvailabilityPage() {
                               </p>
                               <p className="text-[11px] text-muted-foreground">
                                 {schedule.specialtyName ?? "Sin especialidad"} ·{" "}
-                                {MODALITY_LABELS[schedule.modality] ??
-                                  schedule.modality}
+                                {scheduleModalityLabel(schedule.modality).label}
                               </p>
                               {/* La política deja de ser invisible: se lee
                                   junto a la parrilla que gobierna. */}

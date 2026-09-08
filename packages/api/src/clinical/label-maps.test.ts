@@ -16,11 +16,17 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { SCHEDULE_MODALITIES } from "../scheduling/slot-generation";
 import {
   ENCOUNTER_CLASS_LABELS,
   ENCOUNTER_CLASS_OPTIONS,
   encounterClassLabel,
   labelFor,
+  SCHEDULE_MODALITY_LABELS,
+  SCHEDULE_MODALITY_OPTIONS,
+  scheduleModalityLabel,
 } from "./code-labels";
 import { ENCOUNTER_CLASSES } from "./encounter-transfer";
 
@@ -63,5 +69,82 @@ describe("un valor no reconocido se pinta crudo y marcado", () => {
     // cada hueco legitimo en un aviso, y los avisos que sobran no se leen.
     expect(labelFor(ENCOUNTER_CLASS_LABELS, null).label).toBe("");
     expect(labelFor(ENCOUNTER_CLASS_LABELS, "").label).toBe("");
+  });
+});
+
+describe("la modalidad del cupo, que estaba duplicada", () => {
+  test("tiene exactamente una entrada por valor del dominio", () => {
+    expect(Object.keys(SCHEDULE_MODALITY_LABELS).sort()).toEqual(
+      [...SCHEDULE_MODALITIES].sort()
+    );
+  });
+
+  test("el desplegable ofrece cada opción una sola vez", () => {
+    const labels = SCHEDULE_MODALITY_OPTIONS.map((option) => option.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels.length).toBe(SCHEDULE_MODALITIES.length);
+  });
+
+  test("una modalidad que el servidor no admite se pinta cruda", () => {
+    expect(scheduleModalityLabel("teleconsulta")).toEqual({
+      known: false,
+      label: "teleconsulta",
+    });
+  });
+});
+
+describe("ningún mapa de etiquetas se escribe a mano en la web", () => {
+  /*
+    `MODALITY_LABELS` existia dos veces escrito a mano y ya habia divergido:
+    «Telemedicina» en una pantalla y «Teleconsulta» en otra, para el mismo cupo.
+    Esta comprobacion es lo que impide que vuelva a pasar sin que nadie lo vea.
+
+    Se busca la forma exacta `Record<string, string>` en un `const` de mayusculas
+    terminado en `_LABELS`: es como se escriben estos mapas en el proyecto, y es
+    justo la que no debe existir — un mapa correcto se teclea
+    `Record<MiVocabulario, string>` y lo comprueba el compilador.
+  */
+  const WEB_SRC = join(import.meta.dir, "../../../../apps/web/src");
+  const HANDWRITTEN = /const [A-Z_]+_LABELS: Record<string, string>/g;
+
+  function webFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        out.push(...webFiles(full));
+      } else if (entry.endsWith(".ts") || entry.endsWith(".tsx")) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  test("los vocabularios clínicos no tienen mapa suelto en la web", () => {
+    /*
+      La lista blanca es lo que todavia no se ha migrado. Es corta a proposito y
+      **no debe crecer**: cada entrada es un mapa que puede divergir del
+      servidor sin que nadie se entere. Lo que hay aqui son etiquetas de estados
+      y de presentacion que no viajan a ningun campo validado.
+    */
+    const CLINICAL = ["MODALITY", "ENCOUNTER_CLASS", "CARE_MODALITY", "SEX"];
+    const offenders: string[] = [];
+
+    for (const file of webFiles(WEB_SRC)) {
+      /*
+        `matchAll` y no `match`. Con `match` solo se miraba la primera
+        coincidencia del fichero, asi que un mapa clinico colado detras de otro
+        de presentacion pasaba desapercibido — se descubrio probandolo, igual
+        que la guardia de reserva.
+      */
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(HANDWRITTEN)) {
+        if (CLINICAL.some((name) => match[0].includes(name))) {
+          offenders.push(file.slice(WEB_SRC.length + 1).replaceAll("\\", "/"));
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@
   "scripts": {
     "test": "bun test",
     "e2e": "bun --env-file=../../apps/server/.env src/e2e/run.ts",
+    "e2e:ui": "bun --env-file=../../apps/server/.env src/e2e-ui/run.ts",
     "invariants": "bun --env-file=../../apps/server/.env src/clinical/run-invariants.ts",
     "sanitize": "bun --env-file=../../apps/server/.env src/clinical/sanitize-local.ts",
     "check-types": "tsc --noEmit",
@@ -38,9 +39,10 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@libsql/client": "catalog:",
     "@ibt-his-platform/config": "workspace:*",
+    "@libsql/client": "catalog:",
     "hono": "catalog:",
+    "playwright": "^1.63.0",
     "typescript": "catalog:"
   }
 }

@@ -72,3 +72,6 @@ temp
 vite.config.ts.timestamp-*
 playwright-report/
 test-results/
+
+# Capturas de los recorridos por pantalla cuando fallan
+packages/api/e2e-ui-fallos/

@@ -1,3 +1,4 @@
+import { scheduleModalityLabel } from "@ibt-his-platform/api/clinical/code-labels";
 import { Button, buttonVariants } from "@ibt-his-platform/ui/components/button";
 import {
   Card,
@@ -25,11 +26,7 @@ import { PageHeader } from "@/components/page-header";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
-import {
-  formatDateLong,
-  formatTime,
-  MODALITY_LABELS,
-} from "./-components/agenda-shared";
+import { formatDateLong, formatTime } from "./-components/agenda-shared";
 
 export const Route = createFileRoute(
   "/_authenticated/agenda/confirmacion/$appointmentId"
@@ -130,7 +127,7 @@ function BookingConfirmationPage() {
                 label="Ubicación"
                 secondary={`${data.serviceUnitName ?? "Sin consultorio"}${
                   data.modality
-                    ? ` · ${MODALITY_LABELS[data.modality] ?? data.modality}`
+                    ? ` · ${scheduleModalityLabel(data.modality).label}`
                     : ""
                 }`}
                 value={data.siteName ?? "—"}

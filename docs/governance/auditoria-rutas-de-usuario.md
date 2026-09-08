@@ -67,7 +67,10 @@ que nadie obliga a coincidir.
 
 `availability_schedule.modality`, `availability_slot.modality` y
 `appointment_waitlist.modality` usan `presencial | telemedicina | domiciliaria`.
-En la base local hay **1.092 cupos de telemedicina** sobre 6.912.
+En la base local hay 1.092 cupos de telemedicina sobre 6.912 — **dato sembrado,
+que no prueba que la institución la practique**, igual que el «0 de 29» de la
+modalidad no probaba lo contrario. Lo que sí es un hecho es que el vocabulario
+existe y está integrado en la agenda.
 
 Esto no lo sabía el ADR-0001, y lo corrige en un punto importante: cuando la
 telesalud tenga que llegar al episodio, **el vocabulario no hay que inventarlo ni

@@ -1,3 +1,4 @@
+import { SCHEDULE_MODALITY_LABELS } from "@ibt-his-platform/api/clinical/code-labels";
 import { SearchSelect } from "@ibt-his-platform/ui/components/search-select";
 import { cn } from "@ibt-his-platform/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -19,11 +20,15 @@ export const WEEKDAY_OPTIONS = [
   { value: 0, short: "D", label: "Domingo" },
 ] as const;
 
-export const MODALITY_LABELS: Record<string, string> = {
-  presencial: "Presencial",
-  telemedicina: "Telemedicina",
-  domiciliaria: "Domiciliaria",
-};
+/**
+ * Reexportado del dominio, no escrito aquí.
+ *
+ * Estaba escrito a mano en este fichero y otra vez en `agenda-model.ts`, y las
+ * dos copias ya habían divergido — «Telemedicina» aquí, «Teleconsulta» allí,
+ * para el mismo cupo. Es la misma enfermedad de la que salió la modalidad del
+ * episodio (ADR-0001): dos copias de una lista que nada obliga a coincidir.
+ */
+export const MODALITY_LABELS = SCHEDULE_MODALITY_LABELS;
 
 export const EXCEPTION_TYPE_LABELS: Record<string, string> = {
   holiday: "Feriado nacional",

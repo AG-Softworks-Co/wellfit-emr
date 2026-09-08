@@ -78,8 +78,12 @@ La agenda ya tiene modalidad: `availability_schedule.modality`,
 `presencial | telemedicina | domiciliaria`, y en la base local hay 1.092 cupos
 de telemedicina sobre 6.912.
 
-Es un vocabulario neutro, corto, que no viene de la Resolución 2275/2023 y que
-ya está en uso. Cuando la telesalud tenga que llegar al episodio, **se deriva de
+Es un vocabulario neutro, corto y que no viene de la Resolución 2275/2023.
+
+**Los 1.092 cupos son datos sembrados y no prueban nada** sobre si la
+institución practica telesalud — exactamente igual que el «0 de 29» no probaba
+lo contrario. Lo que prueban es que el **vocabulario** existe en el sistema y
+está integrado en la agenda. La pregunta al cliente sigue abierta. Cuando la telesalud tenga que llegar al episodio, **se deriva de
 ahí** — no se inventa, y desde luego no se reabre la columna colombiana.
 
 La pregunta al cliente también cambia de forma: no es «¿hacen telesalud?» sino

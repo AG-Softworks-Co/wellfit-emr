@@ -1,3 +1,7 @@
+import {
+  SCHEDULE_MODALITY_OPTIONS,
+  scheduleModalityLabel,
+} from "@ibt-his-platform/api/clinical/code-labels";
 import { Button } from "@ibt-his-platform/ui/components/button";
 import {
   Dialog,
@@ -33,7 +37,6 @@ import { orpc, queryClient } from "@/utils/orpc";
 import {
   addDays,
   formatDateLong,
-  MODALITY_LABELS,
   toDateInput,
   WEEKDAY_OPTIONS,
 } from "./agenda-shared";
@@ -449,11 +452,11 @@ export function ParrillaEditor({
               >
                 <SelectTrigger id="parrilla-modality">
                   <SelectValue>
-                    {(value) => MODALITY_LABELS[String(value)] ?? String(value)}
+                    {(value) => scheduleModalityLabel(String(value)).label}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(MODALITY_LABELS).map(([value, label]) => (
+                  {SCHEDULE_MODALITY_OPTIONS.map(({ label, value }) => (
                     <SelectItem key={value} value={value}>
                       {label}
                     </SelectItem>
