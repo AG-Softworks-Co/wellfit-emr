@@ -174,14 +174,43 @@ Más **24 pruebas unitarias** del módulo puro.
 | `biome check` sobre lo tocado | Limpio |
 | `tsc --noEmit` | Limpio |
 | `bun run seed --clean` | Vuelve a completarse |
+| En pantalla | Ciclo completo: entregado → bandeja → aceptado → historial, sin errores |
 
 ---
 
-## 8. Lo que falta
+## 8. En pantalla
 
-- **Pantalla.** El circuito completo está en el servidor y probado, pero
-  todavía no hay UI: ni el formulario de entrega, ni la bandeja de la unidad
-  que recibe. Es lo siguiente.
+Dos sitios, porque son dos momentos distintos:
+
+**La pestaña «Traspaso» de la atención** — donde se entrega. Al lado de
+«Recorrido», que es el traslado, para que la diferencia se vea sin explicarla.
+Trae de dónde sale el paciente ya resuelto, el destino, las cuatro casillas de
+SBAR con su ayuda, y **avisa de lo que falta antes de enviar** con el mismo
+suelo que aplica el servidor. Debajo, el historial de traspasos del episodio
+con quién entregó, quién recibió y cuándo.
+
+**«Traspasos recibidos»** — la bandeja del servicio, en el menú clínico. Es de
+**servicio y no de persona** a propósito: el paciente llega a planta y lo recibe
+quien esté de turno, no quien alguien eligiera media hora antes. Cada tarjeta
+trae el SBAR completo —quien recibe no tiene que abrir nada para saber qué
+llega—, cuánto lleva esperando, y se marca en ámbar pasados los 30 minutos. Se
+refresca sola cada minuto, porque un pendiente envejece.
+
+Anular exige motivo en un diálogo, no en un `prompt`: un traspaso que
+desaparece sin explicación deja a la unidad que lo esperaba sin saber si llega
+otro.
+
+### Un defecto encontrado al construirla
+
+El desplegable de destino no seleccionaba nada: se abría, se pulsaba la opción
+y el estado seguía vacío. El `Select` del proyecto **ya resuelve la etiqueta de
+la opción elegida** —se arregló una vez para las 48 pantallas—, y pasarle hijos
+al `SelectValue`, como hacía el código antiguo que copié, impedía que la
+selección llegara al estado. Corregido aquí y en la bandeja.
+
+---
+
+## 9. Lo que falta
 - **Aviso al que recibe.** Los avisos existen (`Avisos a pacientes`), pero un
   traspaso pendiente no dispara ninguno.
 - **Traspaso entre turnos.** Esto traspasa entre *servicios*. El relevo de

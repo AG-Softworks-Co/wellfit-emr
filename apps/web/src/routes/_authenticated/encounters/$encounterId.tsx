@@ -16,6 +16,7 @@ import {
 import {
   Activity,
   AlertTriangle,
+  ArrowLeftRight,
   BedDouble,
   ClipboardList,
   Eye,
@@ -56,6 +57,7 @@ import { EncounterParticipantsTab } from "./-components/encounter-participants-t
 import { EncounterPatientHeader } from "./-components/encounter-patient-header";
 import { EncounterSidebar } from "./-components/encounter-sidebar";
 import { EvolutionTab } from "./-components/evolution-tab";
+import { HandoffTab } from "./-components/handoff-tab";
 import { IncapacityCertificatesTab } from "./-components/incapacity-certificates-tab";
 import { InterconsultationsTab } from "./-components/interconsultations-tab";
 import { LocationTimelineTab } from "./-components/location-timeline-tab";
@@ -94,6 +96,12 @@ const TABS = [
   },
   { id: "triage", label: "Triaje", icon: Siren, group: "clinical" },
   { id: "locations", label: "Recorrido", icon: BedDouble, group: "clinical" },
+  {
+    group: "clinical",
+    icon: ArrowLeftRight,
+    id: "handoff",
+    label: "Traspaso",
+  },
   { id: "discharge", label: "Alta", icon: LogOut, group: "clinical" },
   {
     id: "medicationOrders",
@@ -471,6 +479,12 @@ function EncounterDetailPage() {
             </TabsPanel>
             <TabsPanel value="locations">
               <LocationTimelineTab
+                encounterId={encounterId}
+                siteId={encounter?.siteId ?? ""}
+              />
+            </TabsPanel>
+            <TabsPanel value="handoff">
+              <HandoffTab
                 encounterId={encounterId}
                 siteId={encounter?.siteId ?? ""}
               />

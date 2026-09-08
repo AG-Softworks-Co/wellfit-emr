@@ -88,6 +88,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         to: "/referrals",
       },
       { icon: BedDouble, label: "Censo y emergencia", to: "/censo" },
+      { icon: ArrowLeftRight, label: "Traspasos", to: "/traspasos" },
       { icon: PackageX, label: "Desperdicio", to: "/desperdicio" },
       {
         icon: ClipboardList,

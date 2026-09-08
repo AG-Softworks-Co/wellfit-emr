@@ -20,6 +20,7 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
     ],
   },
   // Maestro de Agenda: parrillas y ocupación, sin datos de paciente.
+  "/traspasos": PERMISSIONS.CLINICAL_RECORDS_READ,
   "/agenda/maestro": PERMISSIONS.SCHEDULING_READ,
   "/agenda/disponibilidad": PERMISSIONS.SCHEDULING_MANAGE,
   "/agenda/bloqueos": PERMISSIONS.SCHEDULING_MANAGE,

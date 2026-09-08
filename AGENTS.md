@@ -207,6 +207,14 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — La pantalla del traspaso
+
+- **Dos sitios, dos momentos.** La pestaña «Traspaso» de la atención —al lado de «Recorrido», que es el traslado, para que la diferencia se vea sin explicarla— y **«Traspasos recibidos»**, la bandeja del servicio.
+- **La bandeja es de servicio y no de persona.** El paciente llega a planta y lo recibe quien esté de turno, no quien alguien eligiera media hora antes. Cada tarjeta trae el SBAR completo, así que quien recibe no tiene que abrir nada para saber qué llega, y se marca en ámbar pasados los treinta minutos.
+- **Defecto encontrado al construirla: el desplegable de destino no seleccionaba nada.** El `Select` del proyecto ya resuelve la etiqueta de la opción elegida —se arregló una vez para las 48 pantallas— y pasarle hijos al `SelectValue`, como hacía el código antiguo que copié, impedía que la selección llegara al estado.
+- **Anular exige motivo en un diálogo, no en un `prompt`:** un traspaso que desaparece sin explicación deja a la unidad que lo esperaba sin saber si llega otro.
+- Ciclo comprobado en pantalla con dos sesiones: el médico entrega, llega a la bandeja de Urgencias, enfermería lo acepta, sale de pendientes y queda «Aceptado» en el historial del episodio.
+
 ### 2026-09-08 — El traspaso de responsabilidad ED → planta
 
 - **`care-handoff.e2e.ts`, 16 comprobaciones** con tres sesiones. Total: **1.114 pruebas y 253 comprobaciones E2E en diecinueve recorridos**. Documentado en [`docs/clinical-handoff-ed-ward.md`](docs/clinical-handoff-ed-ward.md).
