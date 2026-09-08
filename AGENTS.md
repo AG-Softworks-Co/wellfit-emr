@@ -207,6 +207,19 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — La agenda del día deja de ser una lista
+
+- **`agenda-day-console.e2e.ts`, 12 comprobaciones.** Total: **1.090 pruebas y 237 comprobaciones E2E en dieciocho recorridos**. Documentado en [`docs/agenda-del-dia-rediseno.md`](docs/agenda-del-dia-rediseno.md).
+- **Un minuto son siempre los mismos píxeles.** La lista daba el mismo alto a una consulta de veinte minutos y a una junta de dos horas, y los huecos entre ellas no se veían. Las citas simultáneas se reparten en carriles con el denominador **del grupo y no del par**: si A se cruza con B y B con C, los tres comparten franja aunque A y C no se toquen.
+- **Los cupos seguidos se juntan en franjas.** Una parrilla de 07:00 a 20:00 con citas de media hora son 26 cupos por profesional —150 rectángulos idénticos en una sede de seis—: justo el ruido que impide ver dónde hay un rato libre. Ahora se lee «07:00–12:00 · 10 cupos» y al reservar se vuelve al cupo concreto.
+- **Descansar no es no trabajar.** Una hora sin cupo dentro de la jornada es una *pausa*, sobre la que alguien puede abrir un sobrecupo; fuera, *no disponible*. Pintarlas igual obligaba a preguntárselo a un tercero.
+- **Los indicadores filtran.** Decían cuántos había pero no llevaban a ninguna parte: para ver los tres en sala había que buscarlos a ojo. Son ocho, incluidos cupos disponibles —que no es un estado de cita sino la pregunta contraria—, y el filtro va en la URL.
+- **Faltaba un dato para medir la espera.** El estado decía «en sala» pero no desde cuándo, y la hora de la cita no vale: un paciente llega media hora antes o veinte minutos tarde. `appointment.arrived_at` lo sella al registrar llegada, y **atender no lo borra** — si se borrara, el tiempo de espera solo existiría mientras el paciente espera.
+- **Un bloqueo dice por qué lo está.** «Bloqueado» a secas no distingue un almuerzo, que una urgencia puede interrumpir, de una capacitación institucional.
+- **Buscar disponibilidad sin fecha fija**, que es la pregunta que entra por teléfono. Se busca en un periodo porque decir «hoy no hay» sin ofrecer el próximo hueco obliga a repetir la consulta día por día.
+- **Alertas operativas, nunca más de cuatro:** una lista larga de avisos se vuelve adorno y entonces el aviso que importa tampoco se lee. Las ausencias se agrupan por profesional — veinte avisos idénticos no dicen nada que no diga uno.
+- **Lo que no se inventó:** el mockup pide número de historia clínica y la tabla `patient` no lo guarda. El detalle enseña documento y edad, que sí existen.
+
 ### 2026-09-06 — La agenda del día, girada: horas en las filas, profesionales en las columnas
 
 - **`agenda-day-board.e2e.ts`, 15 comprobaciones.** Total: **1.052 pruebas y 222 comprobaciones E2E en diecisiete recorridos**. Documentado en [`docs/agenda-del-dia-tablero.md`](docs/agenda-del-dia-tablero.md).

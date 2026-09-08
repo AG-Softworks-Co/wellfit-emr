@@ -737,8 +737,25 @@ function AdmissionWorklistPage() {
 
       <div className="shrink-0 space-y-3 border-b bg-card px-4 py-3">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="w-56 space-y-1">
-            <Label htmlFor="agenda-site-select">Sede</Label>
+          <div className="w-60 space-y-1">
+            <Label
+              className="flex items-center gap-2"
+              htmlFor="agenda-site-select"
+            >
+              Sede / complejo clínico
+              {/*
+                Toda la pantalla —profesionales, especialidades, consultorios,
+                cupos y bloqueos— es de una sola sede. Sin decirlo, un número
+                bajo se lee como «hoy hay poco trabajo» cuando en realidad se
+                está mirando el policlínico y no el hospital.
+              */}
+              {siteId && (
+                <span className="flex items-center gap-1 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-medium text-[10px] text-emerald-700">
+                  <span className="size-1.5 rounded-full bg-emerald-500" />
+                  Sede activa
+                </span>
+              )}
+            </Label>
             <SiteSelect onChange={setSiteId} value={siteId} />
           </div>
           <div className="w-52 space-y-1">
