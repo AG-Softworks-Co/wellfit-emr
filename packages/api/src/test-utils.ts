@@ -363,6 +363,22 @@ export async function ensureSeedUserExists(
     .limit(1);
 
   if (existing) {
+    /*
+      La cuenta se identifica por id fijo, no por correo, asi que un cambio del
+      dominio demo (wellfit -> ibt-his) dejaba la fila anterior intacta: el
+      correo que anuncian los documentos y el acceso rapido del login ya no
+      existia en base y nadie podia entrar — sin ningun error visible hasta el
+      intento de sesion. El seed es la fuente de verdad de esta cuenta, asi que
+      reconcilia lo que haya derivado.
+    */
+    if (existing.email !== SEED_USER.email || existing.name !== SEED_USER.name) {
+      await database
+        .update(user)
+        .set({ email: SEED_USER.email, name: SEED_USER.name })
+        .where(eq(user.id, SEED_USER.id));
+      return { ...SEED_USER, role: existing.role ?? SEED_USER.role };
+    }
+
     return {
       email: existing.email,
       id: existing.id,
