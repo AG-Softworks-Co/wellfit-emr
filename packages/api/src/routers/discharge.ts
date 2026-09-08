@@ -1,6 +1,8 @@
 import {
+  diagnosis,
   encounter,
   encounterLocation,
+  encounterParticipant,
   location,
   medicationDispense,
   practitioner,
@@ -66,6 +68,11 @@ async function dischargeSnapshot(context: Context, encounterId: string) {
     .from(referral)
     .where(eq(referral.originEncounterId, encounterId));
 
+  const [principalDiagnoses] = await context.db
+    .select({ value: count() })
+    .from(diagnosis)
+    .where(and(eq(diagnosis.encounterId, encounterId), eq(diagnosis.rank, 1)));
+
   const [openDispenses] = await context.db
     .select({ value: count() })
     .from(medicationDispense)
@@ -78,6 +85,7 @@ async function dischargeSnapshot(context: Context, encounterId: string) {
     );
 
   return {
+    principalDiagnoses: principalDiagnoses?.value ?? 0,
     hasReferral: (referralCount?.value ?? 0) > 0,
     openDispenses: openDispenses?.value ?? 0,
     openLocation: openLocation ?? null,
@@ -149,6 +157,7 @@ const previewDischargeProcedure = permissionProcedure(
       encounterStartedAt: existing.startedAt,
       encounterStatus: existing.status,
       openDispenses: snapshot.openDispenses,
+      principalDiagnoses: snapshot.principalDiagnoses,
     };
 
     const error = validateDischarge(request, dischargeContext, destinations);
@@ -219,6 +228,7 @@ const dischargeProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
         encounterStartedAt: existing.startedAt,
         encounterStatus: existing.status,
         openDispenses: snapshot.openDispenses,
+        principalDiagnoses: snapshot.principalDiagnoses,
       },
       destinations
     );
@@ -266,6 +276,26 @@ const dischargeProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
           .set({ status: "available" })
           .where(eq(location.id, bedId));
       }
+      /*
+        Las participaciones abiertas se cierran con el episodio. No hacerlo
+        dejaba a los profesionales figurando como responsables de una atencion
+        terminada: la carga asistencial y la responsabilidad quedaban mal
+        atribuidas para siempre, y el reporte de participacion contaria activos
+        a quienes ya no lo son.
+
+        Lo encontro la comprobacion de invariantes: 24 participaciones abiertas
+        en episodios cerrados, ninguna de ellas producto de un error de uso.
+      */
+      await tx
+        .update(encounterParticipant)
+        .set({ endedAt: occurredAt })
+        .where(
+          and(
+            eq(encounterParticipant.encounterId, input.encounterId),
+            isNull(encounterParticipant.endedAt)
+          )
+        );
+
       await tx
         .update(encounter)
         .set({

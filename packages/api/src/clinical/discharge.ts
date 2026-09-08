@@ -36,11 +36,19 @@ export interface DischargeContext {
   encounterStatus: string;
   /** Dispensaciones con unidades sin devolver ni administrar. */
   openDispenses: number;
+  /**
+   * Cuántos diagnósticos principales (`rank = 1`) tiene el episodio.
+   *
+   * Se pasa contado y no como lista porque la regla no necesita el contenido:
+   * necesita saber si el episodio dice de qué se atendió a la persona.
+   */
+  principalDiagnoses: number;
 }
 
 export interface DischargeError {
   code:
     | "ALREADY_DISCHARGED"
+    | "NO_PRINCIPAL_DIAGNOSIS"
     | "UNKNOWN_DESTINATION"
     | "NOTE_REQUIRED"
     | "REFERRAL_REQUIRED"
@@ -72,6 +80,25 @@ export function validateDischarge(
     (candidate) =>
       candidate.code === request.destinationCode && candidate.active
   );
+  /*
+    Un episodio sin diagnostico principal es una atencion de la que no consta
+    de que se atendio a la persona. No se puede reportar a SUSALUD, no se puede
+    facturar, y sobre todo no se puede leer: quien abra esa historia dentro de
+    un año vera fechas, medicamentos y una pregunta sin responder.
+
+    Se exige al cerrar y no antes, por lo mismo que la cobertura: durante la
+    atencion el diagnostico se esta construyendo, y exigirlo en la puerta
+    convertiria una impresion diagnostica apresurada en un requisito de
+    tramite. Al cerrar ya no queda nada por saber.
+  */
+  if (context.principalDiagnoses === 0) {
+    return {
+      code: "NO_PRINCIPAL_DIAGNOSIS",
+      message:
+        "El episodio no tiene diagnóstico principal. Regístrelo antes de dar el alta: sin él no consta de qué se atendió al paciente, y la atención no se puede reportar ni facturar.",
+    };
+  }
+
   if (!destination) {
     return {
       code: "UNKNOWN_DESTINATION",

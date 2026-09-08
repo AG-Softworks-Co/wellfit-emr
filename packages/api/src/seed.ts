@@ -2971,12 +2971,23 @@ async function seedMedicationDispenses(): Promise<number> {
     .select({ id: practitioner.id })
     .from(practitioner)
     .limit(1);
+  /*
+    Solo ordenes de episodios **abiertos**. La comprobacion de invariantes
+    encontro cuatro dispensaciones fechadas despues del cierre de su episodio:
+    el seed las fechaba en `now - N horas` sin mirar el episodio, y los
+    episodios historicos estan cerrados hace meses. El router ya prohibe
+    dispensar sobre un episodio cerrado, asi que era un estado que solo la
+    siembra podia producir — y aun asi lo producia.
+  */
   const orders = await db
     .select({
       encounterId: medicationOrder.encounterId,
       id: medicationOrder.id,
+      startedAt: encounter.startedAt,
     })
     .from(medicationOrder)
+    .innerJoin(encounter, eq(medicationOrder.encounterId, encounter.id))
+    .where(isNull(encounter.endedAt))
     .limit(4);
 
   if (!pharmacist || orders.length === 0) {
@@ -3019,7 +3030,10 @@ async function seedMedicationDispenses(): Promise<number> {
     const id = crypto.randomUUID();
     await db.insert(medicationDispense).values({
       createdBy: SEED_USER.id,
-      dispensedAt: new Date(Date.now() - (index + 1) * 6 * 60 * 60 * 1000),
+      // Dentro de la ventana del episodio, no del reloj de pared.
+      dispensedAt: new Date(
+        order.startedAt.getTime() + (index + 1) * 30 * 60 * 1000
+      ),
       dispensedBy: pharmacist.id,
       encounterId: order.encounterId,
       id,

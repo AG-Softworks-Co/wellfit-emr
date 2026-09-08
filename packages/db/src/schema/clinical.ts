@@ -302,6 +302,47 @@ export const location = sqliteTable(
  * frontera que protege R—02 para el traslado: un cambio administrativo no
  * fragmenta la atención.
  */
+/**
+ * Incumplimientos conocidos de una invariante de dominio.
+ *
+ * Un hecho anterior a una regla es legítimo: R—07 prohíbe reescribir el pasado
+ * para que encaje con una norma que no existía cuando ocurrió. Lo que **no** es
+ * legítimo es que nadie pueda encontrarlo después.
+ *
+ * Esta tabla es la diferencia entre deuda declarada y deuda silenciosa. Lo que
+ * está aquí sale del informe como conocido, con su motivo y la fecha en que la
+ * regla entró; lo que no está, sale en rojo. Registrar una excepción es un acto
+ * deliberado con nombre y fecha, no un `catch` que se traga el problema.
+ */
+export const complianceException = sqliteTable(
+  "compliance_exception",
+  {
+    id: text("id").primaryKey(),
+    /** Identificador de la invariante, tal como lo declara `DOMAIN_INVARIANTS`. */
+    invariantId: text("invariant_id").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    /** `ANTERIOR_A_REGLA` u otro motivo tipificado. */
+    reason: text("reason").notNull(),
+    /**
+     * Cuándo entró en vigor la regla que este hecho no cumple.
+     *
+     * Sin esta fecha no se puede distinguir «ocurrió antes» de «alguien lo
+     * excusó», que es justo la distinción que hace honesta a la excepción.
+     */
+    ruleActivatedAt: requiredTimestamp("rule_activated_at"),
+    note: text("note"),
+    recordedBy: text("recorded_by").references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("compliance_exception_unique_idx").on(
+      table.invariantId,
+      table.entityId
+    ),
+  ]
+);
+
 export const encounterCoveragePeriod = sqliteTable(
   "encounter_coverage_period",
   {

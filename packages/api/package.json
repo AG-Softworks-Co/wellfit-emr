@@ -12,6 +12,8 @@
   "scripts": {
     "test": "bun test",
     "e2e": "bun --env-file=../../apps/server/.env src/e2e/run.ts",
+    "invariants": "bun --env-file=../../apps/server/.env src/clinical/run-invariants.ts",
+    "sanitize": "bun --env-file=../../apps/server/.env src/clinical/sanitize-local.ts",
     "check-types": "tsc --noEmit",
     "sync-rbac": "bun src/sync-rbac.ts",
     "job:close-no-shows": "bun src/jobs/close-no-shows.ts",

@@ -51,7 +51,61 @@ const contexto = (
   encounterStartedAt: new Date(Date.now() - 5 * HOUR),
   encounterStatus: "in-progress",
   openDispenses: 0,
+  // El caso normal es un episodio con su diagnostico principal puesto; la
+  // ausencia se prueba aparte, para que las demas reglas no se caigan por ella.
+  principalDiagnoses: 1,
   ...overrides,
+});
+
+describe("diagnóstico principal al cerrar (D-2)", () => {
+  test("sin diagnóstico principal no se cierra el episodio", () => {
+    /*
+      Un episodio sin diagnostico principal es una atencion de la que no consta
+      de que se atendio a la persona: no se reporta, no se factura y, sobre
+      todo, no se lee.
+    */
+    const error = validateDischarge(
+      {
+        destinationCode: "DOMICILIO",
+        hasOpenReferral: false,
+        note: null,
+        occurredAt: new Date(),
+      },
+      contexto({ principalDiagnoses: 0 }),
+      DESTINOS
+    );
+    expect(error?.code).toBe("NO_PRINCIPAL_DIAGNOSIS");
+  });
+
+  test("con diagnóstico principal, el alta sigue su curso", () => {
+    const error = validateDischarge(
+      {
+        destinationCode: "DOMICILIO",
+        hasOpenReferral: false,
+        note: null,
+        occurredAt: new Date(),
+      },
+      contexto({ principalDiagnoses: 1 }),
+      DESTINOS
+    );
+    expect(error).toBeNull();
+  });
+
+  test("la regla se comprueba antes que el destino: falta lo clínico, no el trámite", () => {
+    // Con las dos cosas mal, se avisa primero de la que importa. Un mensaje
+    // sobre el codigo de destino escondería que no hay diagnostico.
+    const error = validateDischarge(
+      {
+        destinationCode: "NO_EXISTE",
+        hasOpenReferral: false,
+        note: null,
+        occurredAt: new Date(),
+      },
+      contexto({ principalDiagnoses: 0 }),
+      DESTINOS
+    );
+    expect(error?.code).toBe("NO_PRINCIPAL_DIAGNOSIS");
+  });
 });
 
 describe("el alta cierra; el traslado no", () => {

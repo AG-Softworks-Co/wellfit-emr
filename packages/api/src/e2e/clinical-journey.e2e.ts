@@ -220,6 +220,9 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
         description: "Catarata senil, no especificada",
         diagnosisType: DIAGNOSIS_TYPE,
         encounterId: encounter.id,
+        // `rank: 1` es lo que lo hace principal, y sin principal D-2 impide
+        // cerrar el episodio: no constaria de que se atendio a la persona.
+        rank: 1,
       }
     );
     scenario.record("se registra el diagnóstico", Boolean(diagnosis.id));
@@ -403,6 +406,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       description: "Catarata senil nuclear",
       diagnosisType: DIAGNOSIS_TYPE,
       id: diagnosis.id,
+      rank: 1,
     });
 
     const history = await physician.rpc<{

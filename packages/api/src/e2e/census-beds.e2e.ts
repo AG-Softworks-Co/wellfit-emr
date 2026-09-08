@@ -267,6 +267,17 @@ export async function runCensusBedsScenario(): Promise<Scenario> {
       encounterId: first,
     });
 
+    // Y diagnostico principal: D-2 no deja cerrar sin el, porque un episodio
+    // sin diagnostico no dice de que se atendio a la persona.
+    await physician.rpc("clinicalRecords/createDiagnosis", {
+      code: "I10X",
+      codeSystem: "CIE10",
+      description: "Hipertensión esencial (primaria)",
+      diagnosisType: "02",
+      encounterId: first,
+      rank: 1,
+    });
+
     const discharged = await physician.rpc<{ freedBed: boolean }>(
       "discharge/discharge",
       {
