@@ -228,6 +228,10 @@ export function HandoffTab({
     queryClient.invalidateQueries({
       queryKey: orpc.careHandoffs.inbox.key({ type: "query" }),
     });
+    /* Entregar enciende un aviso y aceptar lo apaga: la campana lo refleja ya. */
+    queryClient.invalidateQueries({
+      queryKey: orpc.staffAlerts.list.key({ type: "query" }),
+    });
   };
 
   const deliverMutation = useMutation({

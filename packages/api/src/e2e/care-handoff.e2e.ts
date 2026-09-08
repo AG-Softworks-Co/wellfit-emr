@@ -50,6 +50,23 @@ interface Prepared {
   reasonForVisit: string;
 }
 
+interface StaffAlert {
+  acknowledgedAt: string | null;
+  effectiveSeverity: string;
+  entityId: string;
+  entityType: string;
+  id: string;
+  minutesOpen: number;
+  serviceUnitId: string | null;
+  title: string;
+}
+
+interface AlertList {
+  alerts: StaffAlert[];
+  counts: { critical: number; info: number; warning: number };
+  total: number;
+}
+
 interface EncounterDetail {
   encounterClass: string;
   endedAt: string | null;
@@ -224,6 +241,52 @@ export async function runCareHandoffScenario(): Promise<Scenario> {
     `vence a los ${inbox.staleMinutes} minutos`
   );
 
+  /*
+    El aviso al que recibe.
+
+    Sin el, el traspaso solo existia para quien abriera la bandeja a proposito
+    —y quien la abre a proposito es quien ya sabia que el paciente venia, justo
+    el que no necesitaba el aviso—.
+  */
+  const alerted = await nurse.rpc<AlertList>("staffAlerts/list", { siteId });
+  const alert = alerted.alerts.find((row) => row.entityId === delivered.id);
+
+  scenario.record(
+    "entregar el traspaso avisa al servicio que recibe",
+    alert !== undefined,
+    alert ? `«${alert.title}»` : `${alerted.total} aviso(s), ninguno de este`
+  );
+
+  scenario.record(
+    "el aviso nace informativo y apunta al traspaso",
+    alert?.effectiveSeverity === "info" &&
+      alert.entityType === "care_handoff" &&
+      alert.serviceUnitId === destination.id,
+    `${alert?.effectiveSeverity} · ${alert?.entityType}`
+  );
+
+  scenario.record(
+    "y nadie lo ha tomado todavía",
+    alert?.acknowledgedAt === null
+  );
+
+  if (alert) {
+    await nurse.rpc("staffAlerts/acknowledge", { id: alert.id });
+    const taken = await nurse.rpc<AlertList>("staffAlerts/list", { siteId });
+    const mineNow = taken.alerts.find((row) => row.id === alert.id);
+
+    /*
+      Tomarlo no lo cierra: sigue abierto hasta que el hecho deje de ser
+      cierto. Una bandeja que se vacia leyendo se vacia sola el primer dia y
+      deja de decir nada el segundo.
+    */
+    scenario.record(
+      "tomar el aviso no lo cierra: sigue abierto y con dueño",
+      mineNow !== undefined && mineNow.acknowledgedAt !== null,
+      `${mineNow ? "sigue abierto" : "DESAPARECIÓ"} · tomado`
+    );
+  }
+
   /* Aceptarse a uno mismo no traspasa nada: solo registra dos pulsaciones. */
   await scenario.expectRejected(
     "quien entrega no puede aceptar su propio traspaso",
@@ -272,6 +335,16 @@ export async function runCareHandoffScenario(): Promise<Scenario> {
     "queda en el historial del episodio, con quién recibió",
     recorded?.status === "accepted" && Boolean(recorded.toPractitionerName),
     `${recorded?.status} · recibido por ${recorded?.toPractitionerName ?? "—"}`
+  );
+
+  /* El hecho dejó de ser cierto: el aviso se apaga solo, sin que nadie lo cierre. */
+  const afterAccept = await nurse.rpc<AlertList>("staffAlerts/list", {
+    siteId,
+  });
+  scenario.record(
+    "aceptar el traspaso apaga su aviso",
+    !afterAccept.alerts.some((row) => row.entityId === delivered.id),
+    `${afterAccept.total} aviso(s) abiertos, ninguno de este traspaso`
   );
 
   const emptied = await nurse.rpc<{ handoffs: Handoff[] }>(

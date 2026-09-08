@@ -226,9 +226,15 @@ function HandoffInboxPage() {
     onSuccess: () => {
       toast.success("Traspaso aceptado: la responsabilidad queda registrada.");
       setAcceptingId(null);
+      /*
+        La campana también, y no solo la bandeja: el aviso de este traspaso ya
+        no describe nada. Un minuto viendo un aviso de algo que acaba de
+        atenderse es lo que hace que la gente deje de mirar la campana.
+      */
       for (const key of [
         orpc.careHandoffs.inbox.key({ type: "query" }),
         orpc.careHandoffs.listForEncounter.key({ type: "query" }),
+        orpc.staffAlerts.list.key({ type: "query" }),
       ]) {
         queryClient.invalidateQueries({ queryKey: key });
       }

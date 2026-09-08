@@ -8,6 +8,15 @@ const getMyAccessOutputSchema = z.object({
   permissions: z.array(z.string()),
   clinicalRoleCodes: z.array(z.string()),
   practitionerId: z.string().nullable(),
+  /**
+   * Sedes a las que el usuario esta asignado.
+   *
+   * Vacio con `organizationWideSites` en `true` significa **todas las de la
+   * organizacion**, que es distinto de no tener ninguna. La pantalla lo
+   * necesita para no obligar a elegir sede a quien solo trabaja en una.
+   */
+  siteIds: z.array(z.string()),
+  organizationWideSites: z.boolean(),
   twoFactorEnabled: z.boolean(),
   requiresMfaEnrollment: z.boolean(),
 });
@@ -24,10 +33,17 @@ const getMyAccessProcedure = protectedProcedure
     const requiresMfaEnrollment =
       (await userRequiresMfa(context)) && !twoFactorEnabled;
 
+    const organizationWideSites = actor?.siteScope.kind === "organization-wide";
+
     return {
       permissions,
       clinicalRoleCodes,
       practitionerId: actor?.practitionerId ?? null,
+      siteIds:
+        actor && actor.siteScope.kind === "sites"
+          ? [...actor.siteScope.siteIds]
+          : [],
+      organizationWideSites,
       twoFactorEnabled,
       requiresMfaEnrollment,
     };

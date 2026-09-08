@@ -73,19 +73,51 @@ function localDay(value: Date): string {
   return `${value.getFullYear()}-${month}-${day}`;
 }
 
-/** Primer día con citas: el seed las siembra el día del escenario demostrativo. */
+/**
+ * Primer día con citas: el seed las siembra el día del escenario demostrativo.
+ *
+ * Se prefiere un día con citas por atender, que es el que enseña la consola
+ * trabajando; si no lo hay, vale cualquiera con citas, porque lo que se mira
+ * aquí son los campos de la lista y no su estado.
+ */
 async function findWorkedDay(
   session: Session,
   siteId: string
 ): Promise<{ date: string; worklist: Worklist } | null> {
+  let fallback: { date: string; worklist: Worklist } | null = null;
+
   for (let offset = -7; offset < 14; offset++) {
     const date = localDay(new Date(Date.now() + offset * 86_400_000));
     const worklist = await session.rpc<Worklist>("scheduling/dailyWorklist", {
       date,
       siteId,
     });
-    if (worklist.counts.total > 0) {
+    if (worklist.counts.total === 0) {
+      continue;
+    }
+    fallback ??= { date, worklist };
+    if (worklist.counts.scheduled + worklist.counts.confirmed > 0) {
       return { date, worklist };
+    }
+  }
+
+  return fallback;
+}
+
+/** Primer cupo libre por venir de la sede: sobre él se agenda la cita de prueba. */
+async function findBookableSlot(
+  session: Session,
+  siteId: string
+): Promise<{ date: string; slotId: string } | null> {
+  for (let offset = 1; offset < 14; offset++) {
+    const date = localDay(new Date(Date.now() + offset * 86_400_000));
+    const { slots } = await session.rpc<{ slots: DaySlot[] }>(
+      "scheduling/dayAvailability",
+      { date, siteId }
+    );
+    const free = slots.find((slot) => slot.bookable);
+    if (free) {
+      return { date, slotId: free.id };
     }
   }
   return null;
@@ -137,31 +169,59 @@ function checkWorklistFields(scenario: Scenario, worklist: Worklist): void {
  * poner el contador a cero: quien lleva cuarenta minutos sentado los lleva
  * igual aunque alguien pulse el botón otra vez.
  */
+/**
+ * El sello de llegada, sobre una cita que agenda el propio recorrido.
+ *
+ * Antes tomaba prestada una cita del seed y la dejaba atendida. Eso gastaba el
+ * día: a la tercera ejecución no quedaba ninguna cita por atender y el
+ * recorrido fallaba por el estado de la base, no porque el producto estuviera
+ * roto. Agendar la suya cuesta dos llamadas más y lo vuelve repetible.
+ */
 async function checkArrivalStamp(
   scenario: Scenario,
   session: Session,
-  siteId: string,
-  date: string,
-  worklist: Worklist
+  admin: Session,
+  siteId: string
 ): Promise<void> {
-  const target = worklist.appointments.find(
-    (row) => row.status === "scheduled" || row.status === "confirmed"
-  );
-
-  if (!target) {
+  const free = await findBookableSlot(session, siteId);
+  if (!free) {
     scenario.record(
-      "hay una cita a la que registrar llegada",
+      "hay un cupo libre donde agendar la cita del recorrido",
       false,
-      "ninguna cita del día está programada ni confirmada"
+      "la sede no tiene ningún cupo libre en los próximos catorce días"
     );
     return;
   }
 
-  const previousStatus = target.status;
+  const { patients } = await admin.rpc<{ patients: { id: string }[] }>(
+    "patients/list",
+    { limit: 1, offset: 0 }
+  );
+  const patientId = patients[0]?.id ?? "";
+  if (!patientId) {
+    throw new Error("No hay pacientes. Ejecute `bun run seed`.");
+  }
+
+  const { appointmentId } = await session.rpc<{ appointmentId: string }>(
+    "scheduling/bookSlot",
+    {
+      patientId,
+      reason: "Control — recorrido del sello de llegada",
+      slotId: free.slotId,
+    }
+  );
+
+  const date = free.date;
+  scenario.record(
+    "hay una cita a la que registrar llegada",
+    Boolean(appointmentId),
+    `${date} · cita agendada por el recorrido`
+  );
+
   const before = Date.now();
 
   await session.rpc("scheduling/setAppointmentStatus", {
-    appointmentId: target.appointmentId,
+    appointmentId,
     status: "arrived",
   });
 
@@ -170,7 +230,7 @@ async function checkArrivalStamp(
     siteId,
   });
   const stamped = afterArrival.appointments.find(
-    (row) => row.appointmentId === target.appointmentId
+    (row) => row.appointmentId === appointmentId
   );
 
   scenario.record(
@@ -195,14 +255,14 @@ async function checkArrivalStamp(
     "BAD_REQUEST",
     () =>
       session.rpc("scheduling/setAppointmentStatus", {
-        appointmentId: target.appointmentId,
+        appointmentId,
         status: "arrived",
       }),
     "en sala"
   );
 
   await session.rpc("scheduling/setAppointmentStatus", {
-    appointmentId: target.appointmentId,
+    appointmentId,
     status: "completed",
   });
   const afterCare = await session.rpc<Worklist>("scheduling/dailyWorklist", {
@@ -210,7 +270,7 @@ async function checkArrivalStamp(
     siteId,
   });
   const kept = afterCare.appointments.find(
-    (row) => row.appointmentId === target.appointmentId
+    (row) => row.appointmentId === appointmentId
   );
 
   scenario.record(
@@ -218,14 +278,6 @@ async function checkArrivalStamp(
     kept?.status === "completed" && kept.arrivedAt === firstStamp,
     `${kept?.status} · llegó a las ${kept?.arrivedAt ?? "—"}`
   );
-
-  /* El recorrido no puede dejar la cita en un estado que no era el suyo. */
-  await session
-    .rpc("scheduling/setAppointmentStatus", {
-      appointmentId: target.appointmentId,
-      status: previousStatus,
-    })
-    .catch(() => undefined);
 }
 
 /** Un bloqueo dice por qué lo está, no solo que lo está. */
@@ -377,14 +429,9 @@ export async function runAgendaDayConsoleScenario(): Promise<Scenario> {
 
   if (found) {
     checkWorklistFields(scenario, found.worklist);
-    await checkArrivalStamp(
-      scenario,
-      reception,
-      siteId,
-      found.date,
-      found.worklist
-    );
   }
+
+  await checkArrivalStamp(scenario, reception, admin, siteId);
 
   await checkBlockReason(scenario, scheduler, reception, siteId);
   await checkAvailabilitySearch(scenario, reception, siteId);

@@ -1,6 +1,7 @@
 import { useLocation } from "@tanstack/react-router";
 
 import { ModeToggle } from "./mode-toggle";
+import { StaffAlertBell } from "./staff-alert-bell";
 import UserMenu from "./user-menu";
 
 function getPageTitle(pathname: string): string {
@@ -66,6 +67,7 @@ export function Topbar() {
         </div>
       </div>
       <div className="flex items-center gap-2">
+        <StaffAlertBell />
         <ModeToggle />
         <div className="h-4 w-px bg-border" />
         <UserMenu />

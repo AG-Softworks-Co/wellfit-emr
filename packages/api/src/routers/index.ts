@@ -41,6 +41,7 @@ import { ripsReferenceRouter } from "./rips-reference";
 import { schedulingRouter } from "./scheduling";
 import { securityRouter } from "./security";
 import { serviceRequestsRouter } from "./service-requests";
+import { staffAlertsRouter } from "./staff-alerts";
 import { waitlistRouter } from "./waitlist";
 
 const healthCheckProcedure = publicProcedure.handler(() => "OK");
@@ -93,6 +94,7 @@ export interface AppRouter extends Record<string, AnyRouter> {
   scheduling: typeof schedulingRouter;
   security: typeof securityRouter;
   serviceRequests: typeof serviceRequestsRouter;
+  staffAlerts: typeof staffAlertsRouter;
   waitlist: typeof waitlistRouter;
 }
 
@@ -139,6 +141,7 @@ export const appRouter: AppRouter = {
   scheduling: schedulingRouter,
   waitlist: waitlistRouter,
   security: securityRouter,
+  staffAlerts: staffAlertsRouter,
   serviceRequests: serviceRequestsRouter,
 };
 export type AppRouterClient = RouterClient<typeof appRouter>;

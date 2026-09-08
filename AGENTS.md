@@ -207,6 +207,18 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — Avisos al personal: la campana que se apaga sola
+
+- **La bandeja de traspasos existía y nadie sabía que tenía algo dentro.** Quien recibe no vive con la pantalla de «Traspasos recibidos» abierta, así que un traspaso entregado era un texto correcto, completo y **que nadie iba a leer**. Ese era el agujero: no en el traspaso, sino entre entregarlo y que alguien se entere.
+- **No se reutilizó la tabla de avisos que ya había, y con razón.** `notification` es **para el paciente**: recordatorios que salen por SMS o correo, con bandeja de salida y reintentos. Esto es lo contrario — nadie sale del sistema, el destinatario es **un servicio** y lo que se avisa es trabajo pendiente. Meter las dos cosas en una tabla habría obligado a que cada consulta preguntara cuál de las dos era.
+- **El principio que sostiene todo lo demás: un aviso no se cierra porque alguien lo lea, sino porque el hecho que lo provocó dejó de ser cierto.** El aviso de un traspaso pendiente se apaga cuando alguien **acepta el traspaso**, no cuando pulsa «visto». Una bandeja que se vacía leyendo se vacía sola el primer día y deja de decir nada el segundo. Marcar como visto existe y es otra cosa: sirve para que el equipo sepa que alguien está en ello, y el aviso sigue abierto.
+- **`clinical/staff-alerts.ts` es módulo puro y reutilizable desde el primer día.** El traspaso es su primer usuario, no el único: cada tipo de aviso declara su severidad inicial y a los cuántos minutos escala, para que dos sitios distintos no describan el mismo hecho de dos maneras. `publish-staff-alert.ts` es el publicador que conecta el hecho clínico con el aviso.
+- **La campana vive en la barra superior**, así que acompaña al usuario por todo el sistema en vez de esperarlo en una pantalla. «Abrir» lleva directo a la bandeja del servicio correcto, no a una lista genérica donde haya que buscar.
+- **Defecto encontrado al construirla: `getMyAccess` no devolvía la sede del usuario.** La campana no puede preguntar «¿qué hay para mí?» sin saber dónde está. Se añadió al contexto de acceso, que es donde vive el resto del alcance, y sirve para más pantallas que esta.
+- **Defecto encontrado al cerrar el ciclo en pantalla: la campana no se apagaba al aceptar.** La bandeja se vaciaba y el contador seguía marcando uno, porque aceptar el traspaso no invalidaba la consulta de avisos. Es exactamente el fallo que convierte un aviso en ruido: si el contador miente una vez, se deja de mirar. Corregido y comprobado en la pantalla — se apaga al instante.
+- **1.128 pruebas y 259 comprobaciones E2E en diecinueve recorridos**, corridas tres veces. El residuo de una vuelta está **medido y declarado** en `MONOREPO_LOCAL_BOOT.md`: +9 citas (ocho canceladas, una completada), −1 cupo libre, +4 tramos de estancia, +1 traspaso y +1 aviso resuelto. Todo lo demás vuelve a su cuenta.
+- **Corregida una afirmación del propio documento de arranque**: decía que los cupos volvían siempre a su cuenta inicial y ya no era cierto. El recorrido de la consola **completa** una cita para probar que el sello de llegada sobrevive a la atención, y una visita completada consume su cupo — como en la vida real. Se declara como lo que es en vez de cancelar una visita que sí ocurrió.
+
 ### 2026-09-08 — La pantalla del traspaso
 
 - **Dos sitios, dos momentos.** La pestaña «Traspaso» de la atención —al lado de «Recorrido», que es el traslado, para que la diferencia se vea sin explicarla— y **«Traspasos recibidos»**, la bandeja del servicio.
@@ -217,7 +229,7 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ### 2026-09-08 — El traspaso de responsabilidad ED → planta
 
-- **`care-handoff.e2e.ts`, 16 comprobaciones** con tres sesiones. Total: **1.114 pruebas y 253 comprobaciones E2E en diecinueve recorridos**. Documentado en [`docs/clinical-handoff-ed-ward.md`](docs/clinical-handoff-ed-ward.md).
+- **`care-handoff.e2e.ts`, 16 comprobaciones** con tres sesiones. Total en su momento: **1.114 pruebas y 253 comprobaciones E2E**; ver la entrada de avisos al personal para el recuento vigente. Documentado en [`docs/clinical-handoff-ed-ward.md`](docs/clinical-handoff-ed-ward.md).
 - **El traslado mueve la cama; el traspaso mueve la responsabilidad.** Eso se perdía entre la nota de urgencias y la primera evolución de planta. Son tablas distintas a propósito: `care_handoff` no abre tramo de ubicación, no cambia la clase del episodio y no lo cierra — el recorrido comprueba que tras entregar uno el episodio sigue en la misma unidad y sigue abierto, que es la misma frontera que protege R—02.
 - **Nunca bloquea el traslado.** Un paciente crítico no espera a que alguien termine de escribir: el movimiento ocurre y el traspaso queda pendiente en la bandeja de quien recibe. Un requisito documental que retiene a un paciente en la puerta es peor que un traspaso que llega diez minutos tarde.
 - **SBAR, y cada parte en su columna.** No se inventó estructura: es como se traspasa en la práctica y lo que la OMS recomienda. Juntas en un texto libre sería imposible saber si falta la evaluación, que es justo lo que se pierde en un traspaso apurado. El relleno —«sin novedad», «no aplica»— se rechaza: un traspaso que dice «ok» en las cuatro partes aparenta que la información viajó cuando no lo hizo.

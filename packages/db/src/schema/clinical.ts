@@ -1887,6 +1887,69 @@ export const ripsExportEncounterRelations = relations(
  * manana cambia la redaccion, lo que se le dijo al paciente en su momento sigue
  * siendo lo que dice esta fila.
  */
+/**
+ * Aviso al personal: trabajo que un servicio tiene pendiente.
+ *
+ * `notification` es para el paciente —recordatorios por SMS o correo, con su
+ * bandeja de salida y sus reintentos—. Esto es lo contrario: nadie sale del
+ * sistema y el destinatario es **un servicio**, no una persona, porque quien
+ * lo atiende es quien este de turno.
+ *
+ * Un aviso no se cierra porque alguien lo lea, sino cuando el hecho que lo
+ * provoco deja de ser cierto: el de un traspaso pendiente se apaga al
+ * aceptarlo. Una bandeja que se vacia leyendo se vacia sola el primer dia y
+ * deja de decir nada el segundo.
+ */
+export const staffAlert = sqliteTable(
+  "staff_alert",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id),
+    /** A quien va. Nulo significa toda la sede. */
+    serviceUnitId: text("service_unit_id").references(() => serviceUnit.id),
+    /** `handoff.pending`, y los que vengan. */
+    kind: text("kind").notNull(),
+    severity: text("severity").notNull().default("info"),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    /*
+      A que apunta. Se guarda la entidad y no una ruta de pantalla: las rutas
+      cambian con el frontend y un aviso de hace un mes no puede quedarse
+      apuntando a una direccion que ya no existe.
+    */
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    /**
+     * Identifica el hecho, no el aviso.
+     *
+     * Sin esto, reintentar la operacion que lo genera crearia dos avisos del
+     * mismo paciente.
+     */
+    dedupeKey: text("dedupe_key").notNull(),
+    /** `open` | `resolved`. */
+    status: text("status").notNull().default("open"),
+    /** Quien dijo «estoy en ello». No cierra el aviso. */
+    acknowledgedAt: timestamp("acknowledged_at"),
+    acknowledgedBy: text("acknowledged_by").references(() => user.id),
+    resolvedAt: timestamp("resolved_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    // La bandeja: lo abierto de un servicio, lo mas reciente primero.
+    index("staff_alert_inbox_idx").on(
+      table.serviceUnitId,
+      table.status,
+      table.createdAt
+    ),
+    index("staff_alert_site_idx").on(table.siteId, table.status),
+    // Un hecho, un aviso.
+    uniqueIndex("staff_alert_dedupe_idx").on(table.dedupeKey),
+  ]
+);
+
 export const notification = sqliteTable(
   "notification",
   {

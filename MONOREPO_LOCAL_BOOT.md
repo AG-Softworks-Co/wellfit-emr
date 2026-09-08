@@ -198,7 +198,7 @@ Exit code is non-zero if any check fails, so it works as a gate and not only as
 a report. Walkthroughs live in `packages/api/src/e2e/`. Add one by exporting a
 scenario and registering it in `run.ts`. Point them elsewhere with `E2E_API_URL`.
 
-Fifteen walkthroughs, **175 checks** as of this guide. **Every declared invariant
+Nineteen walkthroughs, **259 checks** as of this guide. **Every declared invariant
 — R—01 through R—10 — is now exercised against the real stack**, not only by
 tests that substitute the database or the context:
 
@@ -218,36 +218,44 @@ tests that substitute the database or the context:
 | `agenda-slots` | A booked slot stops being offered and the server refuses a second booking; optimistic locking rejects a stale timestamp; cancelling republishes the slot. Also the boundary: the agenda master administers schedules but **cannot book a patient** — that is admission's job |
 | `agenda-advanced` | What the agenda does when it is full: **overbooking** (reception's permission, not the agenda master's; counts the real clashes; still refuses to double-book the same patient at the same hour), **series** (previewing changes nothing, booking shares one `seriesId`, dates without a slot are reported instead of invented), the **waitlist** (no duplicate entries for the same person and site), and **schedule blocks** |
 | `census-beds` | Beds: occupied + available = capacity in every unit, the bed follows the patient on transfer and is released on discharge, and **a bed already taken cannot be assigned to a second patient** |
+| `agenda-day-board` | The day grid turned: hours down, practitioners across. Not that the endpoint answers, but that the grid **tells the truth** — a booking changes the cell it should and no other, filters actually narrow, and the agenda master sees the site's capacity **without a single patient name** |
+| `agenda-day-console` | Working one site's day from one screen: the **arrival stamp** (the status said «in the waiting room» but not since when, so nobody could tell who had been waiting half an hour), the **reason** a slot is blocked (a lunch break an emergency may interrupt is not an institutional training), and **finding the next free slot** by specialty and duration without a fixed date — the question that comes in by phone |
+| `agenda-holidays-recurring` | The blocks created in bulk: **national holidays** (sixteen a year in Peru, several of them movable) and **recurring blocks** («clinical meeting every Friday»). Defends that the slot really leaves the counter, that applying twice duplicates nothing, and that the whole series can be undone at once |
+| `care-handoff` | Handing over responsibility between services. The transfer moves the bed; the handoff moves **the responsibility and what the receiving team needs to know**. Four things make it worth having: it does **not block the transfer** (a critical patient does not wait for someone to finish typing), it **moves and closes nothing** (it is information about a change that already happened, not a second way to transfer), **someone else accepts it** (a handoff you accept yourself only records two keystrokes), and it **reaches the receiving service's inbox** — plus the staff alert that fires with it and, crucially, **switches off when the handoff is accepted, not when someone clicks «seen»** |
 | `access-boundaries` | Deny-by-default: no session, wrong role, anti-enumeration, list scope |
 
 R—07 (immutable, auditable records) is exercised inside `clinical-journey`:
 correcting a diagnosis without a reason is refused, and the corrected record
 keeps its history.
 
-**Idempotence is measured, not assumed.** Counting rows before and after a full
-run, the database comes back identical except for three things the model itself
-forbids deleting:
+**Idempotence is measured, not assumed.** These are the deltas of one full run,
+counted before and after — not an estimate:
 
-- **four stay-period rows** — the transfers genuinely happened (R—07),
-- **two cancelled appointments** — `appointments` exposes no `delete` either; a
-  cancelled appointment is a fact, and erasing it would leave the agenda
-  counting wrong,
-- **the audit events** — append-only by design; that is the point,
-- **resolved allergies** — `clinicalRecords` exposes no `deleteAllergy`, and
-  rightly so: a recorded allergy is clinical history (R—07). The recoding
-  walkthrough resolves the ones it creates instead. A resolved allergy takes no
-  part in any check, so the run stays repeatable; what remains is an inactive
-  record, and that is declared residue, not hidden residue.
+| Counter | Delta | Why it is a fact and not a leak |
+|---------|-------|----------------------------------|
+| appointments | **+9** | eight cancelled, one completed. `appointments` exposes no `delete`, and rightly so: a cancelled appointment is a fact, and erasing it would leave the agenda counting wrong |
+| free slots | **−1** | the one appointment the console walkthrough **completes**. It has to: what it defends is that the arrival stamp survives the visit, and you do not cancel a visit that happened. A completed visit consumes its slot in real life too |
+| stay periods | **+4** | the transfers genuinely happened (R—07) |
+| handoffs | **+1** | a handoff is clinical history; there is no endpoint to delete one, and there should not be |
+| staff alerts | **+1** | resolved, never open. An alert switches off because the fact behind it stopped being true — the walkthrough accepts the handoff, so its alert closes on its own |
+| everything else | **0** | patients, encounters, orders, dispenses, returns, billing lines, diagnoses, procedures, active allergies, occupied beds and active schedule exceptions all return to their starting counts |
 
-Patients, encounters, orders, dispenses, returns, billing lines, diagnoses,
-procedures and availability slots all return to their starting counts. Two
-consecutive runs give 175/175, with triage
-assessments, encounters, active allergies, occupied beds and free slots back at
-their starting counts — the block walkthrough **releases the exception it
-creates**, because blocking one day removes 168 slots from the seeded grid and
-leaving it in place would eat a day of agenda per run until the other
-walkthroughs found none — and **zero orphan beds**, meaning no bed left marked
-occupied by an encounter that no longer exists.
+Audit events grow too, append-only by design; that is the point.
+
+Two things that would have grown and do not, because the walkthroughs undo them
+on purpose: the **schedule block** is released (blocking one day removes 168
+slots from the seeded grid, and leaving it in place would eat a day of agenda
+per run until the others found none), and **no bed is left orphaned** — none
+marked occupied by an encounter that no longer exists. Resolved allergies are
+the same idea: `clinicalRecords` exposes no `deleteAllergy` because a recorded
+allergy is clinical history, so the recoding walkthrough resolves the ones it
+creates. A resolved allergy takes no part in any check.
+
+The one delta worth watching is the free slot. One per run out of ~6.900 is
+harmless for a long time, but it is **erosion, not noise**: if this guide ever
+says the agenda is exhausted, this is where it went.
+
+Two consecutive runs give 259/259.
 
 **Assert the reason, not just the rejection.** `expectRejected` takes an
 optional expected message. Without it a malformed call gets rejected by the

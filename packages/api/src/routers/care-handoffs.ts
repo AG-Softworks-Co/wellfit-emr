@@ -2,6 +2,7 @@ import {
   careHandoff,
   encounter,
   encounterLocation,
+  patient,
   practitioner,
   serviceUnit,
 } from "@ibt-his-platform/db/schema/clinical";
@@ -9,7 +10,6 @@ import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
-
 import {
   assertAcceptable,
   assertDeliverable,
@@ -17,6 +17,10 @@ import {
   HandoffError,
   staleHandoffs,
 } from "../clinical/care-handoff";
+import {
+  publishStaffAlertSafe,
+  resolveStaffAlertSafe,
+} from "../clinical/publish-staff-alert";
 import type { Context } from "../context";
 import { recordAuditEventSafe } from "../security/audit";
 import {
@@ -290,6 +294,27 @@ const deliverProcedure = permissionProcedure(PERMISSIONS.CLINICAL_RECORDS_WRITE)
       });
     }
 
+    /*
+      El aviso lleva de quién se trata y quién lo entrega. Un aviso que solo
+      dice «tiene un traspaso» obliga a abrirlo para saber si corre prisa.
+    */
+    const [about] = await context.db
+      .select({
+        firstName: patient.firstName,
+        lastName1: patient.lastName1,
+        practitionerName: practitioner.fullName,
+      })
+      .from(encounter)
+      .leftJoin(patient, eq(patient.id, encounter.patientId))
+      .leftJoin(practitioner, eq(practitioner.id, fromPractitionerId ?? ""))
+      .where(eq(encounter.id, input.encounterId))
+      .limit(1);
+
+    const patientLabel =
+      [about?.firstName, about?.lastName1].filter(Boolean).join(" ") ||
+      "Paciente";
+    const deliveringName = about?.practitionerName ?? "otro servicio";
+
     const id = crypto.randomUUID();
     const deliveredAt = new Date();
 
@@ -313,6 +338,29 @@ const deliverProcedure = permissionProcedure(PERMISSIONS.CLINICAL_RECORDS_WRITE)
       entityId: id,
       entityType: HANDOFF_ENTITY,
       resultCode: "success",
+    });
+
+    /*
+      El servicio que recibe se entera.
+
+      Sin esto, el traspaso solo existía para quien abriera la bandeja a
+      propósito, y quien abre la bandeja a propósito es quien ya sabe que el
+      paciente viene — justo el que no necesitaba el aviso.
+    */
+    const [destination] = await context.db
+      .select({ name: serviceUnit.name, siteId: serviceUnit.siteId })
+      .from(serviceUnit)
+      .where(eq(serviceUnit.id, input.toServiceUnitId))
+      .limit(1);
+
+    publishStaffAlertSafe(context, {
+      body: `${patientLabel} · entrega ${deliveringName}. Pendiente de aceptar.`,
+      entityId: id,
+      entityType: HANDOFF_ENTITY,
+      kind: "handoff.pending",
+      serviceUnitId: input.toServiceUnitId,
+      siteId: destination?.siteId ?? "",
+      title: `Traspaso recibido en ${destination?.name ?? "el servicio"}`,
     });
 
     return { deliveredAt, id };
@@ -359,6 +407,9 @@ const acceptProcedure = permissionProcedure(PERMISSIONS.CLINICAL_RECORDS_WRITE)
       })
       .where(eq(careHandoff.id, input.id));
 
+    /* El hecho dejó de ser cierto: ya no hay nada pendiente de aceptar. */
+    resolveStaffAlertSafe(context, "handoff.pending", input.id);
+
     recordAuditEventSafe(context, {
       actionCode: "clinical.handoff.accept",
       entityId: input.id,
@@ -403,6 +454,9 @@ const voidProcedure = permissionProcedure(PERMISSIONS.CLINICAL_RECORDS_WRITE)
       .update(careHandoff)
       .set({ status: "voided", voidedReason: input.reason.trim() })
       .where(eq(careHandoff.id, input.id));
+
+    /* Anulado tampoco queda nada que aceptar: el aviso se apaga igual. */
+    resolveStaffAlertSafe(context, "handoff.pending", input.id);
 
     recordAuditEventSafe(context, {
       actionCode: "clinical.handoff.void",

@@ -32,6 +32,9 @@ export function useMyAccess() {
     permissions: query.data?.permissions ?? [],
     clinicalRoleCodes: query.data?.clinicalRoleCodes ?? [],
     practitionerId: query.data?.practitionerId ?? null,
+    /** Sedes del usuario; vacío con `organizationWideSites` es «todas». */
+    siteIds: query.data?.siteIds ?? [],
+    organizationWideSites: query.data?.organizationWideSites ?? false,
     twoFactorEnabled: query.data?.twoFactorEnabled ?? false,
     requiresMfaEnrollment: query.data?.requiresMfaEnrollment ?? false,
   };
