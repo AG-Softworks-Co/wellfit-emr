@@ -66,6 +66,30 @@ formato, y G-02 pide coexistencia, no amnesia.
 Clínicamente no se pierde nada: ninguna de las 29 atenciones decía en esas
 columnas algo que `encounter_class` no dijera ya.
 
+## Corrección posterior · el vocabulario ya existe
+
+> Añadido el 2026-09-08, tras la auditoría de rutas de usuario.
+
+Este ADR daba por hecho que un campo de telesalud habría que diseñarlo desde
+cero y preguntarle al cliente si hace falta. **Las dos cosas eran inexactas.**
+
+La agenda ya tiene modalidad: `availability_schedule.modality`,
+`availability_slot.modality` y `appointment_waitlist.modality` usan
+`presencial | telemedicina | domiciliaria`, y en la base local hay 1.092 cupos
+de telemedicina sobre 6.912.
+
+Es un vocabulario neutro, corto, que no viene de la Resolución 2275/2023 y que
+ya está en uso. Cuando la telesalud tenga que llegar al episodio, **se deriva de
+ahí** — no se inventa, y desde luego no se reabre la columna colombiana.
+
+La pregunta al cliente también cambia de forma: no es «¿hacen telesalud?» sino
+«la agenda ya la contempla; ¿se usa, y necesita constar en el episodio y en el
+reporte?».
+
+Nada de esto cambia la decisión de retirar `care_modality`. La refuerza: había
+un vocabulario ajeno ocupando el sitio de uno propio que ya existía en el
+sistema.
+
 ## Qué dispararía crear el campo de telesalud
 
 Si el cliente confirma que hace **telesalud o atención extramural**, se crea un
@@ -74,8 +98,9 @@ negocien luego:
 
 - **Ortogonal**: columna propia, no un valor más de `encounter_class`. Una
   teleconsulta seguirá siendo `AMB`.
-- **Vocabulario peruano**, del marco de telesalud vigente. No se traducen los
-  códigos de la 2275/2023, no se reutiliza ninguno, y **no se inventa ninguno**.
+- **El vocabulario de la agenda** (`presencial | telemedicina | domiciliaria`),
+  que ya existe y ya se usa. No se traducen los códigos de la 2275/2023, no se
+  reutiliza ninguno, y **no se inventa ninguno**.
 - **Cerrado y tipado** como `ENCOUNTER_CLASSES`, con el mapa de etiquetas
   derivado del tipo — nunca escrito a mano.
 - **Un solo punto de escritura**: `createEncounterRecord`.

@@ -49,6 +49,10 @@ import {
 } from "../security/procedures";
 import { buildClinicalRecordIndex } from "../services/clinical-record-index";
 import {
+  assertEncounterCloseable,
+  closeEncounterRecord,
+} from "../services/encounter-closing";
+import {
   assertCoverageAssignable,
   createEncounterRecord,
   validateEncounterVocabularies,
@@ -588,19 +592,29 @@ const closeEncounterProcedure = permissionProcedure(
   )
   .output(encounterSchema)
   .handler(async ({ context, input }) => {
+    /*
+      No se actualiza aqui. `closeEncounterRecord` es el unico punto de cierre
+      del sistema, y este procedimiento es una de las dos puertas que pasan por
+      el — la otra es el alta. Antes escribia directo, y por eso se saltaba las
+      exigencias de D-1 y D-2 y dejaba las participaciones abiertas.
+    */
+    await assertEncounterCloseable(context.db, input.id);
+
+    await closeEncounterRecord({
+      encounterId: input.id,
+      endedAt: input.endedAt,
+      status: input.status,
+      writer: context.db,
+    });
+
     const [closedEncounter] = await context.db
-      .update(encounter)
-      .set({
-        endedAt: input.endedAt,
-        status: input.status,
-      })
+      .select()
+      .from(encounter)
       .where(eq(encounter.id, input.id))
-      .returning();
+      .limit(1);
 
     if (!closedEncounter) {
-      throw new ORPCError("NOT_FOUND", {
-        message: "Encounter not found.",
-      });
+      throw new ORPCError("NOT_FOUND", { message: "Episodio no encontrado." });
     }
 
     await completeAppointmentForEncounter(context, closedEncounter);

@@ -164,6 +164,8 @@ export async function runAppointmentBoundaryScenario(): Promise<Scenario> {
     "appointments/create",
     {
       durationMinutes: 30,
+      // Mañana a esta misma hora no es un cupo publicado: se declara.
+      extemporaneousReason: "MOSTRADOR",
       notes: clinicalNote,
       patientId,
       reason: "Recorrido E2E — frontera de la nota administrativa",

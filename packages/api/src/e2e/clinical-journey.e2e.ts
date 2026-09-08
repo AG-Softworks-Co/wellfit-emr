@@ -119,9 +119,16 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
     );
 
     // ----------------------------------------------------------- 2. la cita
+    /*
+      Se declara `MOSTRADOR` porque es la verdad: este recorrido cita «dentro de
+      una hora», que no es un cupo de ninguna parrilla. La regla de H-A lo paro
+      cuando se encendio, y la respuesta correcta era declararlo —no aflojar la
+      regla ni fabricarle una parrilla al recorrido para que pasara.
+    */
     const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const appointment = await admin.rpc<AppointmentRow>("appointments/create", {
       durationMinutes: 30,
+      extemporaneousReason: "MOSTRADOR",
       patientId,
       practitionerId,
       reason: "Control de agudeza visual",

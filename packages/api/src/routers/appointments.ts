@@ -9,18 +9,29 @@ import {
   desc,
   eq,
   gte,
+  isNull,
   like,
+  lt,
   lte,
   ne,
+  notInArray,
   or,
   type SQL,
 } from "drizzle-orm";
 import { z } from "zod";
+import type { Db } from "../context";
 import {
   cancelPendingNotificationsSafe,
   enqueueNotificationSafe,
 } from "../notifications/enqueue";
 import { appointmentNoteWarning } from "../scheduling/appointment-boundary";
+import {
+  type BookingClash,
+  type BookingDecision,
+  isBookingError,
+  overlaps,
+  validateBooking,
+} from "../scheduling/extemporaneous-booking";
 import { resolveSlotRelease } from "../scheduling/resolve-slot-release";
 import { recordAuditEventSafe } from "../security/audit";
 import {
@@ -63,6 +74,8 @@ const appointmentSchema = z.object({
   cancelledAt: z.date().nullable(),
   cancelledReason: z.string().nullable(),
   visitType: z.string().nullable(),
+  bookingOrigin: z.string(),
+  extemporaneousReason: z.string().nullable(),
   seriesId: z.string().nullable(),
   seriesIndex: z.number().nullable(),
   createdAt: z.date(),
@@ -78,6 +91,14 @@ const createAppointmentSchema = z.object({
   durationMinutes: z.number().int().min(5).max(480).default(30),
   reason: nonEmptyStringSchema,
   notes: optionalNullableStringSchema,
+  /**
+   * Motivo de registro fuera de parrilla, si lo es.
+   *
+   * Opcional en el esquema y exigido por la regla: quien cita sobre un cupo
+   * publicado no tiene que declarar nada, y quien cita fuera recibe del dominio
+   * un mensaje que explica qué falta — no un «Input validation failed».
+   */
+  extemporaneousReason: optionalNullableStringSchema,
 });
 
 const updateAppointmentSchema = z
@@ -229,6 +250,119 @@ const checkNoteBoundaryProcedure = permissionProcedure(
     };
   });
 
+/**
+ * Arma el contexto de la regla y la aplica.
+ *
+ * La regla es pura y vive en `scheduling/extemporaneous-booking.ts`; esto es lo
+ * unico que necesita base: quien esta ocupado a esa hora, y si hay un cupo
+ * publicado que cubra la franja.
+ */
+async function decideBooking(
+  db: Db,
+  request: {
+    durationMinutes: number;
+    patientId: string;
+    practitionerId: string | null;
+    reason: string | null;
+    scheduledAt: Date;
+    siteId: string;
+  }
+): Promise<BookingDecision> {
+  const dayStart = new Date(request.scheduledAt);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60_000);
+
+  /*
+    Se traen las citas del dia y se cruzan en memoria en vez de pedirle el
+    solape a SQL. Son decenas de filas, y la aritmetica de intervalos escrita
+    en un `where` es justo donde se cuela el error de un minuto que nadie ve:
+    aqui la comprueba `overlaps`, que tiene sus propias pruebas.
+
+    Las canceladas y las no presentadas no cuentan: liberaron el rato.
+  */
+  const sameDay = await db
+    .select({
+      appointmentId: appointment.id,
+      durationMinutes: appointment.durationMinutes,
+      patientId: appointment.patientId,
+      practitionerId: appointment.practitionerId,
+      scheduledAt: appointment.scheduledAt,
+    })
+    .from(appointment)
+    .where(
+      and(
+        gte(appointment.scheduledAt, dayStart),
+        lt(appointment.scheduledAt, dayEnd),
+        notInArray(appointment.status, ["cancelled", "no-show"])
+      )
+    );
+
+  const wanted = {
+    durationMinutes: request.durationMinutes,
+    scheduledAt: request.scheduledAt,
+  };
+
+  const clashes: BookingClash[] = [];
+  for (const row of sameDay) {
+    if (!overlaps(wanted, row)) {
+      continue;
+    }
+    if (
+      request.practitionerId &&
+      row.practitionerId === request.practitionerId
+    ) {
+      clashes.push({
+        appointmentId: row.appointmentId,
+        scheduledAt: row.scheduledAt,
+        whose: "practitioner",
+      });
+    } else if (row.patientId === request.patientId) {
+      clashes.push({
+        appointmentId: row.appointmentId,
+        scheduledAt: row.scheduledAt,
+        whose: "patient",
+      });
+    }
+  }
+
+  /*
+    Un cupo cuenta si esta publicado, disponible y empieza exactamente cuando
+    empieza la cita. Aceptar «dentro de la franja» convertiria un cupo de las
+    09:00 en permiso para citar a las 09:07 y la parrilla dejaria de cuadrar.
+  */
+  const [publishedSlot] = await db
+    .select({ slotId: availabilitySlot.id })
+    .from(availabilitySlot)
+    .where(
+      and(
+        eq(availabilitySlot.siteId, request.siteId),
+        eq(availabilitySlot.startAt, request.scheduledAt),
+        eq(availabilitySlot.status, "available"),
+        request.practitionerId
+          ? eq(availabilitySlot.practitionerId, request.practitionerId)
+          : isNull(availabilitySlot.practitionerId)
+      )
+    )
+    .limit(1);
+
+  const result = validateBooking({
+    clashes,
+    matchesPublishedSlot: Boolean(publishedSlot),
+    reason: request.reason,
+  });
+
+  if (isBookingError(result)) {
+    throw new ORPCError(
+      result.code === "PRACTITIONER_CLASH" || result.code === "PATIENT_CLASH"
+        ? "CONFLICT"
+        : "BAD_REQUEST",
+      { message: result.message }
+    );
+  }
+
+  return result;
+}
+
 const createAppointmentProcedure = permissionProcedure(
   PERMISSIONS.PATIENTS_WRITE
 )
@@ -247,13 +381,31 @@ const createAppointmentProcedure = permissionProcedure(
   )
   .output(appointmentSchema)
   .handler(async ({ context, input }) => {
+    /*
+      Esta puerta rodeaba la agenda entera. Se ejercito con una peticion real y
+      dejaba citar a dos pacientes a las 09:00 con el mismo medico, en un dia
+      sin parrilla ninguna. No se cierra —registrar a posteriori una cita
+      pactada por telefono es operacion diaria— pero pasa por la misma regla
+      que todo lo demas.
+    */
+    const decision = await decideBooking(context.db, {
+      durationMinutes: input.durationMinutes,
+      patientId: input.patientId,
+      practitionerId: input.practitionerId ?? null,
+      reason: input.extemporaneousReason ?? null,
+      scheduledAt: input.scheduledAt,
+      siteId: input.siteId,
+    });
+
     const [created] = await context.db
       .insert(appointment)
       .values({
         ...input,
+        bookingOrigin: decision.origin,
+        createdBy: context.session.user.id,
+        extemporaneousReason: decision.reason,
         id: crypto.randomUUID(),
         status: "scheduled",
-        createdBy: context.session.user.id,
       })
       .returning();
 
@@ -268,6 +420,22 @@ const createAppointmentProcedure = permissionProcedure(
       notes: created.notes,
       patientId: created.patientId,
     });
+
+    /*
+      Un registro fuera de parrilla deja acta. Es la diferencia entre un hecho
+      declarado y un atajo silencioso: quien revise por que un profesional
+      atendio a doce con hueco para diez tiene la respuesta, con nombre y hora.
+    */
+    if (decision.origin === "extemporaneous") {
+      recordAuditEventSafe(context, {
+        actionCode: "scheduling.appointment.extemporaneous",
+        entityId: created.id,
+        entityType: "appointment",
+        patientId: created.patientId,
+        reasonCode: decision.reason,
+        resultCode: "success",
+      });
+    }
 
     return created;
   });

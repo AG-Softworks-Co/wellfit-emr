@@ -70,6 +70,8 @@ const appointmentRecord = {
   status: "scheduled",
   updatedAt: new Date("2026-04-24T00:00:00.000Z"),
   visitType: null,
+  bookingOrigin: "grid",
+  extemporaneousReason: null,
 };
 
 const testOrganizationId = "test-organization-id";
@@ -133,6 +135,69 @@ function isSlotReleaseProjection(projection: unknown): boolean {
   );
 }
 
+/**
+ * La barrida de citas del día que hace `decideBooking` para detectar cruces.
+ *
+ * Se reconoce por la proyección, igual que las demás: es la única que pide a la
+ * vez el paciente, el profesional y la duración.
+ */
+function isSameDayScanProjection(projection: unknown): boolean {
+  return (
+    !!projection &&
+    typeof projection === "object" &&
+    "appointmentId" in projection &&
+    "practitionerId" in projection &&
+    "durationMinutes" in projection
+  );
+}
+
+/**
+ * La consulta que pregunta si hay un cupo publicado a esa hora exacta.
+ *
+ * Pide **solo** `slotId`: la liberacion de cupo al cancelar tambien lo pide,
+ * pero acompañado del estado de la parrilla y la antelacion. Sin exigir que sea
+ * el unico campo, este reconocedor se tragaba aquella consulta y las cuatro
+ * pruebas de cancelacion devolvian el cupo equivocado.
+ */
+function isPublishedSlotProjection(projection: unknown): boolean {
+  return (
+    !!projection &&
+    typeof projection === "object" &&
+    Object.keys(projection).length === 1 &&
+    "slotId" in projection
+  );
+}
+
+/**
+ * Qué encuentra la comprobación de reserva en cada prueba.
+ *
+ * Por defecto: ningún cruce y un cupo publicado, que es el caso normal — una
+ * cita que sale de la parrilla y no necesita declarar nada.
+ */
+const bookingFixture: {
+  clashes: {
+    appointmentId: string;
+    durationMinutes: number;
+    patientId: string;
+    practitionerId: string | null;
+    scheduledAt: Date;
+  }[];
+  publishedSlot: boolean;
+} = { clashes: [], publishedSlot: true };
+
+function createSameDayScanSelect() {
+  const where = mock(async () => bookingFixture.clashes);
+  return { from: mock(() => ({ where })) };
+}
+
+function createPublishedSlotSelect() {
+  const limit = mock(async () =>
+    bookingFixture.publishedSlot ? [{ slotId: "slot-id" }] : []
+  );
+  const where = mock(() => ({ limit }));
+  return { from: mock(() => ({ where })) };
+}
+
 function isBlockingExceptionProjection(projection: unknown): boolean {
   return (
     !!projection &&
@@ -163,6 +228,16 @@ function withAuthorizationLookups(db: MockDb): MockDb {
   const select = mock((projection?: unknown) => {
     if (isAuditChainProjection(projection)) {
       return createAuditChainSelect();
+    }
+    /*
+      Antes que el de paciente a proposito: aquel reconoce cualquier proyeccion
+      con `id`, asi que se tragaba estas dos y devolvia el stub equivocado.
+    */
+    if (isSameDayScanProjection(projection)) {
+      return createSameDayScanSelect();
+    }
+    if (isPublishedSlotProjection(projection)) {
+      return createPublishedSlotSelect();
     }
     if (isPatientLookupProjection(projection)) {
       return createPatientLookupSelect();

@@ -2,7 +2,6 @@ import {
   diagnosis,
   encounter,
   encounterLocation,
-  encounterParticipant,
   location,
   medicationDispense,
   practitioner,
@@ -25,6 +24,7 @@ import { recordAuditEventSafe } from "../security/audit";
 import { requireEncounterAccess } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
+import { closeEncounterRecord } from "../services/encounter-closing";
 
 const idSchema = z.string().min(1);
 
@@ -277,35 +277,21 @@ const dischargeProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
           .where(eq(location.id, bedId));
       }
       /*
-        Las participaciones abiertas se cierran con el episodio. No hacerlo
-        dejaba a los profesionales figurando como responsables de una atencion
-        terminada: la carga asistencial y la responsabilidad quedaban mal
-        atribuidas para siempre, y el reporte de participacion contaria activos
-        a quienes ya no lo son.
-
-        Lo encontro la comprobacion de invariantes: 24 participaciones abiertas
-        en episodios cerrados, ninguna de ellas producto de un error de uso.
+        El cierre lo hace el punto unico, que ademas cierra las participaciones
+        abiertas. El alta no escribe el episodio por su cuenta: sus reglas
+        propias —destino, medicacion sin dispensar, referencia— ya se
+        comprobaron arriba, y lo que queda es el cierre, que es de todos.
       */
-      await tx
-        .update(encounterParticipant)
-        .set({ endedAt: occurredAt })
-        .where(
-          and(
-            eq(encounterParticipant.encounterId, input.encounterId),
-            isNull(encounterParticipant.endedAt)
-          )
-        );
-
-      await tx
-        .update(encounter)
-        .set({
+      await closeEncounterRecord({
+        discharge: {
           dischargeDestination: input.destinationCode,
           dischargeNote: input.note ?? null,
           dischargedBy: input.dischargedBy ?? null,
-          endedAt: occurredAt,
-          status: "finished",
-        })
-        .where(eq(encounter.id, input.encounterId));
+        },
+        encounterId: input.encounterId,
+        endedAt: occurredAt,
+        writer: tx,
+      });
     });
 
     recordAuditEventSafe(context, {

@@ -1698,6 +1698,26 @@ export const appointment = sqliteTable(
      */
     visitType: text("visit_type"),
     /**
+     * Cómo llegó la cita a la agenda: `grid` desde un cupo publicado,
+     * `extemporaneous` registrada fuera de la parrilla.
+     *
+     * No es una etiqueta de calidad. Registrar a posteriori una cita pactada
+     * por teléfono o en mostrador es operación normal de hospital, y cerrarle
+     * la puerta obligaría a inventar una parrilla falsa para poder anotar algo
+     * que de verdad pasó. Lo que no puede ser es que no se distinga: sin esta
+     * columna, la capacidad publicada y la agenda real divergen en silencio y
+     * nadie puede medir cuánta agenda se está llevando por fuera.
+     */
+    bookingOrigin: text("booking_origin").notNull().default("grid"),
+    /**
+     * Por qué fue fuera de parrilla. Tipificado, como el sobrecupo.
+     *
+     * **Vocabulario operativo interno, no regulatorio**: no son códigos MINSA
+     * ni SUSALUD. Una nota libre aquí haría el campo incontable, que es tanto
+     * como no tenerlo.
+     */
+    extemporaneousReason: text("extemporaneous_reason"),
+    /**
      * Citas de una misma serie (un ciclo de fisioterapia, controles mensuales)
      * comparten este identificador. Permite verlas juntas y cancelar el resto
      * cuando el paciente abandona el tratamiento.

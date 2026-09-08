@@ -176,6 +176,13 @@
       "when": 1788903855886,
       "tag": "0024_romantic_lethal_legion",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1788906094658,
+      "tag": "0025_handy_black_panther",
+      "breakpoints": true
     }
   ]
 }

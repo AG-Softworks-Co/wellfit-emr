@@ -53,6 +53,106 @@ function localDay(offsetDays: number): string {
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * H-A · la puerta directa ya no rodea la agenda.
+ *
+ * `appointments/create` insertaba una cita sin mirar disponibilidad, sin
+ * comprobar cruces y sin consumir cupo. Se ejercitó con una petición real antes
+ * de arreglarlo: **dos pacientes a las 09:00 con el mismo médico**, en un día
+ * sin parrilla ninguna.
+ *
+ * La puerta no se cierra —registrar a posteriori una cita pactada por teléfono
+ * es operación diaria de hospital— pero lleva guardia y motivo tipificado, como
+ * el sobrecupo. Estas cuatro comprobaciones son lo único que impide que vuelva a
+ * estar abierta.
+ *
+ * Devuelve el id de la cita que deja creada, para que quien la llame la retire.
+ */
+async function checkDirectBookingGuard(
+  scenario: Scenario,
+  params: {
+    admin: Awaited<ReturnType<typeof signIn>>;
+    day: string;
+    patientId: string;
+    practitionerId: string | null;
+    reception: Awaited<ReturnType<typeof signIn>>;
+    siteId: string;
+  }
+): Promise<string> {
+  const { admin, day, patientId, reception, siteId } = params;
+
+  const { patients } = await admin.rpc<{ patients: { id: string }[] }>(
+    "patients/list",
+    { limit: 2, offset: 0 }
+  );
+  const otherPatientId =
+    patients.find((row) => row.id !== patientId)?.id ?? patientId;
+
+  const outOfGrid = {
+    durationMinutes: 30,
+    practitionerId: params.practitionerId,
+    reason: "Cita fuera de parrilla · recorrido E2E",
+    scheduledAt: new Date(`${day}T22:17:00.000Z`).toISOString(),
+    serviceUnitId: null,
+    siteId,
+  };
+
+  await scenario.expectRejected(
+    "citar fuera de la parrilla sin declararlo se rechaza",
+    "BAD_REQUEST",
+    () => reception.rpc("appointments/create", { ...outOfGrid, patientId }),
+    "no está publicada en la parrilla"
+  );
+
+  await scenario.expectRejected(
+    "y un motivo inventado tampoco vale",
+    "BAD_REQUEST",
+    () =>
+      reception.rpc("appointments/create", {
+        ...outOfGrid,
+        extemporaneousReason: "PORQUE_SI",
+        patientId,
+      }),
+    "no reconocido"
+  );
+
+  const created = await reception.rpc<{
+    bookingOrigin: string;
+    extemporaneousReason: string | null;
+    id: string;
+  }>("appointments/create", {
+    ...outOfGrid,
+    extemporaneousReason: "TELEFONO",
+    patientId,
+  });
+
+  scenario.record(
+    "con motivo tipificado se registra, y queda marcada como fuera de parrilla",
+    created.bookingOrigin === "extemporaneous" &&
+      created.extemporaneousReason === "TELEFONO",
+    `origen ${created.bookingOrigin} · motivo ${created.extemporaneousReason}`
+  );
+
+  /*
+    La comprobacion que sostiene el diseño entero: el motivo legitima estar
+    fuera de la parrilla, **no** pisar a otro paciente. Si esto pasara, la
+    puerta seguiria rodeando la agenda con un papel de permiso.
+  */
+  await scenario.expectRejected(
+    "pero ningún motivo permite pisarle la hora a otro paciente",
+    "CONFLICT",
+    () =>
+      reception.rpc("appointments/create", {
+        ...outOfGrid,
+        extemporaneousReason: "MOSTRADOR",
+        patientId: otherPatientId,
+      }),
+    "no es un caso a justificar"
+  );
+
+  return created.id;
+}
+
 export async function runAgendaSlotsScenario(): Promise<Scenario> {
   const scenario = new ScenarioImpl(
     "Agenda · cupos, doble reserva y cancelación"
@@ -89,6 +189,7 @@ export async function runAgendaSlotsScenario(): Promise<Scenario> {
     algo que solo funciona en la base de quien lo escribio.
   */
   let day = "";
+  let extemporaneousId = "";
   let slot: Slot | undefined;
   let before: DayAvailability | undefined;
 
@@ -253,7 +354,34 @@ export async function runAgendaSlotsScenario(): Promise<Scenario> {
       afterCancel.bookableCount === before.bookableCount,
       `${before.bookableCount} → ${afterCancel.bookableCount}`
     );
+    extemporaneousId = await checkDirectBookingGuard(scenario, {
+      admin,
+      day,
+      patientId,
+      practitionerId: slot.practitionerId,
+      reception,
+      siteId,
+    });
   } finally {
+    /*
+      La cita fuera de parrilla se cancela: es residuo del recorrido, no un
+      hecho clinico. Cancelarla —en vez de borrarla— es lo que el sistema
+      permite y lo que haria una persona.
+    */
+    if (extemporaneousId) {
+      await reception
+        .rpc("appointments/cancel", {
+          cancelledReason: "Recorrido E2E: se retira la cita de prueba",
+          id: extemporaneousId,
+        })
+        .catch(() => {
+          scenario.record(
+            "no se pudo cancelar la cita fuera de parrilla",
+            false
+          );
+        });
+    }
+
     /*
       La cita cancelada se queda: `appointments` no expone `delete`, y hace
       bien —una cita cancelada es un hecho, y borrarla dejaria la agenda

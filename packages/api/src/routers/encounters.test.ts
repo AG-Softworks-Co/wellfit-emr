@@ -1,4 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
+import {
+  appointment,
+  encounter,
+  encounterParticipant,
+} from "@ibt-his-platform/db/schema/clinical";
 import { createRouterClient, ORPCError } from "@orpc/server";
 
 import type { Context } from "../context";
@@ -259,39 +264,84 @@ describe("encountersRouter", () => {
    * origino sigue «en sala», la marca «atendida». Estos mocks devuelven la
    * cita enlazada y capturan el segundo `update`.
    */
+  /**
+   * La base falsa del cierre.
+   *
+   * Reparte por **tabla** y no por orden de llamada. Repartir por orden es
+   * frágil de una forma engañosa: al pasar el cierre por el punto único
+   * aparecieron dos escrituras más —las participaciones y la relectura— y el
+   * stub siguió respondiendo, pero a la pregunta equivocada.
+   *
+   * Por defecto el episodio tiene financiador y diagnóstico principal, porque
+   * ese es el caso que estas pruebas quieren ejercitar. Que se pueda cerrar sin
+   * ellos lo comprueban las pruebas de la regla, no estas.
+   */
   function createCloseDb(
-    closedEncounter: unknown,
-    linkedAppointment: { id: string; status: string } | null
+    closedEncounter: Record<string, unknown>,
+    linkedAppointment: { id: string; status: string } | null,
+    options: { principalDiagnoses?: number } = {}
   ) {
-    const encounterReturning = mock(async () => [closedEncounter]);
-    const encounterWhere = mock(() => ({ returning: encounterReturning }));
-    const encounterSet = mock(() => ({ where: encounterWhere }));
+    const encounterSet = mock(() => ({ where: mock(async () => undefined) }));
+    const appointmentSet = mock(() => ({ where: mock(async () => undefined) }));
+    const participantSet = mock(() => ({ where: mock(async () => undefined) }));
 
-    const appointmentWhere = mock(async () => undefined);
-    const appointmentSet = mock(() => ({ where: appointmentWhere }));
-
-    let call = 0;
-    const update = mock(() => {
-      call++;
-      return call === 1 ? { set: encounterSet } : { set: appointmentSet };
+    /*
+      Se comparan las tablas por identidad y no por nombre: leer el nombre
+      depende de como Drizzle guarde sus metadatos, que es detalle interno, y
+      una comparacion que falla en silencio devuelve el stub equivocado sin
+      decirlo.
+    */
+    const update = mock((table: unknown) => {
+      if (table === encounter) {
+        return { set: encounterSet };
+      }
+      if (table === encounterParticipant) {
+        return { set: participantSet };
+      }
+      return { set: appointmentSet };
     });
 
-    const select = mock(() => ({
-      from: mock(() => ({
-        where: mock(() => ({
-          limit: mock(async () =>
-            linkedAppointment ? [linkedAppointment] : []
-          ),
+    const select = mock((projection?: unknown) => {
+      // El recuento de diagnosticos principales: `count()` sin `limit`.
+      if (
+        projection &&
+        typeof projection === "object" &&
+        "total" in projection
+      ) {
+        return {
+          from: mock(() => ({
+            where: mock(async () => [
+              { total: options.principalDiagnoses ?? 1 },
+            ]),
+          })),
+        };
+      }
+      return {
+        from: mock((table: unknown) => ({
+          where: mock(() => ({
+            limit: mock(() => {
+              if (table === encounter) {
+                return Promise.resolve([closedEncounter]);
+              }
+              if (table === appointment) {
+                return Promise.resolve(
+                  linkedAppointment ? [linkedAppointment] : []
+                );
+              }
+              return Promise.resolve([]);
+            }),
+          })),
         })),
-      })),
-    }));
+      };
+    });
 
-    return { appointmentSet, encounterSet, select, update };
+    return { appointmentSet, encounterSet, participantSet, select, update };
   }
 
   test("closes an encounter", async () => {
     const closedEncounter = {
       ...encounterRecord,
+      coverageId: "coverage-id",
       endedAt: new Date("2026-04-23T16:00:00.000Z"),
       status: "finished",
     };
@@ -319,7 +369,7 @@ describe("encountersRouter", () => {
 
   test("cerrar la atencion marca la cita como atendida", async () => {
     const { appointmentSet, select, update } = createCloseDb(
-      { ...encounterRecord, status: "finished" },
+      { ...encounterRecord, coverageId: "coverage-id", status: "finished" },
       { id: "appointment-id", status: "arrived" }
     );
     const client = createEncountersClient({ insert: mock(), select, update });
@@ -335,7 +385,7 @@ describe("encountersRouter", () => {
   test("no pisa una cita cancelada al cerrar la atencion", async () => {
     // `cancelled` es estado final: la maquina de estados no deja salir de ahi.
     const { appointmentSet, select, update } = createCloseDb(
-      { ...encounterRecord, status: "finished" },
+      { ...encounterRecord, coverageId: "coverage-id", status: "finished" },
       { id: "appointment-id", status: "cancelled" }
     );
     const client = createEncountersClient({ insert: mock(), select, update });
@@ -350,7 +400,7 @@ describe("encountersRouter", () => {
 
   test("una atencion sin cita se cierra igual", async () => {
     const { appointmentSet, select, update } = createCloseDb(
-      { ...encounterRecord, status: "finished" },
+      { ...encounterRecord, coverageId: "coverage-id", status: "finished" },
       null
     );
     const client = createEncountersClient({ insert: mock(), select, update });

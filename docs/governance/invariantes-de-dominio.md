@@ -115,3 +115,98 @@ error que estas reglas vienen a impedir.
 Endurecer una regla en una base de desarrollo con 29 episodios cuesta casi nada;
 la misma regla en producción con miles de episodios abiertos es un proyecto de
 saneamiento con implicación clínica. La ventana barata es esta y se cierra sola.
+
+---
+
+# Reglas operativas que salieron de aquí
+
+## R-OP-1 · Una red no sustituye a una guardia
+
+Las nueve invariantes de arriba atrapan **después**: el episodio ya está
+cerrado, el paciente en su casa, la atención sin financiador que nadie va a
+poder reconstruir. Una guardia impide **antes**. Se quieren las dos, en ese
+orden.
+
+Cuando una invariante se pone roja, la pregunta no es «¿cómo arreglo estas
+filas?» sino «¿qué camino de código pudo escribirlas, y por qué no tenía
+guardia?».
+
+## R-OP-2 · Una puerta sin guardia produce un síntoma nuevo por cada regla
+
+Si una entidad tiene dos caminos de escritura y solo uno comprueba, cada regla
+que se escriba en el bueno se podrá saltar por el otro. El vocabulario partido
+de la modalidad fue el primer síntoma; el siguiente habría sido otro campo.
+
+Guardias vivas hoy, con su prueba de ruta única en
+`services/encounter-creation.guard.test.ts`:
+
+| entidad | punto único |
+| --- | --- |
+| abrir episodio | `services/encounter-creation.ts` |
+| cerrar episodio | `services/encounter-closing.ts` |
+| citar | `scheduling/extemporaneous-booking.ts`, aplicada en los tres routers |
+
+Auditoría de qué más tiene varias puertas:
+[`auditoria-puertas-de-escritura.md`](auditoria-puertas-de-escritura.md).
+
+## R-OP-3 · Una prueba que no se ha visto fallar es decoración
+
+Toda guardia nueva se comprueba **rompiéndola a propósito** antes de darla por
+buena.
+
+No es ceremonia. Al escribir la guardia de reserva, la comprobación de que el
+router llamaba a `validateBooking` **seguía verde con la llamada renombrada**:
+buscaba el nombre, y la línea del `import` ya lo contiene. Se descubrió
+probándola, y no había otra forma de descubrirlo.
+
+## R-OP-4 · El seed obedece los mismos invariantes que producción
+
+Una base de demostración que nace incumpliendo enseña al equipo que los
+incumplimientos son normales, y es la vía más silenciosa por la que un patrón
+del legado vuelve a entrar.
+
+Tras una siembra limpia, `bun run invariants` debe salir en verde con **cero**
+incumplimientos. Si el seed necesita representar un estado histórico que ningún
+flujo puede producir, lo **declara** en `compliance_exception` con su motivo —
+no lo cuela.
+
+Esto ya cobró una vez: el seed producía 24 episodios cerrados sin financiador, 2
+sin diagnóstico principal y 24 participaciones abiertas. El saneador los
+arreglaba después. Ahora no hay nada que sanear.
+
+## R-OP-5 · Toda ruta de creación que un usuario recorre por pantalla necesita un E2E que pase por la pantalla
+
+`Nueva atención` no podía crear **ninguna** atención: su desplegable de clase
+estaba conectado al catálogo `GrupoServicios` y el servidor valida contra
+`AMB/EMER/IMP/OBSENC`. Cada envío se rechazaba, y nadie lo vio porque el seed y
+la agenda creaban episodios por otros caminos y taparon el hueco.
+
+Un recorrido que llama a la API prueba la API. El camino que recorre una persona
+—con sus desplegables, sus catálogos y sus valores por defecto— solo lo prueba
+algo que pase por ahí.
+
+Estado: [`auditoria-rutas-de-usuario.md`](auditoria-rutas-de-usuario.md).
+
+---
+
+# Deuda con disparador
+
+Una deuda con fecha se aplaza. Una deuda con disparador se paga cuando toca.
+
+## D-OP-1 · Unificar la aplicación de las barreras clínicas · **antes de añadir la siguiente barrera**
+
+`ai/agent.ts` y `routers/medication-orders.ts` llaman las dos a las mismas
+funciones puras —`checkAllergies`, `checkInteractions`, `checkMaxDose`— pero
+**cada una orquesta por su cuenta**: decide qué bloquea, qué avisa y qué escribe
+en las columnas de resultado.
+
+Hoy no hay riesgo: ninguna prescripción se salta las comprobaciones.
+
+**El disparador:** el día que alguien vaya a escribir R—11 —o cualquier barrera
+nueva— primero se unifica la orquestación en un punto único, y después se añade
+la barrera. Añadirla antes la deja aplicada en una puerta y ausente en la otra,
+en silencio.
+
+> Duplicada envejece peor que ausente, porque parece resuelta.
+
+Si estás leyendo esto porque vas a añadir una barrera: este es el aviso.
