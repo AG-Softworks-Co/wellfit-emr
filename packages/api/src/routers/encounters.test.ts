@@ -46,6 +46,7 @@ const encounterRecord = {
   careModality: "presential",
   causeExternalCode: null,
   condicionDestinoCode: null,
+  coverageId: null,
   createdAt: new Date("2026-04-23T00:00:00.000Z"),
   encounterClass: "AMB",
   encounterType: "clinical",

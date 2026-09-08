@@ -10,13 +10,13 @@ import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-
 import {
   dischargeWarnings,
   planDischarge,
   stayDurationMinutes,
   validateDischarge,
 } from "../clinical/discharge";
+import { assertCoverageBeforeClosing } from "../clinical/encounter-coverage";
 import type { Context } from "../context";
 import { listDischargeDestinations } from "../master-data/demographics";
 import { recordAuditEventSafe } from "../security/audit";
@@ -29,6 +29,7 @@ const idSchema = z.string().min(1);
 async function loadEncounterOrThrow(context: Context, id: string) {
   const [row] = await context.db
     .select({
+      coverageId: encounter.coverageId,
       endedAt: encounter.endedAt,
       id: encounter.id,
       patientId: encounter.patientId,
@@ -223,6 +224,18 @@ const dischargeProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
     );
     if (error) {
       throw new ORPCError("CONFLICT", { message: error.message });
+    }
+
+    /*
+      Aqui si es obligatoria la cobertura, y este es el sitio. Al abrir el
+      episodio puede no conocerse —un paciente inconsciente no trae papeles— y
+      exigirla ahi impediria atenderlo. Al cerrar ya se ha tenido toda la
+      atencion para verificarla, y sin ella el episodio no se puede reportar a
+      SUSALUD ni facturar: se quedaria en un limbo que nadie revisa.
+    */
+    const coverageError = assertCoverageBeforeClosing(existing.coverageId);
+    if (coverageError) {
+      throw new ORPCError("CONFLICT", { message: coverageError.message });
     }
 
     if (input.dischargedBy) {

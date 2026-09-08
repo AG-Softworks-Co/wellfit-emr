@@ -1,6 +1,8 @@
 import {
   appointment,
+  coverage,
   encounter,
+  encounterCoveragePeriod,
   encounterParticipant,
   patient,
   practitioner,
@@ -25,10 +27,16 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import {
+  type CoveragePeriod,
+  currentCoveragePeriod,
+  planCoverageChange,
+  validateCoverageChange,
+} from "../clinical/encounter-coverage";
+import {
   ENCOUNTER_CLASSES,
   isEncounterClass,
 } from "../clinical/encounter-transfer";
-import type { Context } from "../context";
+import type { Context, Db } from "../context";
 import { canTransitionAppointment } from "../scheduling/appointment-lifecycle";
 import {
   recordAuditEventSafe,
@@ -60,6 +68,8 @@ const encounterSchema = z.object({
   careModality: z.string(),
   causeExternalCode: z.string().nullable(),
   condicionDestinoCode: z.string().nullable(),
+  /** Financiador del episodio. Nulo mientras no se ha verificado. */
+  coverageId: z.string().nullable(),
   createdAt: z.date(),
   encounterClass: z.string(),
   serviceGroupCode: z.string().nullable(),
@@ -83,6 +93,15 @@ const createEncounterSchema = z.object({
   careModality: nonEmptyStringSchema,
   causeExternalCode: optionalNullableStringSchema,
   condicionDestinoCode: optionalNullableStringSchema,
+  /**
+   * Financiador, si ya se conoce al abrir.
+   *
+   * Opcional a proposito: un paciente que llega inconsciente a urgencias no
+   * trae papeles, y exigirlo aqui impediria abrirle el episodio. Se exige al
+   * cerrar, que es cuando ya se ha tenido toda la atencion para verificarlo y
+   * cuando de verdad hace falta para reportar y facturar.
+   */
+  coverageId: optionalNullableStringSchema,
   encounterClass: nonEmptyStringSchema,
   serviceGroupCode: z.string().min(1).nullable().optional(),
   encounterType: encounterTypeSchema.default("clinical"),
@@ -261,6 +280,22 @@ const createEncounterProcedure = permissionProcedure(
       await validateEncounterRipsFields(context.db, input);
     }
 
+    /*
+      Si viene cobertura, se valida antes de escribir nada. Asignar la poliza de
+      otro paciente no es un error de tecleo cualquiera: facturaria esta
+      atencion contra un tercero.
+    */
+    if (input.coverageId) {
+      await assertCoverageAssignable(context, {
+        coverageId: input.coverageId,
+        encounterEndedAt: null,
+        occurredAt: input.startedAt,
+        patientId: input.patientId,
+        previous: null,
+        reason: null,
+      });
+    }
+
     const [createdEncounter] = await context.db
       .insert(encounter)
       .values({
@@ -275,8 +310,191 @@ const createEncounterProcedure = permissionProcedure(
       });
     }
 
+    // El primer tramo se abre con el episodio: la columna dice la cobertura de
+    // ahora, la tabla dice por donde ha pasado, y las dos tienen que nacer
+    // juntas o la segunda empieza mintiendo.
+    if (input.coverageId) {
+      await context.db.insert(encounterCoveragePeriod).values({
+        coverageId: input.coverageId,
+        encounterId: createdEncounter.id,
+        id: crypto.randomUUID(),
+        recordedBy: context.session.user.id,
+        startedAt: createdEncounter.startedAt,
+      });
+    }
+
     return createdEncounter;
   });
+
+const setCoverageSchema = z.object({
+  coverageId: nonEmptyStringSchema,
+  encounterId: nonEmptyStringSchema,
+  occurredAt: z.coerce.date().optional(),
+  /**
+   * Por que cambia el financiador.
+   *
+   * El esquema acepta la cadena vacia a proposito: si la exigencia viviera
+   * aqui, el rechazo llegaria como «Input validation failed» y quien lo lee no
+   * sabria que le falta. Ademas solo hace falta a partir del segundo tramo —
+   * completar lo que faltaba no es corregir— y eso el esquema no lo sabe.
+   */
+  reason: z.string().default(""),
+});
+
+/**
+ * Asigna o cambia el financiador del episodio.
+ *
+ * Es una operacion propia y no un campo de `update` porque tiene reglas
+ * propias: valida vigencia, pertenencia al paciente, y deja tramo. Escondida
+ * dentro de una actualizacion generica, cambiar de financiador seria
+ * indistinguible de corregir un codigo de finalidad.
+ */
+const setCoverageProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_WRITE)
+  .input(setCoverageSchema)
+  .use(
+    encounterScopedProcedure(
+      PERMISSIONS.ENCOUNTERS_WRITE,
+      (input) => (input as z.infer<typeof setCoverageSchema>).encounterId
+    )
+  )
+  .output(
+    z.object({
+      coverageId: z.string(),
+      encounterId: z.string(),
+      previousCoverageId: z.string().nullable(),
+    })
+  )
+  .handler(async ({ context, input }) => {
+    const [existing] = await context.db
+      .select({
+        endedAt: encounter.endedAt,
+        patientId: encounter.patientId,
+        startedAt: encounter.startedAt,
+        status: encounter.status,
+      })
+      .from(encounter)
+      .where(eq(encounter.id, input.encounterId))
+      .limit(1);
+
+    if (!existing) {
+      throw new ORPCError("NOT_FOUND", { message: "Encounter not found." });
+    }
+
+    const periods = await context.db
+      .select({
+        coverageId: encounterCoveragePeriod.coverageId,
+        endedAt: encounterCoveragePeriod.endedAt,
+        id: encounterCoveragePeriod.id,
+        startedAt: encounterCoveragePeriod.startedAt,
+      })
+      .from(encounterCoveragePeriod)
+      .where(eq(encounterCoveragePeriod.encounterId, input.encounterId));
+
+    const open = currentCoveragePeriod(periods as CoveragePeriod[]) as
+      | (CoveragePeriod & { id: string })
+      | null;
+    const occurredAt = input.occurredAt ?? new Date();
+
+    await assertCoverageAssignable(context, {
+      coverageId: input.coverageId,
+      encounterEndedAt: existing.endedAt,
+      occurredAt,
+      patientId: existing.patientId,
+      previous: open,
+      reason: input.reason,
+    });
+
+    const plan = planCoverageChange({
+      coverageId: input.coverageId,
+      occurredAt,
+      previous: open,
+    });
+
+    await context.db.transaction(async (tx) => {
+      if (plan.closePeriod) {
+        await tx
+          .update(encounterCoveragePeriod)
+          .set({ endedAt: plan.closePeriod.endedAt })
+          .where(eq(encounterCoveragePeriod.id, plan.closePeriod.periodId));
+      }
+
+      await tx.insert(encounterCoveragePeriod).values({
+        coverageId: plan.openPeriod.coverageId,
+        encounterId: input.encounterId,
+        id: crypto.randomUUID(),
+        reason: input.reason.trim() || null,
+        recordedBy: context.session.user.id,
+        startedAt: plan.openPeriod.startedAt,
+      });
+
+      await tx
+        .update(encounter)
+        .set({ coverageId: input.coverageId })
+        .where(eq(encounter.id, input.encounterId));
+    });
+
+    recordAuditEventSafe(context, {
+      actionCode: open
+        ? "clinical.encounter.coverage.changed"
+        : "clinical.encounter.coverage.assigned",
+      encounterId: input.encounterId,
+      entityId: input.coverageId,
+      entityType: "encounter_coverage_period",
+      patientId: existing.patientId,
+      reasonCode: input.reason.trim() || null,
+      resultCode: "success",
+    });
+
+    return {
+      coverageId: input.coverageId,
+      encounterId: input.encounterId,
+      previousCoverageId: open?.coverageId ?? null,
+    };
+  });
+
+/** Carga la cobertura, la valida y traduce el error del dominio a la API. */
+async function assertCoverageAssignable(
+  context: Parameters<typeof recordAuditEventSafe>[0] & { db: Db },
+  params: {
+    coverageId: string;
+    encounterEndedAt: Date | null;
+    occurredAt: Date;
+    patientId: string;
+    previous: CoveragePeriod | null;
+    reason: string | null;
+  }
+): Promise<void> {
+  const [row] = await context.db
+    .select({
+      effectiveFrom: coverage.effectiveFrom,
+      effectiveTo: coverage.effectiveTo,
+      id: coverage.id,
+      patientId: coverage.patientId,
+    })
+    .from(coverage)
+    .where(eq(coverage.id, params.coverageId))
+    .limit(1);
+
+  const error = validateCoverageChange({
+    coverage: row ?? null,
+    encounterEndedAt: params.encounterEndedAt,
+    encounterPatientId: params.patientId,
+    occurredAt: params.occurredAt,
+    previous: params.previous,
+    reason: params.reason,
+  });
+
+  if (!error) {
+    return;
+  }
+
+  // `NOT_FOUND` para lo que no existe; el resto es un conflicto con el estado
+  // actual, no una peticion malformada.
+  throw new ORPCError(
+    error.code === "COVERAGE_NOT_FOUND" ? "NOT_FOUND" : "CONFLICT",
+    { message: error.message }
+  );
+}
 
 const getEncounterProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
   .input(getEncounterSchema)
@@ -370,6 +588,7 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
           careModality: encounter.careModality,
           causeExternalCode: encounter.causeExternalCode,
           condicionDestinoCode: encounter.condicionDestinoCode,
+          coverageId: encounter.coverageId,
           createdAt: encounter.createdAt,
           admissionSource: encounter.admissionSource,
           encounterClass: encounter.encounterClass,
@@ -663,6 +882,7 @@ export interface EncountersRouter extends Record<string, AnyRouter> {
   delete: typeof deleteEncounterProcedure;
   get: typeof getEncounterProcedure;
   list: typeof listEncountersProcedure;
+  setCoverage: typeof setCoverageProcedure;
   timeline: typeof encounterTimelineProcedure;
   update: typeof updateEncounterProcedure;
 }
@@ -670,6 +890,7 @@ export interface EncountersRouter extends Record<string, AnyRouter> {
 export const encountersRouter: EncountersRouter = {
   close: closeEncounterProcedure,
   create: createEncounterProcedure,
+  setCoverage: setCoverageProcedure,
   delete: deleteEncounterProcedure,
   get: getEncounterProcedure,
   list: listEncountersProcedure,

@@ -261,7 +261,126 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       `alergia=${order.allergyCheckStatus} dosis=${order.maxDoseCheckStatus}`
     );
 
-    // ------------------------------- 7. corregir la historia deja rastro (R—07)
+    // ------------------------------------ 7. el financiador del episodio (D-1)
+    /*
+      El episodio nace sin cobertura a proposito: un paciente que llega
+      inconsciente a urgencias no trae papeles, y exigirla al abrir impediria
+      atenderlo. Lo que no puede es cerrarse sin ella — ahi ya se ha tenido toda
+      la atencion para verificarla, y sin financiador el episodio no se reporta
+      ni se factura.
+    */
+    await scenario.expectRejected(
+      "no se cierra un episodio sin financiador",
+      "CONFLICT",
+      () =>
+        physician.rpc("discharge/discharge", {
+          destinationCode: "DOMICILIO",
+          encounterId: encounter.id,
+          note: "Intento de alta sin cobertura asignada.",
+        }),
+      "financiador"
+    );
+
+    const { items: payers } = await admin.rpc<{ items: { id: string }[] }>(
+      "payers/list",
+      { limit: 2, offset: 0 }
+    );
+
+    const coverage = await admin.rpc<Created>("coverage/create", {
+      affiliateType: "titular",
+      effectiveFrom: new Date(Date.now() - 365 * 86_400_000).toISOString(),
+      patientId,
+      payerId: payers[0]?.id ?? "",
+    });
+
+    /*
+      La cobertura de otro paciente no es un error de tecleo cualquiera:
+      facturaria esta atencion contra la poliza de un tercero.
+    */
+    const { patients: others } = await admin.rpc<{
+      patients: { id: string }[];
+    }>("patients/list", { limit: 5, offset: 0 });
+    // Se descarta el propio paciente del recorrido: `patients/list` ordena por
+    // creacion descendente, asi que el primero **es** el que acaba de crearse y
+    // la comprobacion habria pasado en verde sin probar nada.
+    const strangerId = others.find((row) => row.id !== patientId)?.id ?? "";
+    const otherCoverage = await admin.rpc<Created>("coverage/create", {
+      affiliateType: "titular",
+      effectiveFrom: new Date(Date.now() - 365 * 86_400_000).toISOString(),
+      patientId: strangerId,
+      payerId: payers[0]?.id ?? "",
+    });
+
+    await scenario.expectRejected(
+      "la cobertura de otro paciente se rechaza",
+      "CONFLICT",
+      () =>
+        physician.rpc("encounters/setCoverage", {
+          coverageId: otherCoverage.id,
+          encounterId: encounter.id,
+          reason: "Intento de asignar la póliza de un tercero.",
+        }),
+      "otro paciente"
+    );
+
+    const assigned = await physician.rpc<{ previousCoverageId: string | null }>(
+      "encounters/setCoverage",
+      { coverageId: coverage.id, encounterId: encounter.id }
+    );
+    scenario.record(
+      "se asigna el financiador, y la primera vez no exige motivo",
+      assigned.previousCoverageId === null,
+      // Completar lo que faltaba no es corregir: pedir motivo para rellenar un
+      // hueco convierte el campo en tramite.
+      "primer tramo de cobertura"
+    );
+
+    // Cambiarla sí exige motivo: ahí sí se está corrigiendo algo que constaba.
+    const second = await admin.rpc<Created>("coverage/create", {
+      affiliateType: "titular",
+      effectiveFrom: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+      patientId,
+      payerId: payers[1]?.id ?? payers[0]?.id ?? "",
+    });
+
+    await scenario.expectRejected(
+      "cambiar de financiador sin motivo se rechaza",
+      "CONFLICT",
+      () =>
+        physician.rpc("encounters/setCoverage", {
+          coverageId: second.id,
+          encounterId: encounter.id,
+        }),
+      "por qué cambia"
+    );
+
+    const changed = await physician.rpc<{ previousCoverageId: string | null }>(
+      "encounters/setCoverage",
+      {
+        coverageId: second.id,
+        encounterId: encounter.id,
+        reason: "La EPS rechazó la afiliación; la atención pasa al SIS.",
+      }
+    );
+    scenario.record(
+      "el cambio deja constancia de cuál era la anterior",
+      changed.previousCoverageId === coverage.id,
+      // Sin esto, lo prestado bajo la primera cobertura quedaria facturado
+      // contra la segunda, y eso no se recalcula despues.
+      "el tramo anterior queda cerrado, no borrado"
+    );
+
+    const withCoverage = await physician.rpc<{ coverageId: string | null }>(
+      "encounters/get",
+      { id: encounter.id }
+    );
+    scenario.record(
+      "el episodio queda anclado a un financiador explícito",
+      withCoverage.coverageId === second.id,
+      "ya no se infiere del paciente"
+    );
+
+    // ------------------------------- 8. corregir la historia deja rastro (R—07)
     await scenario.expectRejected(
       "corregir un diagnóstico sin motivo se rechaza",
       "BAD_REQUEST",
@@ -305,7 +424,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       "hash encadenado"
     );
 
-    // ------------------------------------------------------------- 8. el alta
+    // ------------------------------------------------------------- 9. el alta
     /*
       R—03: un alta a referencia sin referencia registrada deja al paciente
       derivado a ninguna parte. El sistema lo impide y el mensaje explica la
@@ -361,7 +480,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       `estado ${closed.status}`
     );
 
-    // -------------------------------------------------------- 9. la auditoría
+    // ------------------------------------------------------- 10. la auditoría
     const auditor = await signIn("auditor@ibt-his.local");
     const audit = await auditor.rpc<{
       items: { actionCode: string; entityType: string }[];
@@ -378,7 +497,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       audit.items.some((event) => event.actionCode.includes("discharge")),
       audit.items.map((event) => event.actionCode).join(", ")
     );
-    // ------------------------------------- 10. la historia no se puede borrar
+    // ------------------------------------- 11. la historia no se puede borrar
     /*
       R—07 llevado hasta el final: borrar al paciente se llevaria por delante
       todo lo escrito sobre el, que es la forma mas completa de mutar un

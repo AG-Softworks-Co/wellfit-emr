@@ -247,6 +247,26 @@ export async function runCensusBedsScenario(): Promise<Scenario> {
     );
 
     // ------------------------------------------------ 5. el alta suelta la cama
+    /*
+      El alta exige financiador (D-1) y este episodio nacio sin el, como nace
+      cualquier ingreso de urgencias. Se asigna aqui, que es lo que hace
+      admision en la practica antes de cerrar.
+    */
+    const { items: payers } = await admin.rpc<{ items: { id: string }[] }>(
+      "payers/list",
+      { limit: 1, offset: 0 }
+    );
+    const coverage = await admin.rpc<Created>("coverage/create", {
+      affiliateType: "titular",
+      effectiveFrom: new Date(Date.now() - 365 * 86_400_000).toISOString(),
+      patientId: patients[0]?.id ?? "",
+      payerId: payers[0]?.id ?? "",
+    });
+    await physician.rpc("encounters/setCoverage", {
+      coverageId: coverage.id,
+      encounterId: first,
+    });
+
     const discharged = await physician.rpc<{ freedBed: boolean }>(
       "discharge/discharge",
       {

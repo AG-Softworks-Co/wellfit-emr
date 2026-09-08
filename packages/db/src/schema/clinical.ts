@@ -289,6 +289,56 @@ export const location = sqliteTable(
  * Es tambien la materia prima de «tiempo hasta paciente en cama» y de la
  * prediccion de estancia: ambas necesitan la linea de tiempo real.
  */
+/**
+ * Historial de cobertura del episodio.
+ *
+ * La cobertura puede cambiar durante una hospitalización —se verifica el SIS a
+ * los dos días, se rechaza la EPS, el paciente pasa a particular— y lo que se
+ * facturó bajo cada una no se puede recalcular después. Se modela como tramos,
+ * exactamente igual que la ubicación: la columna del episodio dice dónde está
+ * ahora, y esta tabla dice por dónde ha pasado.
+ *
+ * Cambiar de cobertura **nunca cierra el episodio** ni abre otro. Es la misma
+ * frontera que protege R—02 para el traslado: un cambio administrativo no
+ * fragmenta la atención.
+ */
+export const encounterCoveragePeriod = sqliteTable(
+  "encounter_coverage_period",
+  {
+    id: text("id").primaryKey(),
+    encounterId: text("encounter_id")
+      .notNull()
+      .references(() => encounter.id, { onDelete: "cascade" }),
+    coverageId: text("coverage_id")
+      .notNull()
+      .references(() => coverage.id),
+    startedAt: requiredTimestamp("started_at"),
+    /** Nulo mientras es la cobertura vigente: es el tramo abierto. */
+    endedAt: timestamp("ended_at"),
+    /**
+     * Por qué cambió. Obligatorio a partir del segundo tramo.
+     *
+     * Un cambio de financiador sin motivo es indistinguible de un error de
+     * registro, y quien concilie la facturación un mes después no tiene forma
+     * de saber cuál de los dos fue.
+     */
+    reason: text("reason"),
+    recordedBy: text("recorded_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("encounter_coverage_period_idx").on(
+      table.encounterId,
+      table.startedAt
+    ),
+    // El tramo abierto de un episodio se busca en cada lectura de la cobertura
+    // vigente; sin este indice seria un recorrido de tabla por consulta.
+    index("encounter_coverage_open_idx").on(table.encounterId, table.endedAt),
+  ]
+);
+
 export const encounterLocation = sqliteTable(
   "encounter_location",
   {
@@ -731,10 +781,31 @@ export const encounter = sqliteTable(
     dischargeNote: text("discharge_note"),
     dischargedBy: text("discharged_by"),
     vidaCode: text("vida_code"),
+    /**
+     * Cobertura vigente del episodio: quien lo paga.
+     *
+     * Antes se infería del paciente, y un paciente con dos coberturas producía
+     * un episodio ambiguo: el reporte a SUSALUD, el FUA y la factura elegían
+     * cada uno por su cuenta. Es el mismo acoplamiento implícito que el legacy
+     * —información que cuelga del episodio colgando de otro sitio— y por eso
+     * pasa a ser una referencia explícita.
+     *
+     * **Nullable a propósito, y no por comodidad.** Un paciente que llega
+     * inconsciente a urgencias no tiene cobertura verificada; una `NOT NULL`
+     * aquí impediría abrirle el episodio. Una regla de datos no puede impedir
+     * atender, igual que no puede impedir despachar. La exigencia vive donde de
+     * verdad importa: no se cierra un episodio sin cobertura, y sin ella no se
+     * reporta.
+     *
+     * El histórico de cambios vive en `encounter_coverage_period`, igual que el
+     * de ubicación: esta columna es el tramo vigente.
+     */
+    coverageId: text("coverage_id").references(() => coverage.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
+    index("encounter_coverage_idx").on(table.coverageId),
     index("encounter_patient_started_idx").on(table.patientId, table.startedAt),
     index("encounter_site_started_idx").on(table.siteId, table.startedAt),
     index("encounter_type_idx").on(table.encounterType),
