@@ -10,6 +10,7 @@ import {
 } from "./access-context";
 import { recordAuthorizationDenied } from "./audit";
 import {
+  actorIsPatientPortalOnly,
   loadPatientCareSiteLinks,
   type PatientListScopeFilter,
   patientMatchesActorHorizontalScope,
@@ -275,6 +276,33 @@ export function requireAdminPermission(
   return requirePermission(context, permission);
 }
 
+/**
+ * Cierra la puerta a las cuentas de portal.
+ *
+ * `requirePatientAccess` ya lo hacia por su cuenta —consulta el alcance
+ * horizontal, que devuelve `false` para el portal— pero era **la unica** ruta
+ * que lo hacia. Listar pacientes y abrir una atencion pasaban por el alcance por
+ * sede, y como el usuario de portal esta ligado a una sede, los dos le
+ * respondian con datos: los diez pacientes de la sede y la atencion completa de
+ * cualquiera de ellos.
+ *
+ * La regla vive ahora en un sitio y se aplica en los tres. Deja acta como
+ * cualquier otra denegacion, para que un intento quede registrado y no solo
+ * rechazado.
+ */
+function assertNotPatientPortalOnly(
+  context: Context,
+  actor: ActorAccessContext,
+  permission: Permission
+): void {
+  if (!actorIsPatientPortalOnly(actor)) {
+    return;
+  }
+  throwAccessDenied(context, permission, {
+    reasonCode: "patient_portal_no_titular_binding",
+  });
+}
+
 export async function requirePatientAccess(
   context: Context,
   patientId: string,
@@ -330,6 +358,7 @@ export async function requirePatientListScope(
   const actor = await requireActor(context);
   const patientPermission = PERMISSIONS.PATIENTS_READ;
   enforcePermission(context, actor, patientPermission);
+  assertNotPatientPortalOnly(context, actor, patientPermission);
 
   const filter = resolvePatientListScopeFilter(actor, input.siteId);
 
@@ -427,6 +456,7 @@ export async function requireEncounterAccess(
   action: AccessAction
 ): Promise<ActorAccessContext> {
   const actor = await requireActor(context);
+  assertNotPatientPortalOnly(context, actor, PERMISSIONS.ENCOUNTERS_READ);
 
   const [row] = await context.db
     .select({

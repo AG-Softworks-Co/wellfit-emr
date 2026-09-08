@@ -207,6 +207,16 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 
 ## Cambios recientes
 
+### 2026-09-08 — Portal del paciente y RIPS: dos puertas, una abierta de más
+
+- **Defecto real: la cuenta de portal veía la historia clínica de la sede entera.** Listaba los diez pacientes con nombre, documento y fecha de nacimiento, y abría la atención completa de cualquiera de ellos. Encontrado escribiendo el recorrido, no leyendo el código.
+- **La causa: el usuario de portal está ligado a una sede, igual que el personal**, porque la tabla de roles es la misma. Cualquier alcance por sede lo trataba como si trabajara allí. `patientMatchesActorHorizontalScope` ya devolvía `false` para el portal — pero era **la única** ruta que lo consultaba; `requirePatientListScope` y `requireEncounterAccess` iban por el alcance de sede y le respondían con datos.
+- **La regla vive ahora en un sitio y se aplica en los tres** (`assertNotPatientPortalOnly`), y deja acta como cualquier otra denegación: un intento registrado, no solo rechazado.
+- **Lo que falta para que el portal sirva no es aflojar el alcance, es el vínculo titular**: nada dice todavía que esta cuenta *es* este paciente. Mientras no exista, no alcanzar a nadie es la única postura defendible — y el recorrido la ejercita, así que se pondrá rojo el día en que alguien la afloje porque «el portal no muestra nada». `R-SEC-011` baja a **Bajo** en mecanismo y sigue abierto de producto.
+- **RIPS: el recorrido dice en voz alta que la pila no es peruana.** Comprueba que `CatalogoCUMs` sigue trayendo sus 165.949 entradas desde `fevrips.sispro.gov.co`, para que nadie despliegue esto creyendo que el padrón peruano ya está dentro. No es un hallazgo nuevo: está declarado en `GAP-REP-001`. Es una comprobación **contra el olvido**.
+- **Lo que sí defiende de RIPS es el mecanismo, no la conformidad**: no se valida lo que no se ha generado, generar exige segundo factor, crear una exportación no es un permiso clínico —quien la genera manda datos de pacientes fuera de la institución— y leer un catálogo de códigos **no** es exportarlo, porque si lo fuera la barrera se volvería un estorbo diario y alguien acabaría repartiendo el permiso.
+- **1.132 pruebas y 280 comprobaciones E2E en veintiún recorridos.**
+
 ### 2026-09-08 — Avisos al personal: la campana que se apaga sola
 
 - **La bandeja de traspasos existía y nadie sabía que tenía algo dentro.** Quien recibe no vive con la pantalla de «Traspasos recibidos» abierta, así que un traspaso entregado era un texto correcto, completo y **que nadie iba a leer**. Ese era el agujero: no en el traspaso, sino entre entregarlo y que alguien se entere.
@@ -216,7 +226,7 @@ Principios clave: código accesible, performante, type-safe y explícito. `const
 - **La campana vive en la barra superior**, así que acompaña al usuario por todo el sistema en vez de esperarlo en una pantalla. «Abrir» lleva directo a la bandeja del servicio correcto, no a una lista genérica donde haya que buscar.
 - **Defecto encontrado al construirla: `getMyAccess` no devolvía la sede del usuario.** La campana no puede preguntar «¿qué hay para mí?» sin saber dónde está. Se añadió al contexto de acceso, que es donde vive el resto del alcance, y sirve para más pantallas que esta.
 - **Defecto encontrado al cerrar el ciclo en pantalla: la campana no se apagaba al aceptar.** La bandeja se vaciaba y el contador seguía marcando uno, porque aceptar el traspaso no invalidaba la consulta de avisos. Es exactamente el fallo que convierte un aviso en ruido: si el contador miente una vez, se deja de mirar. Corregido y comprobado en la pantalla — se apaga al instante.
-- **1.128 pruebas y 259 comprobaciones E2E en diecinueve recorridos**, corridas tres veces. El residuo de una vuelta está **medido y declarado** en `MONOREPO_LOCAL_BOOT.md`: +9 citas (ocho canceladas, una completada), −1 cupo libre, +4 tramos de estancia, +1 traspaso y +1 aviso resuelto. Todo lo demás vuelve a su cuenta.
+- **1.132 pruebas y 280 comprobaciones E2E en veintiún recorridos**, corridas varias veces. El residuo de una vuelta está **medido y declarado** en `MONOREPO_LOCAL_BOOT.md`: +9 citas (ocho canceladas, una completada), −1 cupo libre, +4 tramos de estancia, +1 traspaso y +1 aviso resuelto. Todo lo demás vuelve a su cuenta.
 - **Corregida una afirmación del propio documento de arranque**: decía que los cupos volvían siempre a su cuenta inicial y ya no era cierto. El recorrido de la consola **completa** una cita para probar que el sello de llegada sobrevive a la atención, y una visita completada consume su cupo — como en la vida real. Se declara como lo que es en vez de cancelar una visita que sí ocurrió.
 
 ### 2026-09-08 — La pantalla del traspaso

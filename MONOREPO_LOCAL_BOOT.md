@@ -198,7 +198,7 @@ Exit code is non-zero if any check fails, so it works as a gate and not only as
 a report. Walkthroughs live in `packages/api/src/e2e/`. Add one by exporting a
 scenario and registering it in `run.ts`. Point them elsewhere with `E2E_API_URL`.
 
-Nineteen walkthroughs, **259 checks** as of this guide. **Every declared invariant
+Twenty-one walkthroughs, **280 checks** as of this guide. **Every declared invariant
 — R—01 through R—10 — is now exercised against the real stack**, not only by
 tests that substitute the database or the context:
 
@@ -222,6 +222,8 @@ tests that substitute the database or the context:
 | `agenda-day-console` | Working one site's day from one screen: the **arrival stamp** (the status said «in the waiting room» but not since when, so nobody could tell who had been waiting half an hour), the **reason** a slot is blocked (a lunch break an emergency may interrupt is not an institutional training), and **finding the next free slot** by specialty and duration without a fixed date — the question that comes in by phone |
 | `agenda-holidays-recurring` | The blocks created in bulk: **national holidays** (sixteen a year in Peru, several of them movable) and **recurring blocks** («clinical meeting every Friday»). Defends that the slot really leaves the counter, that applying twice duplicates nothing, and that the whole series can be undone at once |
 | `care-handoff` | Handing over responsibility between services. The transfer moves the bed; the handoff moves **the responsibility and what the receiving team needs to know**. Four things make it worth having: it does **not block the transfer** (a critical patient does not wait for someone to finish typing), it **moves and closes nothing** (it is information about a change that already happened, not a second way to transfer), **someone else accepts it** (a handoff you accept yourself only records two keystrokes), and it **reaches the receiving service's inbox** — plus the staff alert that fires with it and, crucially, **switches off when the handoff is accepted, not when someone clicks «seen»** |
+| `patient-portal` | That the door is **shut**. The `patient_portal` role has read permissions but there is no titular binding yet — nothing says which patient this account is — so «can read patients» would mean «can read *any* patient». The walkthrough proves it reaches nobody, and would go red the day someone loosens the scope because the portal shows nothing |
+| `rips-export` | RIPS is **Colombian regulation** and this walkthrough says so out loud, asserting the CUM catalog still comes from `fevrips.sispro.gov.co` so nobody deploys thinking the Peruvian padrón is already in. What it defends is not conformance but the mechanism: no validating what was never generated, exporting needs a second factor and is not a clinical permission, and reading a code catalog is not exporting one |
 | `access-boundaries` | Deny-by-default: no session, wrong role, anti-enumeration, list scope |
 
 R—07 (immutable, auditable records) is exercised inside `clinical-journey`:
@@ -255,7 +257,7 @@ The one delta worth watching is the free slot. One per run out of ~6.900 is
 harmless for a long time, but it is **erosion, not noise**: if this guide ever
 says the agenda is exhausted, this is where it went.
 
-Two consecutive runs give 259/259.
+Two consecutive runs give 280/280.
 
 **Assert the reason, not just the rejection.** `expectRejected` takes an
 optional expected message. Without it a malformed call gets rejected by the

@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import type { ActorAccessContext } from "./access-context";
 import type { PatientCareSiteLink } from "./patient-horizontal-scope";
-import { patientMatchesActorHorizontalScope } from "./patient-horizontal-scope";
+import {
+  actorIsPatientPortalOnly,
+  patientMatchesActorHorizontalScope,
+} from "./patient-horizontal-scope";
 import { CLINICAL_ROLES } from "./permissions";
 
 const ORG = "org-1";
@@ -117,5 +120,58 @@ describe("patientMatchesActorHorizontalScope", () => {
         patientMatchesActorHorizontalScope(orgWide(null), [linkAt(SITE_A)])
       ).toBe(false);
     });
+  });
+});
+
+describe("actorIsPatientPortalOnly", () => {
+  test("una cuenta de portal ligada a una sede sigue siendo de portal", () => {
+    /*
+      Es el caso que causo la fuga: el usuario de portal esta ligado a una sede
+      —la tabla de roles es la misma que la del personal— y cualquier alcance
+      por sede lo trataba como si trabajara alli. Veia los diez pacientes de la
+      sede y la atencion completa de cualquiera.
+    */
+    expect(
+      actorIsPatientPortalOnly(
+        actor({
+          clinicalRoleCodes: [CLINICAL_ROLES.PATIENT_PORTAL],
+          siteScope: { kind: "sites", siteIds: [SITE_A] },
+        })
+      )
+    ).toBe(true);
+  });
+
+  test("quien además tiene un rol asistencial no es solo portal", () => {
+    // Un profesional que también usa el portal como paciente conserva su
+    // alcance clínico: la regla cierra la puerta al portal puro, no a quien
+    // trabaja aquí.
+    expect(
+      actorIsPatientPortalOnly(
+        actor({
+          clinicalRoleCodes: [
+            CLINICAL_ROLES.PATIENT_PORTAL,
+            CLINICAL_ROLES.PHYSICIAN,
+          ],
+        })
+      )
+    ).toBe(false);
+  });
+
+  test("sin ningún rol clínico no se considera portal", () => {
+    // Ausencia de roles no es lo mismo que el rol de portal, y confundirlos
+    // haria que un actor sin configurar recibiera un mensaje que no le toca.
+    expect(actorIsPatientPortalOnly(actor({ clinicalRoleCodes: [] }))).toBe(
+      false
+    );
+  });
+
+  test("y no alcanza a ningún paciente, tenga o no vínculos de sede", () => {
+    const portal = actor({
+      clinicalRoleCodes: [CLINICAL_ROLES.PATIENT_PORTAL],
+    });
+    expect(patientMatchesActorHorizontalScope(portal, [])).toBe(false);
+    expect(patientMatchesActorHorizontalScope(portal, [linkAt(SITE_A)])).toBe(
+      false
+    );
   });
 });

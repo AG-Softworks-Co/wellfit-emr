@@ -18,6 +18,8 @@ import { runEncounterTransferScenario } from "./encounter-transfer.e2e";
 import { runInteractionCheckScenario } from "./interaction-check.e2e";
 import { runMaxDoseCheckScenario } from "./max-dose-check.e2e";
 import { runMedicationDispenseScenario } from "./medication-dispense.e2e";
+import { runPatientPortalScenario } from "./patient-portal.e2e";
+import { runRipsExportScenario } from "./rips-export.e2e";
 
 /**
  * Ejecuta los recorridos E2E contra la pila local levantada.
@@ -54,6 +56,8 @@ const scenarios: (() => Promise<Scenario>)[] = [
   runMaxDoseCheckScenario,
   // Los limites de acceso van al final: no dependen de nada y ensucian menos.
   runAccessBoundariesScenario,
+  runPatientPortalScenario,
+  runRipsExportScenario,
 ];
 
 let failures = 0;

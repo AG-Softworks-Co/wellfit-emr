@@ -26,7 +26,20 @@ function actorCanAccessSiteLocal(
   return actor.siteScope.siteIds.includes(siteId);
 }
 
-/** True when the actor's only clinical role is `patient_portal` (no titular binding yet). */
+/**
+ * True when the actor's only clinical role is `patient_portal`.
+ *
+ * Un usuario de portal **esta ligado a una sede**, igual que el personal, porque
+ * la tabla de roles es la misma. Eso hace que cualquier alcance por sede lo
+ * trate como si trabajara alli: veria a todos los pacientes atendidos en esa
+ * sede y todas sus atenciones. No es un matiz — es la historia clinica de la
+ * institucion entera.
+ *
+ * Lo que falta para que el portal sirva no es aflojar el alcance, es el
+ * **vinculo titular**: nada dice todavia que este usuario *es* este paciente.
+ * Mientras no exista, la unica postura defendible es que no alcance a nadie, y
+ * esta funcion es la que lo decide. Ver `R-SEC-011`.
+ */
 export function actorIsPatientPortalOnly(actor: ActorAccessContext): boolean {
   return (
     actor.clinicalRoleCodes.length > 0 &&
@@ -35,6 +48,10 @@ export function actorIsPatientPortalOnly(actor: ActorAccessContext): boolean {
     )
   );
 }
+
+/** Lo que se responde cuando el portal intenta alcanzar datos clinicos. */
+export const PATIENT_PORTAL_CLOSED_MESSAGE =
+  "El portal del paciente todavía no expone acceso a historia clínica: falta el vínculo que diga a qué paciente corresponde esta cuenta.";
 
 /**
  * Whether a patient is reachable for the actor via encounter/appointment sites.
