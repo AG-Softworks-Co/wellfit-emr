@@ -10,10 +10,12 @@ que espera la firma de un farmacéutico y otro que espera media hora de código 
 son el mismo tipo de pendiente, y mezclarlos hace que el primero parezca trabajo
 atrasado cuando no lo es.
 
-Estado del sistema hoy: **1.221 pruebas en verde**, 296 comprobaciones E2E, 10
-recorridos por pantalla, las diez invariantes clínicas verificadas bajo ataque
-por la API, **nueve invariantes de dominio** ejecutables contra cualquier base, y
-cadena de auditoría con hash encadenado.
+Estado del sistema hoy: **1.221 pruebas en verde**, 296 comprobaciones E2E en 21
+recorridos, **10 comprobaciones por pantalla en 2 pantallas**, las diez
+invariantes clínicas verificadas bajo ataque por la API, **nueve invariantes de
+dominio** ejecutables contra cualquier base, y cadena de auditoría con hash
+encadenado. El detalle de qué sostiene cada cifra está en
+[`../estado-del-sistema.md`](../estado-del-sistema.md).
 
 ---
 
@@ -55,24 +57,43 @@ listado de fármacos por el peruano (petitorio DIGEMID), no la barrera clínica.
 |---|-----------|-----------------|-------|
 | 1 | ~~**Recodificar las alergias en texto libre**~~ | Hecho. `allergy-coding.ts` propone grupos ATC y la pantalla ofrece recodificar con motivo obligatorio y revisión encadenada; lo que no es un fármaco se reclasifica en vez de forzarse. Lo que queda **no es ingeniería**: alguien tiene que revisar las alergias antiguas una por una, que es un trabajo clínico | — |
 | 2 | **Posología estructurada en las recetas anteriores** | Las 95 prescripciones previas guardan «1 tableta», que no se puede sumar, y quedan marcadas `unverifiable` con su motivo. Recodificarlas es lo que haría comprobable el historial, no solo lo nuevo | Medio |
-| 3 | ~~**Cobertura E2E de lo que sigue sin recorrido**~~ | Hecho. Veintiún recorridos y 296 comprobaciones, incluidos RIPS y el portal del paciente. Lo que queda es otra cosa: **cobertura por pantalla**, que hoy son 3 rutas de las 65 vistas — y sin ella un formulario puede estar roto sin que nada lo diga, como pasó con «Nueva atención». Ver [`auditoria-rutas-de-usuario.md`](auditoria-rutas-de-usuario.md) | Medio |
+| 3 | ~~**Cobertura E2E de lo que sigue sin recorrido**~~ | Hecho. Veintiún recorridos y 296 comprobaciones, incluidos RIPS y el portal del paciente. Lo que queda es otra cosa: **cobertura por pantalla**, que hoy son **2 pantallas de 65** — y sin ella un formulario puede estar roto sin que nada lo diga, como pasó con «Nueva atención». Ver [`auditoria-rutas-de-usuario.md`](auditoria-rutas-de-usuario.md) | Medio |
 | 3b | **Anulación por error de registro** | Una cita creada con el paciente equivocado solo se puede *cancelar*, y eso deja una «cita cancelada» en la historia de alguien que nunca la tuvo: un contacto con el hospital que no ocurrió. Hace falta un estado propio, no un `delete` —R—07 lo prohíbe—. Se vuelve más probable ahora que existe el registro fuera de parrilla, que se teclea deprisa en mostrador | Bajo |
 | 3c | **Unificar la aplicación de las barreras clínicas (D-OP-1)** | El agente de IA y el router llaman a las mismas funciones puras pero orquestan por separado. Hoy no hay riesgo. **Disparador, no fecha:** se unifica antes de añadir la siguiente barrera, porque añadirla antes la dejaría aplicada en una puerta y ausente en la otra | Bajo |
+| 3d | **Routers sin recorrido propio** | `referrals`, `notifications`, `aiGovernance`, `practitionerRoles`, `incapacityCertificates`, `ihceBundles`, `retentionRecords`, `patientCopyRequests` y `attachments` funcionan pero ninguna prueba los ejerce de punta a punta. No es lo mismo que la fila 3: allí falta la pantalla, aquí falta también la API | Medio |
 | 4 | **Los avisos que nadie envía** | `resolveTransport()` devuelve `null` y los trabajos `close-no-shows` y `dispatch-notifications` no están programados. La agenda promete avisar al paciente y no avisa nadie | Bajo el código, alta la decisión: falta proveedor y credenciales |
 
 ---
 
 ## 3. Deuda de seguridad conocida
 
-Del registro de riesgos, lo que sigue en residual **medio o alto**:
+**Revisado contra el código el 8 de septiembre de 2026.** Tres de los cuatro
+puntos que este documento listaba como abiertos estaban cerrados hacía tiempo:
+la deuda seguía escrita aquí después de haberse pagado, que es tan engañoso como
+lo contrario. Lo que sigue abierto:
 
-- `R-SEC-011` **Alto** — portal del paciente sin endpoints de titular dedicados.
-  La matriz le niega `clinical_records.*`, que es una negativa, no una solución.
-- `R-SEC-001` / `R-SEC-010` **Medio** — `requirePatientAccess` no filtra por sede
-  ni organización. Los encuentros sí (`enforceSiteAccess`).
-- `R-SEC-002` / `R-SEC-012` **Medio** — los permisos de la base no se sincronizan
-  desde `permissions.ts`, que es la fuente de verdad.
-- `R-SEC-008` **Medio** si el proxy queda mal configurado en despliegue.
+- `R-SEC-008` **Medio solo si el despliegue lo estropea** — `TRUST_PROXY` es
+  explícito y por defecto `false`. Detrás de un proxy mal configurado, la IP que
+  llega a la auditoría es la del proxy. No es código: es una comprobación de
+  despliegue, y va al plan como tal.
+- `R-SEC-011` **Bajo técnicamente, abierto de producto** — el portal del
+  paciente ya no lee expedientes ajenos: `assertNotPatientPortalOnly` se aplica
+  en `requirePatientListScope` y en `requireEncounterAccess`, no solo en
+  `requirePatientAccess`, y `patient-portal.e2e.ts` lo ejerce con 11
+  comprobaciones. Lo que sigue faltando **no es una barrera sino una función**:
+  no hay vínculo titular↔paciente, así que el portal no muestra nada. Que no
+  muestre nada es la postura correcta mientras no exista ese vínculo.
+
+### Lo que se cerró y este documento seguía dando por abierto
+
+| Punto | Decía | Está |
+|---|---|---|
+| `R-SEC-001` / `R-SEC-010` | «`requirePatientAccess` no filtra por sede ni organización» | Cerrado. Filtra: `loadPatientCareSiteLinks` + `patientMatchesActorHorizontalScope`, en su módulo propio `security/patient-horizontal-scope.ts` con pruebas dedicadas |
+| `R-SEC-002` / `R-SEC-012` | «los permisos de la base no se sincronizan desde `permissions.ts`» | Cerrado. `syncRbacMatrix` es la sincronización, la ejecutan `bun run sync-rbac`, el arranque (`bootstrap`) y la siembra (`seed.ts`) |
+
+**El registro de riesgos tenía lo mismo desactualizado** y se corrigió en la
+misma pasada. Que dos documentos repitan un pendiente ya pagado hace que se
+planifique trabajo que no existe.
 
 ---
 
