@@ -82,18 +82,34 @@ describe("interconsultationsRouter", () => {
     expect(insert).toHaveBeenCalled();
   });
 
-  test("lists interconsultations with pagination", async () => {
-    const offset = mock(async () => [interconsultationRecord]);
+      /*
+      La consulta une con `patient` para que la fila diga de quien es. El
+      simulacro distingue las dos consultas por su proyeccion: la del conteo
+      pide `{ value }` y no une nada.
+    */
+test("lists interconsultations with pagination", async () => {
+    const offset = mock(async () => [
+      {
+        firstName: "Rosa",
+        lastName1: "Quispe",
+        lastName2: null,
+        middleName: null,
+        row: interconsultationRecord,
+      },
+    ]);
     const limit = mock(() => ({ offset }));
     const orderBy = mock(() => ({ limit }));
     const where = mock(() => ({ orderBy }));
-    const from = mock(() => ({ where }));
+    /* Dos uniones: la interconsulta cuelga de la atencion, y el paciente de esta. */
+    const joinPatient = mock(() => ({ where }));
+    const joinEncounter = mock(() => ({ leftJoin: joinPatient }));
+    const from = mock(() => ({ leftJoin: joinEncounter }));
 
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
+    const select = mock((projection?: Record<string, unknown>) => {
+      if (projection && "value" in projection) {
         return { from: totalFrom };
       }
       return { from };
@@ -113,7 +129,7 @@ describe("interconsultationsRouter", () => {
     });
 
     expect(result).toEqual({
-      items: [interconsultationRecord],
+      items: [{ ...interconsultationRecord, patientName: "Rosa Quispe" }],
       limit: 10,
       offset: 0,
       total: 1,

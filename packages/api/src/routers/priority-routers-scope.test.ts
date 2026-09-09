@@ -67,8 +67,16 @@ function createListDb(rows: unknown[], total = rows.length): Context["db"] {
   const limit = mock(() => ({ offset }));
   const orderBy = mock(() => ({ limit }));
   const listWhere = mock(() => ({ orderBy }));
-  const listLeftJoin = mock(() => ({ where: listWhere }));
-  const listFrom = mock(() => ({ where: listWhere, leftJoin: listLeftJoin }));
+  /*
+    Algunas listas unen una vez —el paciente— y otras dos: la interconsulta
+    cuelga de la atencion, y el paciente de esta. El simulacro permite encadenar
+    tantas uniones como haga falta.
+  */
+  const listLeftJoin: ReturnType<typeof mock> = mock(() => ({
+    leftJoin: listLeftJoin,
+    where: listWhere,
+  }));
+  const listFrom = mock(() => ({ leftJoin: listLeftJoin, where: listWhere }));
 
   const totalWhere = mock(async () => [{ value: total }]);
   const totalFrom = mock(() => ({ where: totalWhere }));

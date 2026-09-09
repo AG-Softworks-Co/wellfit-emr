@@ -125,18 +125,32 @@ describe("incapacityCertificatesRouter", () => {
     }
   });
 
-  test("lists incapacity certificates with pagination", async () => {
-    const offset = mock(async () => [incapacityRecord]);
+      /*
+      La consulta une con `patient` para que la fila diga de quien es. El
+      simulacro distingue las dos consultas por su proyeccion: la del conteo
+      pide `{ value }` y no une nada.
+    */
+test("lists incapacity certificates with pagination", async () => {
+    const offset = mock(async () => [
+      {
+        firstName: "Rosa",
+        lastName1: "Quispe",
+        lastName2: null,
+        middleName: null,
+        row: incapacityRecord,
+      },
+    ]);
     const limit = mock(() => ({ offset }));
     const orderBy = mock(() => ({ limit }));
     const listWhere = mock(() => ({ orderBy }));
-    const listFrom = mock(() => ({ where: listWhere }));
+    const listLeftJoin = mock(() => ({ where: listWhere }));
+    const listFrom = mock(() => ({ leftJoin: listLeftJoin }));
 
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
+    const select = mock((projection?: Record<string, unknown>) => {
+      if (projection && "value" in projection) {
         return { from: totalFrom };
       }
       return { from: listFrom };
@@ -156,7 +170,7 @@ describe("incapacityCertificatesRouter", () => {
     });
 
     expect(result).toEqual({
-      items: [incapacityRecord],
+      items: [{ ...incapacityRecord, patientName: "Rosa Quispe" }],
       limit: 10,
       offset: 0,
       total: 1,

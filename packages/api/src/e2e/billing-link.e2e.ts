@@ -75,6 +75,25 @@ async function findEncounterWithUnbilledAct(
           id: candidate.id,
         });
       }
+
+      /*
+        Si el episodio esta abierto pero ya no tiene actos pendientes —los
+        gastaron ejecuciones anteriores—, se **crea uno**. Buscar y no
+        encontrar hacia que el recorrido fallara por el estado de la base y no
+        por un defecto: el mismo error que ya obligo a agendar la cita propia
+        en vez de tomar prestada la del seed.
+      */
+      await physician.rpc("clinicalRecords/createProcedure", {
+        cupsCode: "890201",
+        description: "Acto del recorrido E2E de facturación",
+        encounterId: candidate.id,
+        patientId: patient.id,
+        performedAt: new Date().toISOString(),
+        status: "completed",
+      });
+      return await physician.rpc<EncounterRow>("encounters/get", {
+        id: candidate.id,
+      });
     }
   }
 

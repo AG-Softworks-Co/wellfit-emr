@@ -596,6 +596,48 @@ encerrado, a `clinical/patient-name.ts`: la segunda pantalla que necesitaba
 mostrar un nombre iba a escribir su propia versión, y dos formas de componer un
 nombre acaban discrepando en el segundo apellido.
 
+### «Mis pacientes»: cinco pantallas que se abrían rotas
+
+Atenciones, documentos clínicos, órdenes, interconsultas e incapacidades
+contestaban **«Provide patientId or encounterId»** y no enseñaban nada. Era el
+caso normal, no el raro: quien entra por el menú no viene de ningún paciente.
+
+La barrera era correcta en lo que evitaba —el expediente entero de la
+institución— y equivocada en lo que impedía. La respuesta no fue aflojarla sino
+darle un alcance: **los pacientes con los que existe relación asistencial**.
+
+¿Quién es «suyo»? De eso el sistema ya tenía dos huellas, y hacen falta las
+dos: una **cita** con ese profesional, y una **atención** en la que participa.
+Solo con la cita se perdería al paciente de urgencias, que llega sin cita; solo
+con la atención, a quien tiene cita para mañana y sobre quien ya hay que poder
+documentar algo.
+
+Medido contra la base, que es la única forma de comprobar un alcance en SQL:
+
+| | Institución | Morales | Vargas |
+|---|---|---|---|
+| documentos clínicos | 22 | 11 | 8 |
+| órdenes y resultados | 17 | 9 | 7 |
+| interconsultas | 10 | 6 | **0** |
+| prescripciones | 20 | 2 | 2 |
+
+**Un defecto que casi pasa desapercibido.** La primera versión de la condición
+parecía correcta y devolvía 10 y 10: al recorrer `encounter` por fuera y por
+dentro, la correlación se comparaba consigo misma —`encounter.patient_id =
+encounter.patient_id`— y salía siempre cierta. El filtro había dejado de
+filtrar en silencio, que es la peor forma de fallar de un alcance, y solo se vio
+cruzando la respuesta de la API con la base. El arreglo es un alias; la lección
+es que este tipo de alcance **no se puede probar con una unidad**.
+
+Y cada lista dice ahora **de qué paciente** es cada fila. En Documentos salía el
+identificador crudo (`f369f5de…`); en interconsultas e incapacidades no salía
+nada.
+
+**Lo que no cambió:** `encounters/list` sin alcance ya no se rechaza, se acota
+—pero el recorrido de deny-by-default sigue defendiendo lo que importa, ahora
+de dos maneras: que a un profesional se le conteste algo **acotado**, y que a
+quien no es profesional se le siga negando, porque para él no existe «lo suyo».
+
 ### Lo que esto deja pendiente
 
 El panel operativo sigue existiendo para quien coordina, que es de quien es. Lo

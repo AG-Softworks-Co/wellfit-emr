@@ -544,6 +544,12 @@ function IncapacityCertificatesListPage() {
   });
 
   const columns = [
+    /* A quién, antes que qué: una lista sin paciente obliga a abrirla entera. */
+    {
+      accessor: (row: NonNullable<typeof data>["items"][0]) =>
+        row.patientName ?? "—",
+      header: "Paciente",
+    },
     {
       header: "Concepto",
       accessor: (row: NonNullable<typeof data>["items"][0]) => (

@@ -4,13 +4,18 @@ import {
   documentSection,
   encounter,
   observation,
+  patient,
   practitioner,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-
+import {
+  NO_PRACTITIONER_SCOPE_MESSAGE,
+  patientOfPractitionerCondition,
+} from "../clinical/my-patients";
+import { patientFullName } from "../clinical/patient-name";
 import {
   canPhysicallyDelete,
   DOCUMENT_STATUS,
@@ -21,6 +26,7 @@ import {
 } from "../clinical-document-policy";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
+  requireActor,
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
 } from "../security/authorize";
@@ -132,8 +138,19 @@ const correctDocumentSchema = z.object({
   textRendered: optionalNullableStringSchema,
 });
 
+/**
+ * La fila de la lista lleva **a quien**.
+ *
+ * Sin el nombre, la lista obliga a abrir una por una para saber de quien es
+ * cada cosa — y en la pantalla salia el identificador crudo, que no dice nada
+ * a quien lo lee. En el detalle no hace falta: ya se llego desde el paciente.
+ */
+const documentListRowSchema = documentSchema.extend({
+  patientName: z.string().nullable(),
+});
+
 const listDocumentsResponseSchema = z.object({
-  documents: z.array(documentSchema),
+  documents: z.array(documentListRowSchema),
   limit: z.number(),
   offset: z.number(),
   total: z.number(),
@@ -304,7 +321,25 @@ const listDocumentsProcedure = permissionProcedure(
   .input(listDocumentsSchema)
   .output(listDocumentsResponseSchema)
   .handler(async ({ context, input }) => {
-    await requirePatientOrEncounterListScope(context, input, "read");
+    /*
+      Sin paciente ni atencion, la lista es la de **sus pacientes**.
+
+      Antes esa combinacion era un error —«Provide patientId or encounterId»— y
+      la pantalla se abria rota, aunque es el caso normal: quien entra por el
+      menu no viene de ningun paciente. Ver `clinical/my-patients.ts`.
+    */
+    const actor = await requireActor(context);
+    const unfiltered = !(input.patientId || input.encounterId);
+
+    if (unfiltered) {
+      if (!actor.practitionerId) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: NO_PRACTITIONER_SCOPE_MESSAGE,
+        });
+      }
+    } else {
+      await requirePatientOrEncounterListScope(context, input, "read");
+    }
 
     const filters = [
       input.patientId
@@ -317,6 +352,13 @@ const listDocumentsProcedure = permissionProcedure(
       input.documentType
         ? eq(clinicalDocument.documentType, input.documentType)
         : undefined,
+      unfiltered && actor.practitionerId
+        ? patientOfPractitionerCondition(
+            context.db,
+            actor.practitionerId,
+            clinicalDocument.patientId
+          )
+        : undefined,
     ].filter((filter) => filter !== undefined);
 
     const where = filters.length > 0 ? and(...filters) : undefined;
@@ -325,16 +367,35 @@ const listDocumentsProcedure = permissionProcedure(
         ? asc(clinicalDocument.createdAt)
         : desc(clinicalDocument.createdAt);
 
-    const [documents, totalRows] = await Promise.all([
+    const [documentRows, totalRows] = await Promise.all([
       context.db
-        .select()
+        .select({
+          firstName: patient.firstName,
+          lastName1: patient.lastName1,
+          lastName2: patient.lastName2,
+          middleName: patient.middleName,
+          row: clinicalDocument,
+        })
         .from(clinicalDocument)
+        .leftJoin(patient, eq(patient.id, clinicalDocument.patientId))
         .where(where)
         .orderBy(orderBy)
         .limit(input.limit)
         .offset(input.offset),
       context.db.select({ value: count() }).from(clinicalDocument).where(where),
     ]);
+
+    const documents = documentRows.map((entry) => ({
+      ...entry.row,
+      patientName: entry.firstName
+        ? patientFullName({
+            firstName: entry.firstName,
+            lastName1: entry.lastName1 ?? "",
+            lastName2: entry.lastName2,
+            middleName: entry.middleName,
+          })
+        : null,
+    }));
 
     const result = {
       documents,

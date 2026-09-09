@@ -1,14 +1,20 @@
 import {
   encounter,
   incapacityCertificate,
+  patient,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-
+import {
+  NO_PRACTITIONER_SCOPE_MESSAGE,
+  patientOfPractitionerCondition,
+} from "../clinical/my-patients";
+import { patientFullName } from "../clinical/patient-name";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
+  requireActor,
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
 } from "../security/authorize";
@@ -55,8 +61,19 @@ const listIncapacityCertificatesSchema = z.object({
   sortDirection: z.enum(["asc", "desc"]).default("desc"),
 });
 
+/**
+ * La fila de la lista lleva **a quien**.
+ *
+ * Sin el nombre, la lista obliga a abrir una por una para saber de quien es
+ * cada cosa — y en la pantalla salia el identificador crudo, que no dice nada
+ * a quien lo lee. En el detalle no hace falta: ya se llego desde el paciente.
+ */
+const incapacityListRowSchema = incapacityCertificateSchema.extend({
+  patientName: z.string().nullable(),
+});
+
 const listResponseSchema = z.object({
-  items: z.array(incapacityCertificateSchema),
+  items: z.array(incapacityListRowSchema),
   limit: z.number(),
   offset: z.number(),
   total: z.number(),
@@ -116,7 +133,25 @@ const listIncapacityCertificatesProcedure = permissionProcedure(
   .input(listIncapacityCertificatesSchema)
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
-    await requirePatientOrEncounterListScope(context, input, "read");
+    /*
+      Sin paciente ni atencion, la lista es la de **sus pacientes**.
+
+      Antes esa combinacion era un error —«Provide patientId or encounterId»— y
+      la pantalla se abria rota, aunque es el caso normal: quien entra por el
+      menu no viene de ningun paciente. Ver `clinical/my-patients.ts`.
+    */
+    const actor = await requireActor(context);
+    const unfiltered = !(input.patientId || input.encounterId);
+
+    if (unfiltered) {
+      if (!actor.practitionerId) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: NO_PRACTITIONER_SCOPE_MESSAGE,
+        });
+      }
+    } else {
+      await requirePatientOrEncounterListScope(context, input, "read");
+    }
 
     const filters = [
       input.patientId
@@ -124,6 +159,13 @@ const listIncapacityCertificatesProcedure = permissionProcedure(
         : undefined,
       input.encounterId
         ? eq(incapacityCertificate.encounterId, input.encounterId)
+        : undefined,
+      unfiltered && actor.practitionerId
+        ? patientOfPractitionerCondition(
+            context.db,
+            actor.practitionerId,
+            incapacityCertificate.patientId
+          )
         : undefined,
     ].filter((filter) => filter !== undefined);
 
@@ -133,10 +175,17 @@ const listIncapacityCertificatesProcedure = permissionProcedure(
         ? asc(incapacityCertificate.issuedAt)
         : desc(incapacityCertificate.issuedAt);
 
-    const [items, totalRows] = await Promise.all([
+    const [itemRows, totalRows] = await Promise.all([
       context.db
-        .select()
+        .select({
+          firstName: patient.firstName,
+          lastName1: patient.lastName1,
+          lastName2: patient.lastName2,
+          middleName: patient.middleName,
+          row: incapacityCertificate,
+        })
         .from(incapacityCertificate)
+        .leftJoin(patient, eq(patient.id, incapacityCertificate.patientId))
         .where(where)
         .orderBy(orderBy)
         .limit(input.limit)
@@ -146,6 +195,18 @@ const listIncapacityCertificatesProcedure = permissionProcedure(
         .from(incapacityCertificate)
         .where(where),
     ]);
+
+    const items = itemRows.map((entry) => ({
+      ...entry.row,
+      patientName: entry.firstName
+        ? patientFullName({
+            firstName: entry.firstName,
+            lastName1: entry.lastName1 ?? "",
+            lastName2: entry.lastName2,
+            middleName: entry.middleName,
+          })
+        : null,
+    }));
 
     const result = {
       items,

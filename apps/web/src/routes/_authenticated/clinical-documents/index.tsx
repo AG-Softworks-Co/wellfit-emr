@@ -532,16 +532,21 @@ function ClinicalDocumentsListPage() {
         getStatusBadge(row.status),
     },
     {
-      header: "Paciente",
+      /*
+        El nombre, no el identificador. Un `f369f5de…` no le dice nada a quien
+        lee la lista, y obligaba a abrir la ficha para saber de quién era cada
+        documento.
+      */
       accessor: (row: NonNullable<typeof data>["documents"][0]) => (
         <Link
-          className="text-[10px] text-primary hover:underline"
+          className="text-primary hover:underline"
           params={{ patientId: row.patientId }}
           to="/patients/$patientId"
         >
-          {row.patientId.slice(0, 8)}…
+          {row.patientName ?? `${row.patientId.slice(0, 8)}…`}
         </Link>
       ),
+      header: "Paciente",
     },
     {
       header: "Atención",

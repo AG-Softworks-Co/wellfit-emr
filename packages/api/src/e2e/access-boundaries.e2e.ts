@@ -47,6 +47,12 @@ export async function runAccessBoundariesScenario(): Promise<Scenario> {
   const biller = await signIn("billing@ibt-his.local");
   const reception = await signIn("reception@ibt-his.local");
   const auditor = await signIn("auditor@ibt-his.local");
+  const admin = await signIn("seed@ibt-his.local");
+  const { sites } = await admin.rpc<{ sites: { id: string }[] }>(
+    "facilities/listSites",
+    { limit: 1, offset: 0 }
+  );
+  const siteId = sites[0]?.id ?? "";
 
   const open = await findOpenEncounter(physician);
 
@@ -123,12 +129,38 @@ export async function runAccessBoundariesScenario(): Promise<Scenario> {
     deniedMessage || "sin mensaje"
   );
 
-  // Los listados de PHI exigen alcance. Pedir «todas las atenciones» sin
-  // paciente ni sede seria un volcado del expediente de la institucion.
+  /*
+    Los listados de PHI **siguen exigiendo alcance**; lo que cambio es cual.
+
+    Antes, pedir «todas las atenciones» sin paciente ni sede se rechazaba, y
+    eso dejaba la pantalla de Atenciones rota para quien entraba por el menu.
+    Ahora la peticion se atiende con el alcance que corresponde —**sus
+    pacientes**— y lo que no puede pasar es que devuelva la institucion entera.
+
+    Se comprueba de las dos maneras, porque una sola no basta: que a un
+    profesional se le conteste algo acotado, y que a quien no es profesional se
+    le siga negando, porque para el no existe «lo suyo».
+  */
+  const physicianEncounters = await physician.rpc<{ total: number }>(
+    "encounters/list",
+    { limit: 50, offset: 0 }
+  );
+  const everyEncounter = await admin.rpc<{ total: number }>("encounters/list", {
+    limit: 50,
+    offset: 0,
+    siteId,
+  });
+  scenario.record(
+    "un listado de atenciones sin alcance no devuelve la institución entera",
+    physicianEncounters.total < everyEncounter.total,
+    `el médico ve ${physicianEncounters.total} de ${everyEncounter.total}`
+  );
+
   await scenario.expectRejected(
-    "un listado de atenciones sin alcance se rechaza",
+    "y sin vínculo profesional se sigue rechazando",
     "BAD_REQUEST",
-    () => physician.rpc("encounters/list", { limit: 50, offset: 0 })
+    () => auditor.rpc("encounters/list", { limit: 50, offset: 0 }),
+    "profesional"
   );
 
   return scenario;

@@ -30,6 +30,10 @@ import {
   currentCoveragePeriod,
   planCoverageChange,
 } from "../clinical/encounter-coverage";
+import {
+  patientOfPractitionerCondition,
+  resolveMyPatientsScope,
+} from "../clinical/my-patients";
 import type { Context } from "../context";
 import { canTransitionAppointment } from "../scheduling/appointment-lifecycle";
 import {
@@ -365,9 +369,28 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
   .input(listEncountersSchema)
   .output(listEncountersResponseSchema)
   .handler(async ({ context, input }) => {
-    await requireSiteOrPatientListScope(context, input, "read");
+    /*
+      Sin sede ni paciente, las atenciones son las de **sus pacientes**.
+
+      Antes esa combinacion contestaba «Provide siteId or patientId» y la
+      pantalla de Atenciones se abria rota, aunque es el caso normal: quien
+      entra por el menu no viene de ningun paciente ni elige una sede.
+      Ver `clinical/my-patients.ts`.
+    */
+    const explicit = Boolean(input.patientId || input.siteId);
+    const myPatients = await resolveMyPatientsScope(context, explicit);
+    if (explicit) {
+      await requireSiteOrPatientListScope(context, input, "read");
+    }
 
     const filters = [
+      myPatients
+        ? patientOfPractitionerCondition(
+            context.db,
+            myPatients,
+            encounter.patientId
+          )
+        : undefined,
       input.encounterType
         ? eq(encounter.encounterType, input.encounterType)
         : undefined,

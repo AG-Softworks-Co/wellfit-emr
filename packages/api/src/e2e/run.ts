@@ -19,6 +19,7 @@ import { runEncounterTransferScenario } from "./encounter-transfer.e2e";
 import { runInteractionCheckScenario } from "./interaction-check.e2e";
 import { runMaxDoseCheckScenario } from "./max-dose-check.e2e";
 import { runMedicationDispenseScenario } from "./medication-dispense.e2e";
+import { runMyPatientsScopeScenario } from "./my-patients-scope.e2e";
 import { runPatientPortalScenario } from "./patient-portal.e2e";
 import { runPatientRegistrationScenario } from "./patient-registration.e2e";
 import { runRipsExportScenario } from "./rips-export.e2e";
@@ -51,6 +52,7 @@ const scenarios: (() => Promise<Scenario>)[] = [
   runAgendaDayConsoleScenario,
   runPatientRegistrationScenario,
   runAgendaScopeScenario,
+  runMyPatientsScopeScenario,
   runCensusBedsScenario,
   runCareHandoffScenario,
   runAllergyCheckScenario,

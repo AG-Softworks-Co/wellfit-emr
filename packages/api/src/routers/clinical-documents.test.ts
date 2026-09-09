@@ -183,18 +183,32 @@ describe("clinicalDocumentsRouter", () => {
     }
   });
 
-  test("lists documents with pagination metadata", async () => {
-    const docOffset = mock(async () => [documentRecord]);
+      /*
+      La consulta une con `patient` para que la fila diga de quien es. El
+      simulacro distingue las dos consultas por su proyeccion: la del conteo
+      pide `{ value }` y no une nada.
+    */
+test("lists documents with pagination metadata", async () => {
+    const docOffset = mock(async () => [
+      {
+        firstName: "Rosa",
+        lastName1: "Quispe",
+        lastName2: null,
+        middleName: null,
+        row: documentRecord,
+      },
+    ]);
     const docLimit = mock(() => ({ offset: docOffset }));
     const orderBy = mock(() => ({ limit: docLimit }));
     const docWhere = mock(() => ({ orderBy }));
-    const docFrom = mock(() => ({ where: docWhere }));
+    const docLeftJoin = mock(() => ({ where: docWhere }));
+    const docFrom = mock(() => ({ leftJoin: docLeftJoin }));
 
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
+    const select = mock((projection?: Record<string, unknown>) => {
+      if (projection && "value" in projection) {
         return { from: totalFrom };
       }
       return { from: docFrom };
@@ -216,25 +230,39 @@ describe("clinicalDocumentsRouter", () => {
     });
 
     expect(result).toEqual({
-      documents: [documentRecord],
+      documents: [{ ...documentRecord, patientName: "Rosa Quispe" }],
       limit: 10,
       offset: 20,
       total: 1,
     });
   });
 
-  test("lists documents filtered by status", async () => {
-    const docOffset = mock(async () => [documentRecord]);
+      /*
+      La consulta une con `patient` para que la fila diga de quien es. El
+      simulacro distingue las dos consultas por su proyeccion: la del conteo
+      pide `{ value }` y no une nada.
+    */
+test("lists documents filtered by status", async () => {
+    const docOffset = mock(async () => [
+      {
+        firstName: "Rosa",
+        lastName1: "Quispe",
+        lastName2: null,
+        middleName: null,
+        row: documentRecord,
+      },
+    ]);
     const docLimit = mock(() => ({ offset: docOffset }));
     const orderBy = mock(() => ({ limit: docLimit }));
     const docWhere = mock(() => ({ orderBy }));
-    const docFrom = mock(() => ({ where: docWhere }));
+    const docLeftJoin = mock(() => ({ where: docWhere }));
+    const docFrom = mock(() => ({ leftJoin: docLeftJoin }));
 
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
+    const select = mock((projection?: Record<string, unknown>) => {
+      if (projection && "value" in projection) {
         return { from: totalFrom };
       }
       return { from: docFrom };
@@ -257,7 +285,7 @@ describe("clinicalDocumentsRouter", () => {
     });
 
     expect(result).toEqual({
-      documents: [documentRecord],
+      documents: [{ ...documentRecord, patientName: "Rosa Quispe" }],
       limit: 10,
       offset: 0,
       total: 1,
