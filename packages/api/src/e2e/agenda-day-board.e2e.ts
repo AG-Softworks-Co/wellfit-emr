@@ -69,23 +69,6 @@ function localDay(value: Date): string {
  * el día en que se ejecuta: una fecha fija haría que el recorrido solo
  * funcionara en la base de quien lo escribió.
  */
-async function findBoardDay(
-  session: Session,
-  siteId: string
-): Promise<{ board: Board; date: string } | null> {
-  for (let offset = 0; offset < 21; offset++) {
-    const date = localDay(new Date(Date.now() + offset * 24 * 60 * 60 * 1000));
-    const board = await session.rpc<Board>("scheduling/dayBoard", {
-      date,
-      siteId,
-    });
-    if (board.columns.length > 1) {
-      return { board, date };
-    }
-  }
-  return null;
-}
-
 /**
  * Primera celda libre **que aún no ha pasado**, con su columna.
  *
@@ -114,6 +97,37 @@ function firstFreeCell(
     }
   }
   return null;
+}
+
+async function findBoardDay(
+  session: Session,
+  siteId: string
+): Promise<{ board: Board; date: string } | null> {
+  let fallback: { board: Board; date: string } | null = null;
+
+  for (let offset = 0; offset < 21; offset++) {
+    const date = localDay(new Date(Date.now() + offset * 24 * 60 * 60 * 1000));
+    const board = await session.rpc<Board>("scheduling/dayBoard", {
+      date,
+      siteId,
+    });
+    if (board.columns.length <= 1) {
+      continue;
+    }
+    fallback ??= { board, date };
+
+    /*
+      Se prefiere un dia que **todavia tenga un hueco por venir**.
+      Ejecutando el recorrido a las ocho de la tarde, la jornada de hoy ya ha
+      terminado: quedan columnas y celdas, pero ninguna reservable, y el
+      recorrido fallaba por la hora a la que se lanzo y no por un defecto.
+    */
+    if (firstFreeCell(board, date)) {
+      return { board, date };
+    }
+  }
+
+  return fallback;
 }
 
 function cellAt(board: Board, practitionerId: string, time: string) {

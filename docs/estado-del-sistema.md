@@ -44,6 +44,7 @@ el nombre del recorrido, ejecutable con `bun run e2e` desde `packages/api`.
 | Feriados nacionales calculados (Perú, Ley 31794; Colombia con su ley de traslados) aplicados a todas las sedes de una vez, y bloqueos recurrentes con vista previa | `Agenda · feriados nacionales y bloqueos recurrentes` (31) |
 | Ver el día entero como rejilla por profesional, con estado real de cada celda | `Agenda · la rejilla del día por profesional` (16) |
 | Trabajar la jornada: sello de hora de llegada, motivo del bloqueo, búsqueda del próximo hueco por especialidad | `Agenda · la consola del día` (16) |
+| **Cada oficio ve su propio menú**: el médico pasó de 35 rutas a 13, y tiene su propia pantalla de inicio (`/mi-jornada`) | 14 pruebas de `workspaces.ts` |
 | **Cada médico ve su propia agenda**: el alcance lo impone el servidor desde el vínculo usuario↔profesional, no un filtro del cliente | `Agenda · cada médico ve la suya` (10) |
 | Un paciente recién registrado aparece en la lista sin haberle agendado nada | `Admisión · el paciente recién registrado` (7) |
 
@@ -101,14 +102,14 @@ una sesión con permisos y comprueba que el servidor se niega.
 
 | Medida | Valor | Cómo se reproduce |
 |---|---|---|
-| Pruebas unitarias | **1.228 en verde**, 0 fallos, 3.122 aserciones, 100 archivos | `bun run test` |
+| Pruebas unitarias | **1.242 en verde**, 0 fallos, 101 archivos (1.228 de API + 14 del frontend) | `bun run test` |
 | Recorridos E2E contra la pila | **311 comprobaciones** en 23 recorridos | `cd packages/api && bun run e2e` |
 | Recorridos por pantalla | **10 comprobaciones** en 2 pantallas | `cd packages/api && bun run e2e:ui` |
 | Invariantes de dominio ejecutables | **9**, 0 incumplimientos sobre la base real | `cd packages/api && bun run invariants` |
 | Invariantes clínicas | **10** (`R—01`…`R—10`), atacadas por la API | incluidas en `bun run e2e` |
 | Migraciones | 27 | `packages/db/src/migrations` |
 | Routers oRPC | 43 | `packages/api/src/routers` |
-| Rutas de UI autenticadas | 65 | `apps/web/src/routes/_authenticated` |
+| Rutas de UI autenticadas | 66 | `apps/web/src/routes/_authenticated` |
 
 **El número que más dice de los siete es el último con el de más arriba: 65
 pantallas, 2 recorridas.** Ver sección 5.

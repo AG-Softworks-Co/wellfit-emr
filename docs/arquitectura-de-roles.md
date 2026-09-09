@@ -436,7 +436,7 @@ de esto es conectar, no construir.
 | 1 | **Cuentas de médico con agenda real** | Sin esto no se puede ni ver el problema ni probar la solución. Hoy la única cuenta de médico no tiene parrilla | vínculo `user_practitioner_link` |
 | 2 | ~~**Alcance impuesto por el servidor**~~ | **Hecho el 8 de septiembre de 2026.** Ver §10 | — |
 | 3 | **Partir `facilities.read` / `facilities.manage`** | Quita 5 rutas del menú de 7 roles con un cambio pequeño | — |
-| 4 | **`WORKSPACES` por rol** | Convierte el menú en decisión de producto | `ROUTE_PERMISSIONS` sigue como está |
+| 4 | ~~**`WORKSPACES` por rol**~~ | **Hecho.** Ver §11 | — |
 | 5 | **Estados `in_progress` y `ready`** | Sin ellos no hay pantalla de atención ni medición | `startEncounter`, `APPOINTMENT_TRANSITIONS` |
 | 6 | **Avisos entre roles** (llegada, listo, orden, resultado, receta, cierre) | Es lo que hace que sea un sistema | **`staffAlerts` entero**, extensible |
 | 7 | **Roles laboratorio, imágenes, farmacia** + sus permisos | Hoy ese trabajo no tiene dueño y lo cubre el permiso clínico general | `serviceRequests`, `medicationDispenses` |
@@ -509,6 +509,68 @@ Se arregla en el punto 8 —el médico tendrá su propio panel— y **no antes**
 cerrarle el acceso hoy, sin nada que poner en su lugar, dejaría al médico
 aterrizando en una pantalla rota al entrar. Un permiso denegado no es una
 pantalla de inicio.
+
+---
+
+## 11. Punto 4, hecho: cada oficio tiene su espacio
+
+### La capa que faltaba
+
+`apps/web/src/lib/workspaces.ts` declara, por rol, **qué pantallas son su
+oficio**. El menú pasa ahora dos filtros: `canAccessRoute` —¿lo permite el
+servidor?— y `routeInWorkspace` —¿es su trabajo?—. Solo pasa lo que cumple las
+dos cosas, y **la segunda nunca añade nada**.
+
+Roles sin espacio declarado —auditoría, soporte— siguen viéndolo todo, y no por
+descuido: para ellos **la amplitud es el oficio**, y recortarles el menú sería
+quitarles la herramienta. Con varios roles se suma, no se corta.
+
+| Rol | Antes | Ahora |
+|---|---|---|
+| Médico | 35 rutas | **13** |
+| Enfermería | 33 | **9** |
+| Admisión | 17 | **8** |
+| Maestro de agenda | 12 | **5** |
+
+Catorce pruebas, que ahora **sí se ejecutan**: `apps/web` no tenía script de
+pruebas y la raíz solo corría `packages/api`. Una prueba que nadie ejecuta es
+peor que ninguna, porque además da confianza.
+
+### «Mi jornada»
+
+Pantalla nueva, `/mi-jornada`, y es el inicio del clínico: `/` le redirige allí.
+
+No es la agenda del día con menos botones. **La agenda del día es de
+Admisión** —gestiona la oferta de la sede, por eso filtra por profesional,
+especialidad y consultorio—. Esta contesta otra pregunta, «¿a quién me toca
+atender ahora?», y por eso no tiene ni uno de esos filtros:
+
+- **Sin filtro de profesional.** Lo que decide qué se ve es el vínculo
+  usuario→profesional, y lo impone el servidor (§10). La pantalla no pide una
+  agenda ajena porque no puede, no porque no ofrezca el botón.
+- **Sin selector de sede cuando solo hay una.** Elegir entre una única opción no
+  es elegir: es un paso de más antes de ver a tus pacientes. Aparece solo si de
+  verdad trabaja en más de una.
+- **Una tarjeta destaca a quién le toca.** Una lista de dieciocho pacientes no
+  dice por dónde empezar, y quien la mira entre paciente y paciente no tiene
+  tiempo de decidirlo.
+- **Ordenada por a quién le toca antes, no por hora**: quien ya está en sala va
+  primero, con los minutos que lleva esperando.
+- **«Iniciar atención» abre el episodio desde aquí.** Mandar al médico a la
+  consola de Admisión para hacer lo suyo es justo lo que este trabajo deshace.
+
+Comprobado en pantalla entrando como la Dra. Morales: aterriza en su jornada,
+ve 2 citas —las suyas—, pulsa «Iniciar atención» y llega al workspace clínico
+sin pasar por ninguna pantalla de otro oficio. Admisión conserva su panel y su
+consola, y pierde la administración de sedes que nunca fue suya.
+
+### Lo que esto deja pendiente
+
+El panel operativo sigue existiendo para quien coordina, que es de quien es. Lo
+que falta del punto 8 es lo que aún no tiene el médico: **sus pendientes**
+—resultados sin ver, atenciones sin cerrar— y las alertas clínicas del paciente
+en la propia tarjeta. La jornada de hoy ya es suya; su bandeja de trabajo
+todavía no.
 
 ---
 

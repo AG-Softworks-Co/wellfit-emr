@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as R2faRouteImport } from './routes/2fa'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedTraspasosRouteImport } from './routes/_authenticated/traspasos'
+import { Route as AuthenticatedMiJornadaRouteImport } from './routes/_authenticated/mi-jornada'
 import { Route as AuthenticatedForbiddenRouteImport } from './routes/_authenticated/forbidden'
 import { Route as AuthenticatedServiceRequestsIndexRouteImport } from './routes/_authenticated/service-requests/index'
 import { Route as AuthenticatedRipsExportsIndexRouteImport } from './routes/_authenticated/rips-exports/index'
@@ -100,6 +101,11 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
 const AuthenticatedTraspasosRoute = AuthenticatedTraspasosRouteImport.update({
   id: '/traspasos',
   path: '/traspasos',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedMiJornadaRoute = AuthenticatedMiJornadaRouteImport.update({
+  id: '/mi-jornada',
+  path: '/mi-jornada',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedForbiddenRoute = AuthenticatedForbiddenRouteImport.update({
@@ -482,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
   '/forbidden': typeof AuthenticatedForbiddenRoute
+  '/mi-jornada': typeof AuthenticatedMiJornadaRoute
   '/traspasos': typeof AuthenticatedTraspasosRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/agenda/admision': typeof AuthenticatedAgendaAdmisionRoute
@@ -550,6 +557,7 @@ export interface FileRoutesByTo {
   '/2fa': typeof R2faRoute
   '/login': typeof LoginRoute
   '/forbidden': typeof AuthenticatedForbiddenRoute
+  '/mi-jornada': typeof AuthenticatedMiJornadaRoute
   '/traspasos': typeof AuthenticatedTraspasosRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -621,6 +629,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
   '/_authenticated/forbidden': typeof AuthenticatedForbiddenRoute
+  '/_authenticated/mi-jornada': typeof AuthenticatedMiJornadaRoute
   '/_authenticated/traspasos': typeof AuthenticatedTraspasosRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -693,6 +702,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/forbidden'
+    | '/mi-jornada'
     | '/traspasos'
     | '/admin/users'
     | '/agenda/admision'
@@ -761,6 +771,7 @@ export interface FileRouteTypes {
     | '/2fa'
     | '/login'
     | '/forbidden'
+    | '/mi-jornada'
     | '/traspasos'
     | '/'
     | '/admin/users'
@@ -831,6 +842,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/login'
     | '/_authenticated/forbidden'
+    | '/_authenticated/mi-jornada'
     | '/_authenticated/traspasos'
     | '/_authenticated/'
     | '/_authenticated/admin/users'
@@ -938,6 +950,13 @@ declare module '@tanstack/react-router' {
       path: '/traspasos'
       fullPath: '/traspasos'
       preLoaderRoute: typeof AuthenticatedTraspasosRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/mi-jornada': {
+      id: '/_authenticated/mi-jornada'
+      path: '/mi-jornada'
+      fullPath: '/mi-jornada'
+      preLoaderRoute: typeof AuthenticatedMiJornadaRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/forbidden': {
@@ -1461,6 +1480,7 @@ const AuthenticatedFacilitiesSitesRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedForbiddenRoute: typeof AuthenticatedForbiddenRoute
+  AuthenticatedMiJornadaRoute: typeof AuthenticatedMiJornadaRoute
   AuthenticatedTraspasosRoute: typeof AuthenticatedTraspasosRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
@@ -1524,6 +1544,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedForbiddenRoute: AuthenticatedForbiddenRoute,
+  AuthenticatedMiJornadaRoute: AuthenticatedMiJornadaRoute,
   AuthenticatedTraspasosRoute: AuthenticatedTraspasosRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,

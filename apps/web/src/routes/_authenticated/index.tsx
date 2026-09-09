@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import { useMyAccess } from "@/hooks/use-my-access";
@@ -36,9 +36,38 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/_authenticated/")({
   beforeLoad: routeAccessBeforeLoad("/"),
-  component: OperationalDashboard,
+  component: DashboardByRole,
   validateSearch: searchSchema,
 });
+
+/**
+ * A cada oficio, su inicio.
+ *
+ * El panel operativo es la herramienta de quien **coordina** una sede: cuenta
+ * las citas de todos, la ocupación y los tiempos. Enseñárselo a un médico le
+ * hace empezar el día leyendo números que no son suyos y buscando después a sus
+ * pacientes; y con 18 citas en pantalla, ninguna es la que le toca.
+ *
+ * Por eso el clínico aterriza en su jornada. No se le niega el panel —esto no
+ * es un permiso— sino que se le da primero lo que vino a hacer.
+ */
+function DashboardByRole() {
+  const { clinicalRoleCodes, isLoading } = useMyAccess();
+
+  if (isLoading) {
+    return <DashboardSkeleton />;
+  }
+
+  const clinicalOnly =
+    clinicalRoleCodes.length > 0 &&
+    clinicalRoleCodes.every((code) => code === "physician" || code === "nurse");
+
+  if (clinicalOnly) {
+    return <Navigate replace to="/mi-jornada" />;
+  }
+
+  return <OperationalDashboard />;
+}
 
 /** Refresco en segundo plano del tablero. */
 const REFRESH_MS = 60_000;

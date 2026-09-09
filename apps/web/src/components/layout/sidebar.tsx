@@ -45,6 +45,7 @@ import { useMemo, useState } from "react";
 
 import { useMyAccess } from "@/hooks/use-my-access";
 import { canAccessRoute } from "@/lib/nav-permissions";
+import { routeInWorkspace } from "@/lib/workspaces";
 
 const NAV_SKELETON_GROUP_KEYS = ["a", "b", "c", "d"] as const;
 const NAV_SKELETON_ITEM_KEYS = ["1", "2", "3"] as const;
@@ -60,6 +61,13 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Principal",
     items: [
       { icon: Home, label: "Dashboard", to: "/" },
+      /*
+        La jornada del clínico. Va en «Principal» y no en «Maestro de Agenda»
+        porque no es una agenda que se administre: es la lista de a quién le
+        toca atender hoy. El maestro de agenda mira disponibilidad; el médico
+        mira pacientes.
+      */
+      { icon: Stethoscope, label: "Mi jornada", to: "/mi-jornada" },
       { icon: MessageSquare, label: "Asistente IA", to: "/chat" },
     ],
   },
@@ -208,19 +216,31 @@ const navGroups: { label: string; items: NavItem[] }[] = [
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const { pathname } = useLocation();
-  const { hasPermission, isLoading: accessLoading } = useMyAccess();
+  const {
+    clinicalRoleCodes,
+    hasPermission,
+    isLoading: accessLoading,
+  } = useMyAccess();
 
+  /*
+    Dos filtros, no uno. `canAccessRoute` dice si el servidor lo permitiría;
+    `routeInWorkspace` dice si es parte de su oficio. Solo pasa lo que cumple
+    las dos cosas — y el segundo **nunca** añade: un menú más corto no es
+    seguridad, la seguridad sigue viviendo en el servidor.
+  */
   const visibleNavGroups = useMemo(
     () =>
       navGroups
         .map((group) => ({
           ...group,
-          items: group.items.filter((item) =>
-            canAccessRoute(item.to, hasPermission)
+          items: group.items.filter(
+            (item) =>
+              canAccessRoute(item.to, hasPermission) &&
+              routeInWorkspace(item.to, clinicalRoleCodes)
           ),
         }))
         .filter((group) => group.items.length > 0),
-    [hasPermission]
+    [hasPermission, clinicalRoleCodes]
   );
 
   return (

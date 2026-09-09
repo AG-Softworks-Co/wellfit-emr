@@ -39,7 +39,9 @@
     "sync-rbac": "cd packages/api && bun --env-file=../../apps/server/.env run sync-rbac",
     "check": "ultracite check",
     "fix": "ultracite fix",
-    "test": "cd packages/api && bun --env-file=../../apps/server/.env.test test",
+    "test": "bun run test:api && bun run test:web",
+    "test:api": "cd packages/api && bun --env-file=../../apps/server/.env.test test",
+    "test:web": "cd apps/web && bun test src",
     "test:ci": "bun run db:push:test && bun run test",
     "db:push:test": "turbo -F @ibt-his-platform/db db:push:test"
   },

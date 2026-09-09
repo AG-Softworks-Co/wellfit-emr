@@ -21,6 +21,12 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   },
   // Maestro de Agenda: parrillas y ocupación, sin datos de paciente.
   "/traspasos": PERMISSIONS.CLINICAL_RECORDS_READ,
+  /*
+    La jornada del clínico. Exige ver pacientes porque enseña sus nombres;
+    de quién es la agenda no lo decide esta regla sino el vínculo
+    usuario→profesional, que impone el servidor.
+  */
+  "/mi-jornada": PERMISSIONS.PATIENTS_READ,
   "/agenda/maestro": PERMISSIONS.SCHEDULING_READ,
   "/agenda/disponibilidad": PERMISSIONS.SCHEDULING_MANAGE,
   "/agenda/bloqueos": PERMISSIONS.SCHEDULING_MANAGE,
