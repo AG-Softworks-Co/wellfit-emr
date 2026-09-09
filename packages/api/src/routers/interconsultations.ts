@@ -5,17 +5,13 @@ import {
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, exists, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import {
-  NO_PRACTITIONER_SCOPE_MESSAGE,
-  patientOfPractitionerCondition,
-} from "../clinical/my-patients";
+import { resolveOwnWorkScope } from "../clinical/own-clinical-work";
 import { patientFullName } from "../clinical/patient-name";
 import { describeTransition } from "../clinical/record-revision";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
-  requireActor,
   requireEncounterAccess,
   requireEncounterListScope,
   requirePatientAccess,
@@ -124,24 +120,18 @@ const listInterconsultationsProcedure = permissionProcedure(
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     /*
-      Sin paciente ni atencion, la lista es la de **sus pacientes**.
+      Sin paciente ni atencion, la lista es la de **las que el pidio**.
 
       Antes esa combinacion contestaba «Provide encounterId» y la pantalla se
       quedaba en blanco, aunque es el caso normal: quien entra por el menu no
       viene de ningun paciente. Ver `clinical/my-patients.ts`.
     */
-    const actor = await requireActor(context);
-    const unfiltered = !(input.patientId || input.encounterId);
+    const explicit = Boolean(input.patientId || input.encounterId);
+    const ownWork = await resolveOwnWorkScope(context, explicit);
 
     if (input.patientId) {
       await requirePatientAccess(context, input.patientId, "read");
-    } else if (unfiltered) {
-      if (!actor.practitionerId) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: NO_PRACTITIONER_SCOPE_MESSAGE,
-        });
-      }
-    } else {
+    } else if (explicit) {
       await requireEncounterListScope(context, input.encounterId, "read");
     }
 
@@ -166,28 +156,7 @@ const listInterconsultationsProcedure = permissionProcedure(
         ? inArray(interconsultation.encounterId, patientEncounterIds)
         : undefined,
       input.status ? eq(interconsultation.status, input.status) : undefined,
-      /*
-        La interconsulta cuelga de la atencion, no del paciente, asi que el
-        alcance se aplica un salto mas alla: la atencion tiene que ser de un
-        paciente suyo.
-      */
-      unfiltered && actor.practitionerId
-        ? exists(
-            context.db
-              .select({ id: encounter.id })
-              .from(encounter)
-              .where(
-                and(
-                  eq(encounter.id, interconsultation.encounterId),
-                  patientOfPractitionerCondition(
-                    context.db,
-                    actor.practitionerId,
-                    encounter.patientId
-                  )
-                )
-              )
-          )
-        : undefined,
+      ownWork ? eq(interconsultation.requestedBy, ownWork) : undefined,
     ].filter((filter) => filter !== undefined);
 
     const where = filters.length > 0 ? and(...filters) : undefined;

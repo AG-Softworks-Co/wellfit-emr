@@ -596,47 +596,79 @@ encerrado, a `clinical/patient-name.ts`: la segunda pantalla que necesitaba
 mostrar un nombre iba a escribir su propia versión, y dos formas de componer un
 nombre acaban discrepando en el segundo apellido.
 
-### «Mis pacientes»: cinco pantallas que se abrían rotas
+### «Lo mío»: seis pantallas que se abrían rotas
 
-Atenciones, documentos clínicos, órdenes, interconsultas e incapacidades
-contestaban **«Provide patientId or encounterId»** y no enseñaban nada. Era el
-caso normal, no el raro: quien entra por el menú no viene de ningún paciente.
+Atenciones, documentos clínicos, órdenes, interconsultas, incapacidades y
+prescripciones contestaban **«Provide patientId or encounterId»** y no
+enseñaban nada. Era el caso normal, no el raro: quien entra por el menú no
+viene de ningún paciente.
 
 La barrera era correcta en lo que evitaba —el expediente entero de la
 institución— y equivocada en lo que impedía. La respuesta no fue aflojarla sino
-darle un alcance: **los pacientes con los que existe relación asistencial**.
+darle un alcance.
 
-¿Quién es «suyo»? De eso el sistema ya tenía dos huellas, y hacen falta las
-dos: una **cita** con ese profesional, y una **atención** en la que participa.
-Solo con la cita se perdería al paciente de urgencias, que llega sin cita; solo
-con la atención, a quien tiene cita para mañana y sobre quien ya hay que poder
-documentar algo.
+#### La distinción que lo ordena todo
 
-Medido contra la base, que es la única forma de comprobar un alcance en SQL:
+**«Lo mío» y «lo de mis pacientes» no son lo mismo**, y la primera versión se
+equivocó de las dos:
 
-| | Institución | Morales | Vargas |
-|---|---|---|---|
-| documentos clínicos | 22 | 11 | 8 |
-| órdenes y resultados | 17 | 9 | 7 |
-| interconsultas | 10 | 6 | **0** |
-| prescripciones | 20 | 2 | 2 |
+| Dónde | La pregunta | Lo que se ve |
+|---|---|---|
+| **Menú → Atenciones** | ¿qué tengo yo pendiente? | **las que yo atendí** |
+| **Ficha del paciente** | ¿qué le ha pasado a esta persona? | **todo su historial**, con quién lo atendió |
 
-**Un defecto que casi pasa desapercibido.** La primera versión de la condición
-parecía correcta y devolvía 10 y 10: al recorrer `encounter` por fuera y por
-dentro, la correlación se comparaba consigo misma —`encounter.patient_id =
-encounter.patient_id`— y salía siempre cierta. El filtro había dejado de
-filtrar en silencio, que es la peor forma de fallar de un alcance, y solo se vio
-cruzando la respuesta de la API con la base. El arreglo es un alias; la lección
-es que este tipo de alcance **no se puede probar con una unidad**.
+El menú es una bandeja de trabajo. Acotarla por *paciente* —cualquier acto de
+alguien que hubiera pasado alguna vez por mi consulta— la llenaba de trabajo de
+otros. Pero delante de un paciente la pregunta es otra, y contestarla a medias
+sería peor que no contestarla: un médico que no ve la atención de ayer de un
+colega decide con menos de lo que hay.
 
-Y cada lista dice ahora **de qué paciente** es cada fila. En Documentos salía el
-identificador crudo (`f369f5de…`); en interconsultas e incapacidades no salía
-nada.
+Cada lista se acota por su propia huella de autoría: la atención por
+`encounter_participant` —una atención no es de nadie, se atiende entre varios—,
+el documento por el autor de **alguna de sus versiones** —un documento
+corregido por otro sigue siendo también del primero—, y las demás por su
+columna directa: quién lo pidió, quién lo emitió, quién lo recetó.
 
-**Lo que no cambió:** `encounters/list` sin alcance ya no se rechaza, se acota
-—pero el recorrido de deny-by-default sigue defendiendo lo que importa, ahora
-de dos maneras: que a un profesional se le conteste algo **acotado**, y que a
-quien no es profesional se le siga negando, porque para él no existe «lo suyo».
+Medido, con la Dra. Morales y la Dra. Vargas:
+
+| | Morales | Vargas |
+|---|---|---|
+| atenciones | 7 | 3 |
+| documentos clínicos | 3 | 2 |
+| órdenes y resultados | 1 | 1 |
+| interconsultas | 1 | **0** |
+| incapacidades | 1 | **0** |
+| prescripciones | 2 | 2 |
+
+Y en la ficha, el historial completo sigue ahí: Miguel Ángel Torres muestra sus
+3 atenciones aunque la Dra. Morales no las atendiera todas.
+
+#### Un filtro que dejó de filtrar en silencio
+
+La versión intermedia —la que acotaba por paciente— **parecía correcta y
+devolvía 10 y 10**. Al recorrer `encounter` por fuera y por dentro, la
+correlación se comparaba consigo misma —`encounter.patient_id =
+encounter.patient_id`— y salía siempre cierta. Se vio cruzando la respuesta de
+la API con la base, no leyendo el código.
+
+La lección: este alcance vive en **SQL** y no se puede probar con una unidad.
+Por eso el recorrido `Clínico · cada médico ve lo suyo` (19 comprobaciones) va
+contra la pila, y una de ellas exige que una médica vea **cero** donde la otra
+ve varias — si el filtro se rompiera otra vez, ese cero se convertiría en el
+total.
+
+#### Cada fila dice de quién es
+
+En Documentos salía el identificador crudo del paciente (`f369f5de…`); en
+interconsultas e incapacidades no salía nada, y había que abrirlas una por una.
+
+#### Lo que no se aflojó
+
+`encounters/list` sin alcance ya no se rechaza, se acota. El recorrido de
+deny-by-default sigue defendiendo lo que importa, ahora de dos maneras: que a
+un profesional se le conteste algo **acotado** —no la institución entera— y que
+a quien no es profesional se le siga negando, porque para él no existe «lo
+suyo».
 
 ### Lo que esto deja pendiente
 

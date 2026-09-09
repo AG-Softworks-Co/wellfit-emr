@@ -6,13 +6,9 @@ import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import {
-  NO_PRACTITIONER_SCOPE_MESSAGE,
-  patientOfPractitionerCondition,
-} from "../clinical/my-patients";
+import { resolveOwnWorkScope } from "../clinical/own-clinical-work";
 import { recordAuthorizationSuccess } from "../security/audit";
 import {
-  requireActor,
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
 } from "../security/authorize";
@@ -142,22 +138,15 @@ const listServiceRequestsProcedure = permissionProcedure(
   .output(listResponseSchema)
   .handler(async ({ context, input }) => {
     /*
-      Sin paciente ni atencion, la lista es la de **sus pacientes**.
+      Sin paciente ni atencion, la lista es la de **las que el pidio**.
 
       Antes esa combinacion era un error —«Provide patientId or encounterId»— y
       la pantalla se abria rota, aunque es el caso normal: quien entra por el
       menu no viene de ningun paciente. Ver `clinical/my-patients.ts`.
     */
-    const actor = await requireActor(context);
-    const unfiltered = !(input.patientId || input.encounterId);
-
-    if (unfiltered) {
-      if (!actor.practitionerId) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: NO_PRACTITIONER_SCOPE_MESSAGE,
-        });
-      }
-    } else {
+    const explicit = Boolean(input.patientId || input.encounterId);
+    const ownWork = await resolveOwnWorkScope(context, explicit);
+    if (explicit) {
       await requirePatientOrEncounterListScope(context, input, "read");
     }
 
@@ -169,13 +158,7 @@ const listServiceRequestsProcedure = permissionProcedure(
         ? eq(serviceRequest.encounterId, input.encounterId)
         : undefined,
       input.status ? eq(serviceRequest.status, input.status) : undefined,
-      unfiltered && actor.practitionerId
-        ? patientOfPractitionerCondition(
-            context.db,
-            actor.practitionerId,
-            serviceRequest.patientId
-          )
-        : undefined,
+      ownWork ? eq(serviceRequest.requestedBy, ownWork) : undefined,
     ].filter((filter) => filter !== undefined);
 
     const where = filters.length > 0 ? and(...filters) : undefined;

@@ -31,9 +31,9 @@ import {
   planCoverageChange,
 } from "../clinical/encounter-coverage";
 import {
-  patientOfPractitionerCondition,
-  resolveMyPatientsScope,
-} from "../clinical/my-patients";
+  encounterAttendedByCondition,
+  resolveOwnWorkScope,
+} from "../clinical/own-clinical-work";
 import type { Context } from "../context";
 import { canTransitionAppointment } from "../scheduling/appointment-lifecycle";
 import {
@@ -370,7 +370,11 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
   .output(listEncountersResponseSchema)
   .handler(async ({ context, input }) => {
     /*
-      Sin sede ni paciente, las atenciones son las de **sus pacientes**.
+      Sin sede ni paciente, las atenciones son **las que el atendio**.
+
+      No las de sus pacientes: en el menu esto es su bandeja de trabajo, y el
+      historial completo del paciente —con quien lo atendio— sigue estando en
+      la ficha, que es donde se pregunta que le ha pasado a esa persona.
 
       Antes esa combinacion contestaba «Provide siteId or patientId» y la
       pantalla de Atenciones se abria rota, aunque es el caso normal: quien
@@ -378,19 +382,13 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
       Ver `clinical/my-patients.ts`.
     */
     const explicit = Boolean(input.patientId || input.siteId);
-    const myPatients = await resolveMyPatientsScope(context, explicit);
+    const ownWork = await resolveOwnWorkScope(context, explicit);
     if (explicit) {
       await requireSiteOrPatientListScope(context, input, "read");
     }
 
     const filters = [
-      myPatients
-        ? patientOfPractitionerCondition(
-            context.db,
-            myPatients,
-            encounter.patientId
-          )
-        : undefined,
+      ownWork ? encounterAttendedByCondition(context.db, ownWork) : undefined,
       input.encounterType
         ? eq(encounter.encounterType, input.encounterType)
         : undefined,

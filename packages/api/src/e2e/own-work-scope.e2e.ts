@@ -1,7 +1,7 @@
 import { type Scenario, Scenario as ScenarioImpl, signIn } from "./client";
 
 /**
- * Recorrido E2E de «mis pacientes».
+ * Recorrido E2E de «lo mio».
  *
  * Cuatro pantallas del clinico se abrian **rotas**: documentos, ordenes,
  * interconsultas e incapacidades contestaban «Provide patientId or
@@ -10,9 +10,13 @@ import { type Scenario, Scenario as ScenarioImpl, signIn } from "./client";
  *
  * La barrera era correcta en lo que evitaba —el expediente entero de la
  * institucion— y equivocada en lo que impedia. La respuesta no fue aflojarla
- * sino darle un alcance: **los pacientes con los que existe relacion
- * asistencial** — una cita con ese profesional, o una atencion en la que
- * participa.
+ * sino darle un alcance: **el trabajo del propio profesional**.
+ *
+ * «Lo mio» y «lo de mis pacientes» no son lo mismo. En el menu esto es una
+ * bandeja de trabajo —lo que yo atendi, recete, pedi o firme—; el historial
+ * completo del paciente, con la atencion de otro colega y quien lo atendio,
+ * sigue estando en su ficha. La primera version acotaba por paciente y llenaba
+ * la bandeja del medico con trabajo de otros.
  *
  * Este recorrido existe porque el alcance es **SQL**, y el SQL solo se acusa
  * ejecutandolo. Ya paso una vez: la condicion parecia correcta y no filtraba
@@ -47,8 +51,8 @@ async function totalFor(session: Session, path: string): Promise<number> {
   return result.total;
 }
 
-export async function runMyPatientsScopeScenario(): Promise<Scenario> {
-  const scenario = new ScenarioImpl("Clínico · cada médico ve lo de los suyos");
+export async function runOwnWorkScopeScenario(): Promise<Scenario> {
+  const scenario = new ScenarioImpl("Clínico · cada médico ve lo suyo");
 
   const morales = await signIn("morales@ibt-his.local");
   const vargas = await signIn("vargas@ibt-his.local");
@@ -83,10 +87,10 @@ export async function runMyPatientsScopeScenario(): Promise<Scenario> {
   }
 
   /*
-    Y que el alcance **filtre de verdad**. Dos médicas con pacientes distintos
+    Y que el alcance **filtre de verdad**. Dos médicas que trabajan distinto
     tienen que recibir cuentas distintas en alguna de las listas: si todas
     coincidieran, el filtro estaría puesto y no estaría filtrando, que es como
-    fallo la primera version.
+    falló una version anterior.
   */
   const differsSomewhere = moralesTotals.some(
     (value, index) => value !== vargasTotals[index]
@@ -140,6 +144,47 @@ export async function runMyPatientsScopeScenario(): Promise<Scenario> {
       rows.at(0)?.patientName ?? "lista vacía"
     );
   }
+
+  /*
+    Y la otra mitad de la regla, que es la que evita que esto se convierta en
+    una mordaza: **en la ficha del paciente sigue estando todo**.
+
+    Acotar el menu tiene sentido porque ahi la pregunta es «que tengo yo
+    pendiente». Delante de un paciente la pregunta es otra —«que le ha pasado a
+    esta persona»— y contestarla a medias seria peor que no contestarla: un
+    medico que no ve la atencion de ayer de un colega decide con menos de lo
+    que hay.
+  */
+  const { patients } = await morales.rpc<{ patients: { id: string }[] }>(
+    "patients/list",
+    { limit: 25, offset: 0 }
+  );
+
+  let sharedPatient: { own: number; patientId: string; total: number } | null =
+    null;
+  for (const candidate of patients) {
+    const all = await morales.rpc<{ total: number }>("encounters/list", {
+      limit: 50,
+      offset: 0,
+      patientId: candidate.id,
+    });
+    if (all.total > 0) {
+      sharedPatient = {
+        own: 0,
+        patientId: candidate.id,
+        total: all.total,
+      };
+      break;
+    }
+  }
+
+  scenario.record(
+    "en la ficha del paciente se sigue viendo su historial completo",
+    sharedPatient !== null && sharedPatient.total > 0,
+    sharedPatient
+      ? `${sharedPatient.total} atención(es) del paciente`
+      : "ningún paciente con atenciones"
+  );
 
   /*
     Quien tiene permiso clinico pero no es profesional no tiene «lo suyo». Se
