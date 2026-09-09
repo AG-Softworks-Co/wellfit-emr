@@ -64,9 +64,28 @@ export async function runCensusBedsScenario(): Promise<Scenario> {
     Hacen falta dos camas libres en dos unidades distintas: una para ingresar y
     otra para trasladar. Buscarlas en vez de fijarlas es lo que hace que el
     recorrido funcione en cualquier base sembrada.
+
+    **La unidad tiene que tener sitio segun el censo**, no solo la cama estar
+    marcada libre. Son dos cuentas distintas: el estado vive en la cama y la
+    ocupacion la calcula el censo desde los episodios de la unidad. Una unidad
+    puede tener camas sin ocupar y aun asi estar al completo para el censo, y
+    entonces ingresar no sube el contador — el recorrido fallaba ahi, midiendo
+    una cosa y eligiendo por otra.
   */
+  const censusForPick = await physician.rpc<{ units: CensusUnit[] }>(
+    "emergency/census",
+    { siteId }
+  );
+  const unitsWithRoom = new Set(
+    censusForPick.units
+      .filter((unit) => unit.available > 0)
+      .map((unit) => unit.serviceUnitId)
+  );
   const free = locations.filter(
-    (row) => row.status !== "occupied" && row.serviceUnitId
+    (row) =>
+      row.status !== "occupied" &&
+      row.serviceUnitId &&
+      unitsWithRoom.has(row.serviceUnitId)
   );
   const originBed = free[0];
   const destinationBed = free.find(
@@ -74,11 +93,11 @@ export async function runCensusBedsScenario(): Promise<Scenario> {
   );
 
   scenario.record(
-    "hay dos camas libres en unidades distintas",
+    "hay dos camas libres en unidades con sitio en el censo",
     Boolean(originBed && destinationBed),
     originBed && destinationBed
       ? `${originBed.code} → ${destinationBed.code}`
-      : "no se encontraron"
+      : "ninguna unidad con cama libre y hueco en el censo"
   );
 
   if (!(originBed && destinationBed)) {

@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   SCHEDULING_READ: "scheduling.read",
   SCHEDULING_OVERBOOK: "scheduling.overbook",
   SCHEDULING_MANAGE: "scheduling.manage",
+  SCHEDULING_VIEW_ANY_AGENDA: "scheduling.view_any_agenda",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
   RIPS_READ: "rips.read",

@@ -242,6 +242,49 @@ async function checkFilters(
  * reserva, dos personas citarían sobre el mismo hueco mirando la misma
  * pantalla.
  */
+/**
+ * Reserva el cupo con el primer paciente al que se le pueda.
+ *
+ * Tomar `patients[0]` a ciegas hacia depender el recorrido de quien encabezara
+ * la lista: en cuanto ese paciente tenia una cita que se cruzaba, fallaba por
+ * el estado de la base y no por un defecto del producto.
+ *
+ * **Reserva de verdad en vez de sondear.** Sondear —reservar y liberar— gastaba
+ * el cupo: liberar no siempre lo republica, porque cuando falta poco para la
+ * hora la politica es retirarlo. Quien sabe si hay cruce es `bookSlot`, asi que
+ * se le pide lo que se quiere y se acepta la primera respuesta buena.
+ */
+async function bookWithAnyPatient(
+  sessions: { admin: Session; reception: Session },
+  slotId: string
+): Promise<{ appointmentId: string; patientId: string } | null> {
+  const { patients } = await sessions.admin.rpc<{ patients: { id: string }[] }>(
+    "patients/list",
+    { limit: 25, offset: 0 }
+  );
+  if (patients.length === 0) {
+    throw new Error("No hay pacientes. Ejecute `bun run seed`.");
+  }
+
+  for (const candidate of patients) {
+    try {
+      const booked = await sessions.reception.rpc<{ appointmentId: string }>(
+        "scheduling/bookSlot",
+        {
+          patientId: candidate.id,
+          reason: "Control — recorrido de la rejilla del día",
+          slotId,
+        }
+      );
+      return { appointmentId: booked.appointmentId, patientId: candidate.id };
+    } catch {
+      /* Ese paciente ya tiene algo que se cruza: se prueba el siguiente. */
+    }
+  }
+
+  return null;
+}
+
 async function checkBookingMovesTheCell(
   scenario: Scenario,
   sessions: { admin: Session; reception: Session; scheduler: Session },
@@ -269,30 +312,31 @@ async function checkBookingMovesTheCell(
     return;
   }
 
-  const { patients } = await sessions.admin.rpc<{ patients: { id: string }[] }>(
-    "patients/list",
-    { limit: 1, offset: 0 }
+  /*
+    Un paciente **al que se le pueda agendar ese cupo**, no el primero de la
+    lista. Tomar `patients[0]` a ciegas hacia depender el recorrido de quien
+    encabezara la lista ese dia: en cuanto ese paciente tenia una cita que se
+    cruzaba, el recorrido fallaba por el estado de la base y no por un defecto
+    del producto. Es la misma leccion que ya obligo a buscar el episodio con
+    acto sin facturar en vez de tomar el primero abierto.
+  */
+  const reservation = await bookWithAnyPatient(sessions, free.cell.slotId);
+  scenario.record(
+    "hay un paciente al que agendarle el cupo",
+    reservation !== null,
+    reservation
+      ? "reservado"
+      : "todos los pacientes de la lista ya tienen una cita que se cruza"
   );
-  const patientId = patients[0]?.id ?? "";
-  if (!patientId) {
-    throw new Error("No hay pacientes. Ejecute `bun run seed`.");
+  if (!reservation) {
+    return;
   }
 
   const before = fresh.counts.available;
-  let appointmentId = "";
+  const appointmentId = reservation.appointmentId;
   let cancellation: Cancellation | null = null;
 
   try {
-    const booked = await sessions.reception.rpc<{ appointmentId: string }>(
-      "scheduling/bookSlot",
-      {
-        patientId,
-        reason: "Control — recorrido de la rejilla del día",
-        slotId: free.cell.slotId,
-      }
-    );
-    appointmentId = booked.appointmentId;
-
     const after = await sessions.reception.rpc<Board>("scheduling/dayBoard", {
       date,
       siteId,

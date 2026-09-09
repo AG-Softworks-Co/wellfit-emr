@@ -18,6 +18,14 @@ export const Route = createFileRoute("/login")({
 const DEV_TEST_ACCOUNTS: ReadonlyArray<{ label: string; email: string }> = [
   { label: "Administrador", email: "seed@ibt-his.local" },
   { label: "Médico", email: "physician@ibt-his.local" },
+  /*
+    Dos medicas con agenda propia. Las cuentas por rol prueban permisos;
+    estas prueban **alcance**, que no es lo mismo: `physician@` esta ligada a
+    un profesional sin parrilla, asi que entrar con ella no enseña una jornada.
+    Ver docs/arquitectura-de-roles.md §0.
+  */
+  { label: "Dra. Morales · Psiquiatría", email: "morales@ibt-his.local" },
+  { label: "Dra. Vargas · Ginecología", email: "vargas@ibt-his.local" },
   { label: "Enfermera", email: "nurse@ibt-his.local" },
   { label: "Admisión", email: "reception@ibt-his.local" },
   { label: "Maestro de Agenda", email: "scheduling@ibt-his.local" },

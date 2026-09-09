@@ -21,7 +21,7 @@ mezcla ambas cosas no sirve para decidir nada.
 Historia clínica electrónica y sistema de información hospitalaria **canonizado
 a normativa peruana**, sobre un monorepo Turborepo + Bun: React 19 en el
 frontend, oRPC + Hono en la API, SQLite/libSQL con Drizzle, Better Auth con
-nueve roles clínicos y 29 permisos deny-by-default.
+nueve roles clínicos y 30 permisos deny-by-default.
 
 Cubre el circuito ambulatorio completo, urgencias, hospitalización con censo de
 camas, y las barreras clínicas que impiden prescribir contra una alergia
@@ -44,6 +44,8 @@ el nombre del recorrido, ejecutable con `bun run e2e` desde `packages/api`.
 | Feriados nacionales calculados (Perú, Ley 31794; Colombia con su ley de traslados) aplicados a todas las sedes de una vez, y bloqueos recurrentes con vista previa | `Agenda · feriados nacionales y bloqueos recurrentes` (31) |
 | Ver el día entero como rejilla por profesional, con estado real de cada celda | `Agenda · la rejilla del día por profesional` (16) |
 | Trabajar la jornada: sello de hora de llegada, motivo del bloqueo, búsqueda del próximo hueco por especialidad | `Agenda · la consola del día` (16) |
+| **Cada médico ve su propia agenda**: el alcance lo impone el servidor desde el vínculo usuario↔profesional, no un filtro del cliente | `Agenda · cada médico ve la suya` (10) |
+| Un paciente recién registrado aparece en la lista sin haberle agendado nada | `Admisión · el paciente recién registrado` (7) |
 
 ### Atención clínica
 
@@ -99,8 +101,8 @@ una sesión con permisos y comprueba que el servidor se niega.
 
 | Medida | Valor | Cómo se reproduce |
 |---|---|---|
-| Pruebas unitarias | **1.221 en verde**, 0 fallos, 3.112 aserciones, 99 archivos | `bun run test` |
-| Recorridos E2E contra la pila | **296 comprobaciones** en 21 recorridos | `cd packages/api && bun run e2e` |
+| Pruebas unitarias | **1.228 en verde**, 0 fallos, 3.122 aserciones, 100 archivos | `bun run test` |
+| Recorridos E2E contra la pila | **311 comprobaciones** en 23 recorridos | `cd packages/api && bun run e2e` |
 | Recorridos por pantalla | **10 comprobaciones** en 2 pantallas | `cd packages/api && bun run e2e:ui` |
 | Invariantes de dominio ejecutables | **9**, 0 incumplimientos sobre la base real | `cd packages/api && bun run invariants` |
 | Invariantes clínicas | **10** (`R—01`…`R—10`), atacadas por la API | incluidas en `bun run e2e` |

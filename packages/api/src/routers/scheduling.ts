@@ -36,6 +36,11 @@ import { z } from "zod";
 import type { Context } from "../context";
 import { enqueueNotificationSafe } from "../notifications/enqueue";
 import {
+  type AgendaActor,
+  AgendaScopeError,
+  resolveAgendaScope,
+} from "../scheduling/agenda-scope";
+import {
   appointmentStatusLabel,
   canTransitionAppointment,
   patientHasOverlap,
@@ -94,7 +99,11 @@ import {
 } from "../scheduling/slot-generation";
 import { suggestVisitType } from "../scheduling/visit-type";
 import { recordAuditEventSafe } from "../security/audit";
-import { requirePatientAccess, requireSiteAccess } from "../security/authorize";
+import {
+  requireActor,
+  requirePatientAccess,
+  requireSiteAccess,
+} from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
 import {
   patientScopedProcedure,
@@ -4125,6 +4134,68 @@ const boardCellSchema = z.object({
   ]),
 });
 
+/**
+ * El profesional cuya agenda se lee, decidido **en el servidor**.
+ *
+ * `practitionerId` llegaba del cliente y nadie lo contrastaba con quien
+ * preguntaba: omitirlo devolvia la sede entera, y poner el identificador de
+ * otra persona devolvia su agenda con nombres de paciente. Se comprobo. Quien
+ * no tiene `scheduling.view_any_agenda` recibe la suya, la pida o no.
+ *
+ * Traduce aqui el error del modulo puro: `agenda-scope.ts` no sabe de oRPC y no
+ * tiene por que saberlo.
+ */
+async function resolveAgendaPractitioner(
+  context: Context,
+  requested?: string
+): Promise<string | undefined> {
+  const actor = await requireActor(context);
+  const agendaActor: AgendaActor = {
+    canViewAnyAgenda: actor.permissions.has(
+      PERMISSIONS.SCHEDULING_VIEW_ANY_AGENDA
+    ),
+    practitionerId: actor.practitionerId,
+  };
+
+  try {
+    return (
+      resolveAgendaScope(agendaActor, requested).practitionerId ?? undefined
+    );
+  } catch (error) {
+    if (error instanceof AgendaScopeError) {
+      throw new ORPCError("FORBIDDEN", { message: error.message });
+    }
+    throw error;
+  }
+}
+
+/** Igual, para las pantallas que aceptan varios profesionales a la vez. */
+async function resolveAgendaPractitioners(
+  context: Context,
+  requested?: readonly string[]
+): Promise<string[] | undefined> {
+  const actor = await requireActor(context);
+  if (actor.permissions.has(PERMISSIONS.SCHEDULING_VIEW_ANY_AGENDA)) {
+    return requested && requested.length > 0 ? [...requested] : undefined;
+  }
+
+  /*
+    Con varios, pedir «los mios y los de otra» no se puede atender a medias:
+    devolver solo la parte propia daria una pantalla que dice menos de lo que
+    se pidio sin explicar por que.
+  */
+  const single = await resolveAgendaPractitioner(
+    context,
+    requested && requested.length > 0 ? requested[0] : undefined
+  );
+  if (requested && requested.length > 1) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Solo puede consultar su propia agenda.",
+    });
+  }
+  return single ? [single] : undefined;
+}
+
 const dayBoardProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
   .input(
     z.object({
@@ -4167,6 +4238,10 @@ const dayBoardProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
     })
   )
   .handler(async ({ context, input }) => {
+    const scopedPractitionerId = await resolveAgendaPractitioner(
+      context,
+      input.practitionerId
+    );
     const dayStart = new Date(input.date);
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
@@ -4196,8 +4271,8 @@ const dayBoardProcedure = permissionProcedure(PERMISSIONS.SCHEDULING_READ)
           eq(availabilitySlot.siteId, input.siteId),
           gte(availabilitySlot.startAt, dayStart),
           lt(availabilitySlot.startAt, dayEnd),
-          input.practitionerId
-            ? eq(availabilitySlot.practitionerId, input.practitionerId)
+          scopedPractitionerId
+            ? eq(availabilitySlot.practitionerId, scopedPractitionerId)
             : undefined,
           input.specialtyCode
             ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
@@ -4331,6 +4406,10 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     })
   )
   .handler(async ({ context, input }) => {
+    const scopedPractitionerId = await resolveAgendaPractitioner(
+      context,
+      input.practitionerId
+    );
     const dayStart = new Date(input.date);
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
@@ -4366,8 +4445,8 @@ const dailyWorklistProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
           eq(appointment.siteId, input.siteId),
           gte(appointment.scheduledAt, dayStart),
           lt(appointment.scheduledAt, dayEnd),
-          input.practitionerId
-            ? eq(appointment.practitionerId, input.practitionerId)
+          scopedPractitionerId
+            ? eq(appointment.practitionerId, scopedPractitionerId)
             : undefined,
           input.specialtyCode
             ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
@@ -4599,6 +4678,10 @@ const appointmentCountsByDayProcedure = permissionProcedure(
     })
   )
   .handler(async ({ context, input }) => {
+    const scopedPractitionerId = await resolveAgendaPractitioner(
+      context,
+      input.practitionerId
+    );
     const rows = await context.db
       .select({
         scheduledAt: appointment.scheduledAt,
@@ -4614,8 +4697,8 @@ const appointmentCountsByDayProcedure = permissionProcedure(
           gte(appointment.scheduledAt, input.fromDate),
           lte(appointment.scheduledAt, input.toDate),
           ne(appointment.status, "cancelled"),
-          input.practitionerId
-            ? eq(appointment.practitionerId, input.practitionerId)
+          scopedPractitionerId
+            ? eq(appointment.practitionerId, scopedPractitionerId)
             : undefined,
           input.specialtyCode
             ? eq(availabilitySlot.specialtyCode, input.specialtyCode)
@@ -4805,6 +4888,10 @@ const agendaBoardProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     })
   )
   .handler(async ({ context, input }) => {
+    const scopedPractitionerIds = await resolveAgendaPractitioners(
+      context,
+      input.practitionerIds
+    );
     if (input.toDate.getTime() < input.fromDate.getTime()) {
       throw new ORPCError("BAD_REQUEST", {
         message: "El rango de fechas es invalido.",
@@ -4812,8 +4899,8 @@ const agendaBoardProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     }
 
     const practitionerFilter =
-      input.practitionerIds && input.practitionerIds.length > 0
-        ? inArray(appointment.practitionerId, input.practitionerIds)
+      scopedPractitionerIds && scopedPractitionerIds.length > 0
+        ? inArray(appointment.practitionerId, scopedPractitionerIds)
         : undefined;
 
     const rows = await context.db
@@ -4903,8 +4990,8 @@ const agendaBoardProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     const counts = countAgendaByStatus(appointments);
 
     const slotPractitionerFilter =
-      input.practitionerIds && input.practitionerIds.length > 0
-        ? inArray(availabilitySlot.practitionerId, input.practitionerIds)
+      scopedPractitionerIds && scopedPractitionerIds.length > 0
+        ? inArray(availabilitySlot.practitionerId, scopedPractitionerIds)
         : undefined;
 
     const freeSlots = input.includeSlots

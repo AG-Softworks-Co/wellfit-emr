@@ -39,6 +39,18 @@ export const PERMISSIONS = {
    */
   SCHEDULING_OVERBOOK: "scheduling.overbook",
   SCHEDULING_MANAGE: "scheduling.manage",
+  /**
+   * Ver la agenda de **cualquier** profesional, no solo la propia.
+   *
+   * Separa dos cosas que `scheduling.read` juntaba y que no son la misma: un
+   * medico necesita leer agenda —la suya— y el mostrador necesita leerla toda.
+   * Compartiendo permiso, el servidor no podia distinguirlos, y `practitionerId`
+   * quedaba como un filtro que decidia el cliente: quien lo omitia recibia la
+   * sede entera y quien ponia el identificador de otro recibia su agenda.
+   *
+   * Sin este permiso, el alcance lo impone el vinculo usuario→profesional.
+   */
+  SCHEDULING_VIEW_ANY_AGENDA: "scheduling.view_any_agenda",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
   RIPS_READ: "rips.read",
@@ -136,6 +148,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
    * ni accede al contenido clinico del expediente.
    */
   [CLINICAL_ROLES.RECEPTION]: [
+    P.SCHEDULING_VIEW_ANY_AGENDA,
     P.PATIENTS_READ,
     P.PATIENTS_WRITE,
     P.FACILITIES_READ,
@@ -148,11 +161,13 @@ export const ROLE_PERMISSION_MATRIX: Record<
    * calendario maestro le muestra la ocupacion sin datos del paciente.
    */
   [CLINICAL_ROLES.SCHEDULING_ADMIN]: [
+    P.SCHEDULING_VIEW_ANY_AGENDA,
     P.FACILITIES_READ,
     P.SCHEDULING_READ,
     P.SCHEDULING_MANAGE,
   ],
   [CLINICAL_ROLES.BILLING]: [
+    P.SCHEDULING_VIEW_ANY_AGENDA,
     P.PATIENTS_READ,
     P.ENCOUNTERS_READ,
     P.BILLING_READ,
@@ -164,6 +179,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.FACILITIES_READ,
   ],
   [CLINICAL_ROLES.AUDITOR]: [
+    P.SCHEDULING_VIEW_ANY_AGENDA,
     P.PATIENTS_READ,
     P.ENCOUNTERS_READ,
     P.CLINICAL_RECORDS_READ,
@@ -179,6 +195,7 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.FACILITIES_READ,
   ],
   [CLINICAL_ROLES.SECURITY_ADMIN]: [
+    P.SCHEDULING_VIEW_ANY_AGENDA,
     P.AUDIT_READ,
     P.AUDIT_WRITE_INTERNAL,
     P.ADMIN_USERS_READ,

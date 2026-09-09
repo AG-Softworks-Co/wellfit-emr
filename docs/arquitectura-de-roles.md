@@ -434,7 +434,7 @@ de esto es conectar, no construir.
 | # | Qué | Por qué primero | Ya existe |
 |---|---|---|---|
 | 1 | **Cuentas de médico con agenda real** | Sin esto no se puede ni ver el problema ni probar la solución. Hoy la única cuenta de médico no tiene parrilla | vínculo `user_practitioner_link` |
-| 2 | **Alcance impuesto por el servidor** — `dailyWorklist` y compañía derivan el profesional del vínculo, no del cliente | **Probado en §0: hoy la Dra. Morales puede pedir y obtener la agenda de la Dra. Vargas con nombres de paciente.** Es la diferencia entre filtrar y estar asignado | `getMyAccess.practitionerId`, `practitionerId` opcional |
+| 2 | ~~**Alcance impuesto por el servidor**~~ | **Hecho el 8 de septiembre de 2026.** Ver §10 | — |
 | 3 | **Partir `facilities.read` / `facilities.manage`** | Quita 5 rutas del menú de 7 roles con un cambio pequeño | — |
 | 4 | **`WORKSPACES` por rol** | Convierte el menú en decisión de producto | `ROUTE_PERMISSIONS` sigue como está |
 | 5 | **Estados `in_progress` y `ready`** | Sin ellos no hay pantalla de atención ni medición | `startEncounter`, `APPOINTMENT_TRANSITIONS` |
@@ -446,6 +446,69 @@ de esto es conectar, no construir.
 **Del 1 al 6 no hay pantallas nuevas**: son el andamiaje sin el cual las
 pantallas volverían a ser dibujos. El punto 8 es donde entran los 15 mockups del
 médico.
+
+---
+
+## 10. Punto 2, hecho: el alcance lo impone el servidor
+
+### Lo que se construyó
+
+Un permiso nuevo, **`scheduling.view_any_agenda`**, que separa dos cosas que
+`scheduling.read` juntaba: un médico necesita leer agenda —la suya— y el
+mostrador necesita leerla toda. Compartiendo permiso, el servidor no podía
+distinguirlos. Lo tienen Admisión, Maestro de Agenda, Facturación, Auditoría y
+Seguridad; **no** lo tiene el médico ni enfermería.
+
+La regla vive en un módulo puro, `packages/api/src/scheduling/agenda-scope.ts`,
+con nueve pruebas. Aplicada en los cuatro endpoints que exponen agenda con
+nombre de paciente: `dailyWorklist`, `dayBoard`, `appointmentCountsByDay` y
+`agendaBoard`.
+
+Dos decisiones que conviene conocer:
+
+- **Omitir el profesional ya no significa «toda la sede».** Era el peor valor
+  por defecto posible, porque se llega a él sin querer.
+- **Pedir la agenda de otro se rechaza, no se vacía.** Una lista vacía se
+  confunde con «ese día no tenía pacientes», que también es información sobre
+  otra persona.
+
+### La misma medición de §0, repetida después
+
+| Lo que pide la Dra. Morales | Antes | Ahora |
+|---|---|---|
+| su propia agenda | 2 citas | 2 citas |
+| la agenda de la Dra. Vargas | **5 citas, con nombres** | **rechazado** |
+| no decir de quién | **13 citas — toda la sede** | **2 citas — las suyas** |
+| Admisión, sin decir de quién | 15 citas | 15 citas — *no cambia* |
+
+Recorrido `Agenda · cada médico ve la suya`, 10 comprobaciones, incluidas las
+tres puertas (`dailyWorklist`, `dayBoard`, `agendaBoard`) y la comprobación de
+que Admisión **sigue** pudiendo filtrar por cualquiera, que es su trabajo.
+
+### Y en pantalla
+
+Entrando como la Dra. Morales, con el filtro diciendo todavía «Todos los
+profesionales», la agenda del día muestra **3 citas, no 18**. El servidor manda
+aunque la interfaz aún ofrezca el filtro.
+
+Eso deja a la vista lo que falta: **la pantalla ahora miente un poco**. Ofrece
+un selector de sede y un filtro de profesional que para ella no significan nada.
+No es un defecto nuevo —es el punto 4, el espacio de trabajo— pero conviene
+decirlo: el orden correcto era este, porque un menú corto sobre un servidor
+permisivo no es segregación, solo una pantalla que no ofrece el botón.
+
+### Lo que deliberadamente no se tocó
+
+**El panel operativo (`dashboard.operationalSummary`) le sigue mostrando al
+médico las 18 citas de la sede.** No se acotó, y no por olvido: ese panel **es**
+una herramienta de coordinación, y acotarlo por profesional no lo arregla, lo
+convierte en otra cosa. El problema no es su alcance sino que al médico se le
+esté enseñando el tablero de un coordinador.
+
+Se arregla en el punto 8 —el médico tendrá su propio panel— y **no antes**:
+cerrarle el acceso hoy, sin nada que poner en su lugar, dejaría al médico
+aterrizando en una pantalla rota al entrar. Un permiso denegado no es una
+pantalla de inicio.
 
 ---
 

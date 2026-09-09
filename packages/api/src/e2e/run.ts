@@ -4,6 +4,7 @@ import { runAgendaAdvancedScenario } from "./agenda-advanced.e2e";
 import { runAgendaDayBoardScenario } from "./agenda-day-board.e2e";
 import { runAgendaDayConsoleScenario } from "./agenda-day-console.e2e";
 import { runAgendaHolidaysRecurringScenario } from "./agenda-holidays-recurring.e2e";
+import { runAgendaScopeScenario } from "./agenda-scope.e2e";
 import { runAgendaSlotsScenario } from "./agenda-slots.e2e";
 import { runAllergyCheckScenario } from "./allergy-check.e2e";
 import { runAllergyRecodingScenario } from "./allergy-recoding.e2e";
@@ -19,6 +20,7 @@ import { runInteractionCheckScenario } from "./interaction-check.e2e";
 import { runMaxDoseCheckScenario } from "./max-dose-check.e2e";
 import { runMedicationDispenseScenario } from "./medication-dispense.e2e";
 import { runPatientPortalScenario } from "./patient-portal.e2e";
+import { runPatientRegistrationScenario } from "./patient-registration.e2e";
 import { runRipsExportScenario } from "./rips-export.e2e";
 
 /**
@@ -47,6 +49,8 @@ const scenarios: (() => Promise<Scenario>)[] = [
   runAgendaHolidaysRecurringScenario,
   runAgendaDayBoardScenario,
   runAgendaDayConsoleScenario,
+  runPatientRegistrationScenario,
+  runAgendaScopeScenario,
   runCensusBedsScenario,
   runCareHandoffScenario,
   runAllergyCheckScenario,

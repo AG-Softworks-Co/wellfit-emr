@@ -5,7 +5,7 @@ import {
   site,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { SQL } from "drizzle-orm";
-import { and, eq, exists, inArray, or } from "drizzle-orm";
+import { and, eq, exists, inArray, notExists, or } from "drizzle-orm";
 
 import type { Context } from "../context";
 import type { ActorAccessContext } from "./access-context";
@@ -144,6 +144,38 @@ export interface PatientListScopeFilter {
   siteIds: readonly string[] | null;
 }
 
+/**
+ * Un paciente **sin ninguna cita ni atencion**, en SQL.
+ *
+ * Es la mitad que faltaba de la regla que ya aplicaba
+ * {@link patientMatchesActorHorizontalScope}: abrir la ficha de un paciente
+ * recien creado funcionaba, pero **listarlo no**, porque el filtro de la lista
+ * exigia una cita o una atencion que el paciente aun no tiene.
+ *
+ * El efecto para quien usa el sistema era el peor posible: Admision registraba
+ * al paciente, el registro **si** quedaba guardado, y desaparecia de la lista
+ * al instante. Parece que no persiste; lo que pasa es que no se ve.
+ *
+ * La regla vive en dos lenguajes —una funcion pura y una condicion SQL— y por
+ * eso pudo divergir: la excepcion se escribio en el primero y no en el segundo.
+ */
+function patientHasNoCareLinks(db: Context["db"]): SQL | undefined {
+  return and(
+    notExists(
+      db
+        .select({ patientId: encounter.patientId })
+        .from(encounter)
+        .where(eq(encounter.patientId, patient.id))
+    ),
+    notExists(
+      db
+        .select({ patientId: appointment.patientId })
+        .from(appointment)
+        .where(eq(appointment.patientId, patient.id))
+    )
+  );
+}
+
 /** Drizzle condition: patient row has encounter or appointment in list scope. */
 export function patientInListScopeCondition(
   db: Context["db"],
@@ -173,7 +205,8 @@ export function patientInListScopeCondition(
               inArray(appointment.siteId, siteIds)
             )
           )
-      )
+      ),
+      patientHasNoCareLinks(db)
     );
   }
 
@@ -203,7 +236,8 @@ export function patientInListScopeCondition(
               eq(site.organizationId, orgId)
             )
           )
-      )
+      ),
+      patientHasNoCareLinks(db)
     );
   }
 
