@@ -1,6 +1,6 @@
 # Estado del sistema — IBT HIS Platform
 
-Medido el **8 de septiembre de 2026** ejecutando el sistema, no leyendo el
+Medido el **9 de septiembre de 2026** ejecutando el sistema, no leyendo el
 código.
 
 Este documento existe porque no había ninguno que contestara «¿qué hace esto
@@ -167,6 +167,31 @@ ninguna de las otras cifras lo delataba—, y por eso ese recorrido existe.
 existen como scripts pero no están programados. La agenda promete avisar y no
 avisa. Es una decisión declarada, no un olvido: falta proveedor y credenciales,
 y fingir un envío sería peor que no hacerlo.
+
+---
+
+## 5.b Qué tan peruano es esto
+
+Se pregunta a menudo, y la respuesta honesta tiene dos mitades.
+
+**Ya es peruano:** documento DNI/CE/PAS/CPP/CNV con sus reglas, UBIGEO de tres
+niveles y seis dígitos (25 departamentos completos), sexo M/F/I, colegiaturas de
+los nueve colegios profesionales, financiadores SIS/EsSalud/EPS, feriados
+calculados por la Ley 31794, zona horaria `America/Lima`, formato `es-PE`, las
+sedes del Complejo Guillermo Kaelin, y los rótulos y ejemplos de los formularios
+(«Distrito», móvil de nueve dígitos, dirección con nomenclatura peruana).
+
+**Sigue siendo colombiano, aislado y declarado:**
+
+| Qué | Por qué sigue ahí |
+|---|---|
+| RIPS, 34 tablas | Hay código que aún las referencia. **El generador se niega a producir fichero** y explica por qué (`GAP-REP-001`). Ninguna ruta de admisión o atención depende de ellas |
+| CUM (165.873 fármacos), CUPS, SISPRO | Son padrones. Se sustituyen cuando llegue el peruano (DIGEMID), no antes: inventarlos sería peor |
+| `municipalityCode` | El nombre de la columna. La etiqueta ya dice «Distrito»; renombrar la columna es una migración que no aporta hasta que llegue el padrón INEI |
+
+Lo que **no se hará** es rellenar ninguno de esos huecos con datos inventados.
+Un código sintético pasa las validaciones y llega al regulador; un hueco
+declarado, no.
 
 ---
 

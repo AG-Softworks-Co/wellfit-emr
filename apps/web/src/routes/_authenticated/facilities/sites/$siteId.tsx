@@ -101,7 +101,7 @@ function SiteDetailPage() {
                   value: site.address ?? "—",
                 },
                 {
-                  label: "Municipio",
+                  label: "Distrito",
                   value: site.municipalityCode ?? "—",
                 },
                 {

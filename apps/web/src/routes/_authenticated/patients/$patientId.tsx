@@ -533,7 +533,7 @@ function EditPatientForm({
             <form.Field name="municipalityCode">
               {(field) => (
                 <div className={fieldGrid}>
-                  <Label htmlFor={field.name}>Municipio</Label>
+                  <Label htmlFor={field.name}>Distrito</Label>
                   <SearchSelect
                     clearable
                     emptyMessage="Escribe para buscar"

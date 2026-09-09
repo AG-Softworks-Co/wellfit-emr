@@ -239,6 +239,96 @@ El repo usa **Ultracite** (preset zero-config sobre Biome). Comandos: `bun x ult
 
 Principios clave: código accesible, performante, type-safe y explícito. `const` por defecto; `unknown` sobre `any`; early returns; `for...of` sobre `.forEach()`; template literals; optional chaining. React: componentes función, hooks al tope, dependencias correctas, `key` por ID, sin componentes anidados dentro de componentes, HTML semántico + ARIA. Errores: sin `console.log`/`debugger`/`alert` en producción; `throw new Error` con mensaje descriptivo. Seguridad: `rel="noopener"` en `target="_blank"`, validar input. Tests: assertions dentro de `it()`/`test()`, async/await, sin `.only`/`.skip`. React 19: `ref` como prop (no `forwardRef`). La mayoría de issues se auto-arreglan con `bun x ultracite fix` antes de commitear.
 
+## Alcance por profesional — las tres capas (2026-09-09)
+
+**Léase antes de tocar cualquier listado clínico o el menú.** Es la
+arquitectura que rige quién ve qué, y confundir sus capas es lo que produjo los
+defectos que se describen abajo.
+
+| Capa | Pregunta | Dónde vive | Quién manda |
+|---|---|---|---|
+| **Permiso** | ¿el servidor lo permite? | `security/permissions.ts` | seguridad — deny-by-default, **no se toca** |
+| **Espacio de trabajo** | ¿es parte de mi oficio? | `apps/web/src/lib/workspaces.ts` | producto — decide **el menú** |
+| **Alcance** | ¿de quién es esto? | vínculo usuario→profesional | **el servidor**, nunca el cliente |
+
+**Regla que no se negocia:** el espacio de trabajo **nunca concede nada**. Un
+menú más corto no es seguridad. Si alguien teclea la URL a mano, quien debe
+negarle es el servidor. Por eso el alcance se arregló **antes** que el menú.
+
+### El alcance de agenda
+
+Permiso **`scheduling.view_any_agenda`**, que separa lo que `scheduling.read`
+juntaba: un médico necesita leer agenda —la suya— y el mostrador necesita
+leerla toda. Lo tienen Admisión, Maestro de Agenda, Facturación, Auditoría y
+Seguridad; **no** el médico ni enfermería.
+
+Regla pura en `scheduling/agenda-scope.ts`, aplicada en `dailyWorklist`,
+`dayBoard`, `appointmentCountsByDay` y `agendaBoard`. Dos decisiones:
+
+- **Omitir el profesional ya no significa «toda la sede»** — era el peor valor
+  por defecto, se llegaba a él sin querer.
+- **Pedir la agenda de otro se rechaza, no se vacía**: una lista vacía se
+  confunde con «ese día no tenía pacientes», que también es información sobre
+  otra persona.
+
+### El alcance clínico: «lo mío», no «lo de mis pacientes»
+
+`clinical/own-clinical-work.ts`. **Es la distinción más fácil de equivocar y ya
+se equivocó una vez:**
+
+| Dónde | La pregunta | Lo que se ve |
+|---|---|---|
+| **Menú → Atenciones** | ¿qué tengo yo pendiente? | **las que yo atendí** |
+| **Ficha del paciente** | ¿qué le ha pasado a esta persona? | **todo su historial**, con quién lo atendió |
+
+El menú es una bandeja de trabajo; acotarla por *paciente* la llena de trabajo
+de otros. Delante de un paciente la pregunta es otra, y contestarla a medias
+sería peor que no contestarla.
+
+Cada lista se acota por su propia huella de autoría: la atención por
+`encounter_participant` —una atención no es de nadie, se atiende entre varios—,
+el documento por el autor de **alguna de sus versiones**, y las demás por su
+columna directa (`requested_by`, `issued_by`, `prescriber_id`).
+
+Aplicado en `encounters`, `clinicalDocuments`, `serviceRequests`,
+`interconsultations`, `incapacityCertificates` y `medicationOrders`.
+
+> **Aviso para quien toque esto:** el alcance vive en **SQL** y **no se puede
+> probar con una prueba unitaria**. Una versión anterior parecía correcta y
+> devolvía lo mismo a las dos médicas: al recorrer `encounter` por fuera y por
+> dentro, la correlación se comparaba consigo misma y salía siempre cierta. El
+> filtro había dejado de filtrar **en silencio**. Se vio cruzando la respuesta
+> de la API con la base. Si añade una lista, añada su comprobación al recorrido
+> `Clínico · cada médico ve lo suyo`.
+
+### El espacio de trabajo del médico
+
+`/mi-jornada` es su inicio (`/` le redirige allí si solo es clínico). **No es
+la agenda del día con menos botones**: la agenda del día es de Admisión —
+gestiona la oferta de la sede— y esta contesta «¿a quién me toca atender
+ahora?». Sin filtro de profesional, sin selector de sede cuando solo hay una, y
+«Iniciar atención» abre el episodio sin pasar por la consola de otro oficio.
+
+Su agenda en calendario reutiliza `/appointments`, acotada por el servidor y
+con los filtros que no son suyos ocultos.
+
+Menú por rol: médico **13** rutas (eran 35), enfermería 9, Admisión 8, Maestro
+de Agenda 5. Auditoría y soporte lo siguen viendo todo, y no por descuido: para
+ellos **la amplitud es el oficio**.
+
+### Cuentas de médico con agenda propia
+
+`morales@ibt-his.local` (Psiquiatría) y `vargas@ibt-his.local` (Ginecología).
+Existen porque las cuentas por rol prueban **permisos** y estas prueban
+**alcance**, que no es lo mismo: `physician@` está ligada a un profesional sin
+parrilla, así que entrar con ella no enseña ninguna jornada.
+
+La siembra liga **por nombre y no por índice** —un índice equivocado apunta en
+silencio a un profesional sin parrilla, que es como nació el defecto— y
+**revienta** si el profesional no tiene cupos publicados.
+
+---
+
 ## Cambios recientes
 
 ### 2026-09-08 — Qué producto se entregó, y una escalera que nunca para a farmacia

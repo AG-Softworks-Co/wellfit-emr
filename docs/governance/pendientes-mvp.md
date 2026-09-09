@@ -1,6 +1,6 @@
 # Lo que falta — IBT HIS Platform
 
-Inventario único de lo pendiente, al **8 de septiembre de 2026**. Existe porque
+Inventario único de lo pendiente, al **9 de septiembre de 2026**. Existe porque
 lo pendiente estaba repartido entre la auditoría, el registro de riesgos y las
 brechas legales, y quien preguntaba «¿qué falta?» tenía que leer tres documentos
 y cruzarlos a mano.
@@ -10,8 +10,8 @@ que espera la firma de un farmacéutico y otro que espera media hora de código 
 son el mismo tipo de pendiente, y mezclarlos hace que el primero parezca trabajo
 atrasado cuando no lo es.
 
-Estado del sistema hoy: **1.221 pruebas en verde**, 296 comprobaciones E2E en 21
-recorridos, **10 comprobaciones por pantalla en 2 pantallas**, las diez
+Estado del sistema hoy: **1.245 pruebas en verde**, 336 comprobaciones E2E en 24
+recorridos, **10 comprobaciones por pantalla en 2 pantallas de 66**, las diez
 invariantes clínicas verificadas bajo ataque por la API, **nueve invariantes de
 dominio** ejecutables contra cualquier base, y cadena de auditoría con hash
 encadenado. El detalle de qué sostiene cada cifra está en
@@ -62,6 +62,23 @@ listado de fármacos por el peruano (petitorio DIGEMID), no la barrera clínica.
 | 3c | **Unificar la aplicación de las barreras clínicas (D-OP-1)** | El agente de IA y el router llaman a las mismas funciones puras pero orquestan por separado. Hoy no hay riesgo. **Disparador, no fecha:** se unifica antes de añadir la siguiente barrera, porque añadirla antes la dejaría aplicada en una puerta y ausente en la otra | Bajo |
 | 3d | **Routers sin recorrido propio** | `referrals`, `notifications`, `aiGovernance`, `practitionerRoles`, `incapacityCertificates`, `ihceBundles`, `retentionRecords`, `patientCopyRequests` y `attachments` funcionan pero ninguna prueba los ejerce de punta a punta. No es lo mismo que la fila 3: allí falta la pantalla, aquí falta también la API | Medio |
 | 4 | **Los avisos que nadie envía** | `resolveTransport()` devuelve `null` y los trabajos `close-no-shows` y `dispatch-notifications` no están programados. La agenda promete avisar al paciente y no avisa nadie | Bajo el código, alta la decisión: falta proveedor y credenciales |
+
+---
+
+## 2.b Roles que no existen, y trabajo que no tiene dueño
+
+Cuatro roles del encargo no existen, y lo grave es que **su API ya está
+construida**: hoy la protege el permiso clínico general.
+
+| Rol que falta | API que ya existe | Consecuencia mientras tanto |
+|---|-----------|------------------------------|
+| **Farmacia** | `medicationDispenses` (`dispense`, `returnDispense`, `wasteReport`) | **Un médico puede dispensar.** Dispensar es un acto con responsable y hoy no lo tiene |
+| **Laboratorio** | `serviceRequests` + `diagnosticReport` | Nadie valida un resultado; falta el estado `validada`, que es el que lo hace visible al médico |
+| **Imágenes** | `serviceRequests` (misma puerta) | Íd. |
+| **Coordinador médico** | `dashboard.operationalSummary` | El panel operativo se le sigue enseñando al médico, porque no hay a quién dárselo |
+
+Es el bloque que **desbloquea probar cada flujo por separado**. Ver
+[`../plan-de-trabajo.md`](../plan-de-trabajo.md) §2.
 
 ---
 

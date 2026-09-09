@@ -620,7 +620,7 @@ function PatientCreatePage() {
                       id="patient-phone"
                       inputMode="tel"
                       onChange={(event) => set("phone", event.target.value)}
-                      placeholder="310 555 0198"
+                      placeholder="987 654 321"
                       value={values.phone}
                     />
                   </div>
@@ -745,7 +745,7 @@ function PatientCreatePage() {
                   label="Dirección"
                   maxLength={120}
                   onChange={(value) => set("address", value)}
-                  placeholder="Cra. 26A # 18-05"
+                  placeholder="Av. Los Álamos 245, Surco"
                   required
                   value={values.address}
                 />

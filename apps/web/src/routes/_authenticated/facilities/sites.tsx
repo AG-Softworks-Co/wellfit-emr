@@ -469,7 +469,7 @@ function SitesPage() {
               accessor: (row: Site) => orgMap.get(row.organizationId) ?? "—",
             },
             {
-              header: "Municipio",
+              header: "Distrito",
               accessor: (row: Site) => row.municipalityCode ?? "—",
             },
             {

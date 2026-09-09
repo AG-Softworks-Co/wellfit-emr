@@ -93,7 +93,7 @@ export function PatientCreateConfirmation({
             label="Teléfono"
             value={`${values.phoneCountry} ${values.phone}`}
           />
-          <Row label="Municipio" value={municipalityLabel || "Sin registrar"} />
+          <Row label="Distrito" value={municipalityLabel || "Sin registrar"} />
           <Row label="Aseguramiento" value={payerLabel ?? "Sin registrar"} />
         </dl>
 
