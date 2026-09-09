@@ -592,17 +592,31 @@ describe("medicationOrdersRouter", () => {
   });
 
   test("lists medication orders with pagination", async () => {
-    const offset = mock(async () => [medicationOrderRecord]);
+    /*
+      La consulta une con `patient` para que la fila diga a quien se receto.
+      El simulacro distingue las dos consultas por su proyeccion: la de conteo
+      pide `{ value }` y no une nada.
+    */
+    const offset = mock(async () => [
+      {
+        firstName: "Rosa",
+        lastName1: "Quispe",
+        lastName2: "Mamani",
+        middleName: null,
+        order: medicationOrderRecord,
+      },
+    ]);
     const limit = mock(() => ({ offset }));
     const orderBy = mock(() => ({ limit }));
     const where = mock(() => ({ orderBy }));
-    const from = mock(() => ({ where }));
+    const leftJoin = mock(() => ({ where }));
+    const from = mock(() => ({ leftJoin }));
 
     const totalWhere = mock(async () => [{ value: 1 }]);
     const totalFrom = mock(() => ({ where: totalWhere }));
 
-    const select = mock((projection?: unknown) => {
-      if (projection) {
+    const select = mock((projection?: Record<string, unknown>) => {
+      if (projection && "value" in projection) {
         return { from: totalFrom };
       }
       return { from };
@@ -622,7 +636,7 @@ describe("medicationOrdersRouter", () => {
     });
 
     expect(result).toEqual({
-      items: [medicationOrderRecord],
+      items: [{ ...medicationOrderRecord, patientName: "Rosa Quispe Mamani" }],
       limit: 10,
       offset: 0,
       total: 1,

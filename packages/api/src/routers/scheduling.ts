@@ -32,7 +32,7 @@ import {
   or,
 } from "drizzle-orm";
 import { z } from "zod";
-
+import { patientFullName } from "../clinical/patient-name";
 import type { Context } from "../context";
 import { enqueueNotificationSafe } from "../notifications/enqueue";
 import {
@@ -413,17 +413,6 @@ function endOfLocalDay(dateStr: string): Date {
   const next = startOfLocalDay(dateStr);
   next.setDate(next.getDate() + 1);
   return next;
-}
-
-function patientFullName(row: {
-  firstName: string;
-  middleName: string | null;
-  lastName1: string;
-  lastName2: string | null;
-}): string {
-  return [row.firstName, row.middleName, row.lastName1, row.lastName2]
-    .filter((part) => part && part.length > 0)
-    .join(" ");
 }
 
 function toPlanError(error: unknown): never {

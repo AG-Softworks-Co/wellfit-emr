@@ -45,6 +45,10 @@ export const WORKSPACES: Record<string, readonly string[]> = {
   */
   physician: [
     "/mi-jornada",
+    /* Su agenda en calendario. Es la misma pantalla que usa Admisión,
+       acotada por el servidor a su vínculo y sin los filtros que para él
+       no significan nada. */
+    "/appointments",
     "/patients",
     "/encounters",
     "/clinical-documents",

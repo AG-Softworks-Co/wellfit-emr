@@ -31,12 +31,14 @@ import {
   requiresJustification as maxDoseRequiresJustification,
   validateMaxDoseOverride,
 } from "../clinical/max-dose-check";
+import { patientFullName } from "../clinical/patient-name";
 import { normalizeForComparison, uniqueBy } from "../clinical/text";
 import {
   recordAuditEventSafe,
   recordAuthorizationSuccess,
 } from "../security/audit";
 import {
+  requireActor,
   requireEncounterAccess,
   requirePatientOrEncounterListScope,
 } from "../security/authorize";
@@ -164,8 +166,20 @@ const listAdministrationsSchema = z.object({
   sortDirection: z.enum(["asc", "desc"]).default("asc"),
 });
 
+/**
+ * La fila de la lista lleva **a quien** se le receto.
+ *
+ * Sin el nombre, una lista de prescripciones es una lista de farmacos sin
+ * destinatario: quien la mira tiene que abrir una por una para saber de quien
+ * es cada una. En el detalle no hace falta —ya se llego desde el paciente—,
+ * por eso se añade aqui y no en `medicationOrderSchema`.
+ */
+const medicationOrderListRowSchema = medicationOrderSchema.extend({
+  patientName: z.string().nullable(),
+});
+
 const listMedicationOrdersResponseSchema = z.object({
-  items: z.array(medicationOrderSchema),
+  items: z.array(medicationOrderListRowSchema),
   limit: z.number(),
   offset: z.number(),
   total: z.number(),
@@ -516,7 +530,33 @@ const listMedicationOrdersProcedure = permissionProcedure(
   .input(listMedicationOrdersSchema)
   .output(listMedicationOrdersResponseSchema)
   .handler(async ({ context, input }) => {
-    await requirePatientOrEncounterListScope(context, input, "read");
+    /*
+      Sin paciente ni atencion, la lista es **la de quien pregunta**.
+
+      Antes esa combinacion era simplemente un error —«Provide patientId or
+      encounterId»— y la pantalla de Prescripciones se abria rota: pedia un
+      filtro para enseñar algo, y quien entraba por el menu no venia de ningun
+      paciente. La barrera era correcta en lo que evitaba —un volcado de
+      recetas de toda la institucion— y equivocada en lo que impedia.
+
+      Acotar por prescriptor no es un volcado: son los actos del propio
+      profesional, que es justo lo que un medico espera ver al abrir «mis
+      prescripciones». Quien no esta ligado a ningun profesional no tiene «lo
+      suyo» que enseñar, y para ese sigue haciendo falta decir de quien.
+    */
+    const actor = await requireActor(context);
+    const mine = !(input.patientId || input.encounterId);
+
+    if (mine) {
+      if (!actor.practitionerId) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "Indique el paciente o la atención: esta cuenta no está vinculada a un profesional, así que no tiene prescripciones propias.",
+        });
+      }
+    } else {
+      await requirePatientOrEncounterListScope(context, input, "read");
+    }
 
     const filters = [
       input.patientId
@@ -524,6 +564,9 @@ const listMedicationOrdersProcedure = permissionProcedure(
         : undefined,
       input.encounterId
         ? eq(medicationOrder.encounterId, input.encounterId)
+        : undefined,
+      mine && actor.practitionerId
+        ? eq(medicationOrder.prescriberId, actor.practitionerId)
         : undefined,
     ].filter((filter) => filter !== undefined);
 
@@ -533,16 +576,35 @@ const listMedicationOrdersProcedure = permissionProcedure(
         ? asc(medicationOrder.signedAt)
         : desc(medicationOrder.signedAt);
 
-    const [items, totalRows] = await Promise.all([
+    const [rows, totalRows] = await Promise.all([
       context.db
-        .select()
+        .select({
+          firstName: patient.firstName,
+          lastName1: patient.lastName1,
+          lastName2: patient.lastName2,
+          middleName: patient.middleName,
+          order: medicationOrder,
+        })
         .from(medicationOrder)
+        .leftJoin(patient, eq(patient.id, medicationOrder.patientId))
         .where(where)
         .orderBy(orderBy)
         .limit(input.limit)
         .offset(input.offset),
       context.db.select({ value: count() }).from(medicationOrder).where(where),
     ]);
+
+    const items = rows.map((row) => ({
+      ...row.order,
+      patientName: row.firstName
+        ? patientFullName({
+            firstName: row.firstName,
+            lastName1: row.lastName1 ?? "",
+            lastName2: row.lastName2,
+            middleName: row.middleName,
+          })
+        : null,
+    }));
 
     const result = {
       items,

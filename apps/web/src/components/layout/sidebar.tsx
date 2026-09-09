@@ -75,7 +75,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Clínico",
     items: [
       { icon: Users, label: "Pacientes", to: "/patients" },
-      { icon: Calendar, label: "Citas", to: "/appointments" },
+      { icon: Calendar, label: "Citas / Agenda", to: "/appointments" },
       { icon: Stethoscope, label: "Atenciones", to: "/encounters" },
       {
         icon: ScrollText,

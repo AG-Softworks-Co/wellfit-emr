@@ -79,12 +79,21 @@ type PendingAction =
 function AppointmentsAgendaPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { hasPermission } = useMyAccess();
+  const { hasPermission, organizationWideSites, siteIds } = useMyAccess();
 
   const canWrite = hasPermission(PERMISSIONS.PATIENTS_WRITE);
   const canReadEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_READ);
   const canOpenEncounter = hasPermission(PERMISSIONS.ENCOUNTERS_WRITE);
   const canManagePractitioners = hasPermission(PERMISSIONS.SCHEDULING_MANAGE);
+  /*
+    Quien no puede mirar la agenda de otro tampoco necesita el control para
+    pedirla. El servidor ya se la niega desde el vínculo usuario→profesional:
+    dejar el filtro sería ofrecer un botón que solo puede fallar.
+  */
+  const ownAgendaOnly = !hasPermission(PERMISSIONS.SCHEDULING_VIEW_ANY_AGENDA);
+  const siteChoices = organizationWideSites
+    ? Number.POSITIVE_INFINITY
+    : siteIds.length;
 
   const [rescheduling, setRescheduling] = useState<AgendaAppointment | null>(
     null
@@ -119,9 +128,15 @@ function AppointmentsAgendaPage() {
     () => (search.date ? new Date(`${search.date}T12:00:00`) : new Date()),
     [search.date]
   );
+  /*
+    La sede de quien trabaja en una sola no se elige: se sabe. Sin esto, el
+    médico abría su agenda en blanco y el primer paso del día era contestar una
+    pregunta con una única respuesta posible.
+  */
+  const defaultSiteId = siteIds.length === 1 ? (siteIds[0] ?? "") : "";
   const filters: AgendaFilters = useMemo(
     () => ({
-      siteId: search.site ?? "",
+      siteId: search.site ?? defaultSiteId,
       practitionerIds: search.practitioners ?? [],
       specialtyCode: search.specialty ?? "",
       modality: search.modality ?? "",
@@ -129,7 +144,7 @@ function AppointmentsAgendaPage() {
       search: searchTerm,
       serviceUnitId: search.unit ?? "",
     }),
-    [search, searchTerm]
+    [search, searchTerm, defaultSiteId]
   );
   const siteId = filters.siteId;
 
@@ -506,8 +521,10 @@ function AppointmentsAgendaPage() {
             canManagePractitioners={canManagePractitioners}
             filters={filters}
             onChange={updateFilters}
+            ownAgendaOnly={ownAgendaOnly}
             practitioners={practitionersQuery.data?.practitioners ?? []}
             practitionersLoading={practitionersQuery.isLoading}
+            siteChoices={siteChoices}
           />
           <ActiveFilterChips
             chips={chips}

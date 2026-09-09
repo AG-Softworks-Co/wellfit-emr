@@ -1442,6 +1442,15 @@ function MedicationOrdersListPage() {
   });
 
   const columns = [
+    /*
+      A quién, antes que qué. Una lista de fármacos sin destinatario obliga a
+      abrir una por una para saber de quién es cada receta.
+    */
+    {
+      accessor: (row: NonNullable<typeof data>["items"][0]) =>
+        row.patientName ?? "—",
+      header: "Paciente",
+    },
     {
       header: "Medicamento",
       accessor: (row: NonNullable<typeof data>["items"][0]) => (
@@ -1525,7 +1534,11 @@ function MedicationOrdersListPage() {
             {showForm ? "Cancelar" : "Nueva prescripción"}
           </Button>
         }
-        description="Órdenes de medicamentos con denominación común internacional"
+        description={
+          encounterId || patientId
+            ? "Órdenes de medicamentos con denominación común internacional"
+            : "Las prescripciones que usted ha emitido, y a qué paciente"
+        }
         icon={Pill}
         iconBgClass="bg-teal-50 text-teal-600"
         title="Prescripciones"
@@ -1615,10 +1628,12 @@ function MedicationOrdersListPage() {
           emptyDescription={
             encounterId || patientId
               ? "Ninguna prescripción coincide con los filtros aplicados."
-              : "No se encontraron prescripciones."
+              : "Todavía no ha prescrito nada. Sin filtro, esta lista muestra sus propias prescripciones."
           }
           emptyTitle={
-            encounterId || patientId ? "Sin resultados" : "Sin prescripciones"
+            encounterId || patientId
+              ? "Sin resultados"
+              : "Sin prescripciones suyas"
           }
           isLoading={isLoading}
           keyExtractor={(row) => row.id}

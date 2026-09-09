@@ -201,5 +201,58 @@ export async function runAgendaScopeScenario(): Promise<Scenario> {
     `${receptionFiltered.counts.total} cita(s) de la Dra. Vargas`
   );
 
+  /*
+    Las prescripciones del propio prescriptor.
+
+    La pantalla se abria rota: sin paciente ni atencion, la lista contestaba
+    «Provide patientId or encounterId» y no enseñaba nada. La barrera era
+    correcta en lo que evitaba —un volcado de recetas de toda la institucion— y
+    equivocada en lo que impedia, porque quien entra por el menu no viene de
+    ningun paciente.
+  */
+  const moralesRx = await morales.rpc<{
+    items: { patientName: string | null; prescriberId: string }[];
+    total: number;
+  }>("medicationOrders/list", { limit: 50, offset: 0 });
+
+  scenario.record(
+    "sin filtro, las prescripciones son las suyas y no un error",
+    moralesRx.items.every(
+      (row) => row.prescriberId === moralesAccess.practitionerId
+    ),
+    `${moralesRx.total} receta(s), todas suyas`
+  );
+
+  scenario.record(
+    "y cada una dice a qué paciente",
+    moralesRx.items.every((row) => Boolean(row.patientName)),
+    moralesRx.items.at(0)?.patientName ?? "sin recetas"
+  );
+
+  const vargasRx = await vargas.rpc<{ items: { prescriberId: string }[] }>(
+    "medicationOrders/list",
+    { limit: 50, offset: 0 }
+  );
+  const moralesIds = new Set(moralesRx.items.map((row) => row.prescriberId));
+  scenario.record(
+    "y las de otra médica son otras: el dato es de cada quien",
+    vargasRx.items.every((row) => !moralesIds.has(row.prescriberId)),
+    `${vargasRx.items.length} receta(s) de la Dra. Vargas`
+  );
+
+  /*
+    Quien tiene permiso clinico pero **no es profesional** no tiene «lo suyo»
+    que enseñar. Se usa auditoria y no Admision porque Admision ni siquiera
+    llega a esta puerta: no tiene permiso clinico, y entonces la prueba
+    demostraria el permiso y no el alcance.
+  */
+  const auditor = await signIn("auditor@ibt-his.local");
+  await scenario.expectRejected(
+    "una cuenta sin profesional recibe una explicación, no un código",
+    "BAD_REQUEST",
+    () => auditor.rpc("medicationOrders/list", { limit: 10, offset: 0 }),
+    "profesional"
+  );
+
   return scenario;
 }

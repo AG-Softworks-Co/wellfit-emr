@@ -102,8 +102,8 @@ una sesión con permisos y comprueba que el servidor se niega.
 
 | Medida | Valor | Cómo se reproduce |
 |---|---|---|
-| Pruebas unitarias | **1.242 en verde**, 0 fallos, 101 archivos (1.228 de API + 14 del frontend) | `bun run test` |
-| Recorridos E2E contra la pila | **311 comprobaciones** en 23 recorridos | `cd packages/api && bun run e2e` |
+| Pruebas unitarias | **1.245 en verde**, 0 fallos, 102 archivos (1.231 de API + 14 del frontend) | `bun run test` |
+| Recorridos E2E contra la pila | **316 comprobaciones** en 23 recorridos | `cd packages/api && bun run e2e` |
 | Recorridos por pantalla | **10 comprobaciones** en 2 pantallas | `cd packages/api && bun run e2e:ui` |
 | Invariantes de dominio ejecutables | **9**, 0 incumplimientos sobre la base real | `cd packages/api && bun run invariants` |
 | Invariantes clínicas | **10** (`R—01`…`R—10`), atacadas por la API | incluidas en `bun run e2e` |

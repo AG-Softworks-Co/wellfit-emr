@@ -41,14 +41,27 @@ export function AppointmentFilters({
   canManagePractitioners,
   filters,
   onChange,
+  ownAgendaOnly,
   practitioners,
   practitionersLoading,
+  siteChoices,
 }: {
   canManagePractitioners: boolean;
   filters: AgendaFilters;
   onChange: (patch: Partial<AgendaFilters>) => void;
+  /**
+   * Quien solo tiene su propia agenda.
+   *
+   * El filtro de profesional no se le oculta por cortesía: el servidor no le
+   * deja pedir otra agenda, así que ofrecérselo sería un control que solo
+   * puede fallar. Y el nombre de la sede pasa a ser un rótulo, porque cambiarlo
+   * no cambia de quién es la agenda.
+   */
+  ownAgendaOnly: boolean;
   practitioners: readonly AgendaPractitioner[];
   practitionersLoading: boolean;
+  /** Sedes donde de verdad trabaja. Con una sola no hay nada que elegir. */
+  siteChoices: number;
 }) {
   const [siteSearch, setSiteSearch] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -68,38 +81,62 @@ export function AppointmentFilters({
     enabled: Boolean(filters.siteId),
   });
 
+  const siteName =
+    (sites?.sites ?? []).find((site) => site.id === filters.siteId)?.name ??
+    null;
+
   return (
     <div className="space-y-2.5">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,1.4fr)_auto]">
-        <div className="space-y-1">
-          <Label htmlFor="agenda-site-select">Sede</Label>
-          <SearchSelect
-            emptyMessage="No hay sedes disponibles"
-            id="agenda-site-select"
-            loading={sitesLoading}
-            onChange={(value) => onChange({ siteId: value })}
-            onSearchChange={setSiteSearch}
-            options={(sites?.sites ?? []).map((site) => ({
-              value: site.id,
-              label: site.name,
-              description: site.siteCode,
-            }))}
-            placeholder="Seleccionar sede..."
-            search={siteSearch}
-            value={filters.siteId}
-          />
-        </div>
+        {/*
+          Un desplegable con una sola opción no ofrece una decisión, solo un
+          clic. Cuando el profesional trabaja en una única sede, esta deja de
+          ser un filtro y pasa a ser lo que siempre fue: el sitio donde está.
+        */}
+        {siteChoices > 1 ? (
+          <div className="space-y-1">
+            <Label htmlFor="agenda-site-select">Sede</Label>
+            <SearchSelect
+              emptyMessage="No hay sedes disponibles"
+              id="agenda-site-select"
+              loading={sitesLoading}
+              onChange={(value) => onChange({ siteId: value })}
+              onSearchChange={setSiteSearch}
+              options={(sites?.sites ?? []).map((site) => ({
+                value: site.id,
+                label: site.name,
+                description: site.siteCode,
+              }))}
+              placeholder="Seleccionar sede..."
+              search={siteSearch}
+              value={filters.siteId}
+            />
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <Label htmlFor="agenda-site-name">Sede</Label>
+            <p
+              className="flex h-9 items-center truncate rounded-sm border bg-muted/40 px-2.5 text-sm"
+              id="agenda-site-name"
+              title={siteName ?? undefined}
+            >
+              {siteName ?? "—"}
+            </p>
+          </div>
+        )}
 
-        <div className="space-y-1">
-          <Label htmlFor="agenda-practitioner-select">Profesional</Label>
-          <ProfessionalMultiSelect
-            canManage={canManagePractitioners}
-            loading={practitionersLoading}
-            onChange={(ids) => onChange({ practitionerIds: ids })}
-            practitioners={practitioners}
-            selected={filters.practitionerIds}
-          />
-        </div>
+        {!ownAgendaOnly && (
+          <div className="space-y-1">
+            <Label htmlFor="agenda-practitioner-select">Profesional</Label>
+            <ProfessionalMultiSelect
+              canManage={canManagePractitioners}
+              loading={practitionersLoading}
+              onChange={(ids) => onChange({ practitionerIds: ids })}
+              practitioners={practitioners}
+              selected={filters.practitionerIds}
+            />
+          </div>
+        )}
 
         <div className="space-y-1">
           <Label htmlFor="agenda-specialty">Especialidad</Label>

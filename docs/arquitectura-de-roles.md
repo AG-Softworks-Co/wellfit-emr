@@ -564,6 +564,38 @@ ve 2 citas —las suyas—, pulsa «Iniciar atención» y llega al workspace cl�
 sin pasar por ninguna pantalla de otro oficio. Admisión conserva su panel y su
 consola, y pierde la administración de sedes que nunca fue suya.
 
+### Su agenda en calendario, y sus prescripciones
+
+**La agenda semanal se reutiliza, no se reescribe.** `/appointments` ya tenía
+día/semana/mes/lista con `TimeGrid`; lo que faltaba era que dejara de ser la
+pantalla de otro:
+
+- **El filtro de profesional desaparece** para quien solo tiene su agenda. No
+  se le oculta por cortesía: el servidor no le deja pedir otra, así que
+  ofrecérselo sería un control que solo puede fallar.
+- **La sede pasa a ser un rótulo** cuando trabaja en una sola, y se rellena
+  sola. Antes el médico abría la agenda en blanco y el primer paso del día era
+  contestar una pregunta con una única respuesta posible.
+- Quedan los filtros que sí son suyos: especialidad, modalidad, estado y
+  búsqueda de paciente.
+
+**Prescripciones estaba rota, y era un caso de lo mismo.** Sin paciente ni
+atención, la lista contestaba «Provide patientId or encounterId» y no enseñaba
+nada: quien entra por el menú no viene de ningún paciente. La barrera era
+correcta en lo que evitaba —un volcado de recetas de toda la institución— y
+equivocada en lo que impedía.
+
+Ahora, sin filtro, la lista son **las que ha emitido quien pregunta**, con el
+nombre del paciente en la primera columna: una lista de fármacos sin
+destinatario obliga a abrir una por una para saber de quién es cada receta.
+Medido: la Dra. Morales ve sus dos de Omeprazol, la Dra. Vargas sus dos de
+Losartán. El dato es de cada quien.
+
+De paso, `patientFullName` salió de `routers/scheduling.ts`, donde estaba
+encerrado, a `clinical/patient-name.ts`: la segunda pantalla que necesitaba
+mostrar un nombre iba a escribir su propia versión, y dos formas de componer un
+nombre acaban discrepando en el segundo apellido.
+
 ### Lo que esto deja pendiente
 
 El panel operativo sigue existiendo para quien coordina, que es de quien es. Lo

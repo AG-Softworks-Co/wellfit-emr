@@ -11,6 +11,8 @@ describe("el médico ve su oficio y no el del administrador", () => {
 
   test("ve lo suyo", () => {
     expect(routeInWorkspace("/mi-jornada", physician)).toBe(true);
+    /* Su agenda en calendario: la misma pantalla, acotada por el servidor. */
+    expect(routeInWorkspace("/appointments", physician)).toBe(true);
     expect(routeInWorkspace("/patients", physician)).toBe(true);
     expect(routeInWorkspace("/encounters", physician)).toBe(true);
   });
