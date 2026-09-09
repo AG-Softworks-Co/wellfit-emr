@@ -1,5 +1,21 @@
 # Especificación de desarrollo para una historia clínica electrónica conforme con la normativa colombiana
 
+> **Documento histórico. El sistema ya no es colombiano.**
+>
+> Esta especificación se escribió para un producto colombiano y describe con
+> precisión ese encargo: RIPS, IHCE/RDA, Resolución 1995 de 1999, Ley 2015 de
+> 2020. **Nada de eso es la normativa vigente de este sistema desde la
+> canonización peruana.**
+>
+> Se conserva sin reescribir a propósito: buena parte del modelo clínico —la
+> inmutabilidad con corrección trazable, la custodia, la reserva, la auditoría
+> encadenada— no es colombiana sino sanitaria, y sigue siendo el fundamento de
+> lo construido. Reescribirlo borraría el razonamiento que lleva hasta ahí.
+>
+> **Lo que rige hoy** es `especificacion-localizacion-peru-his.md` y las
+> decisiones registradas en [`docs/governance/`](docs/governance/). Si viene a
+> buscar qué exige la norma, no lo busque aquí.
+
 ## Resumen ejecutivo
 
 Este informe propone una especificación de desarrollo para una historia clínica electrónica con foco primario en cumplimiento normativo colombiano, estabilidad del modelo de datos y trazabilidad jurídica. El alcance cubre el núcleo regulatorio aplicable al registro clínico, custodia, interoperabilidad, prescripción, consentimiento, auditoría, protección de datos, conservación documental y reportes obligatorios; además, traduce esas exigencias en requisitos funcionales y no funcionales, una arquitectura lógica de backend, un modelo de datos relacional, reglas de negocio, interfaces de interoperabilidad, vistas mínimas de frontend, plan de migración, respaldo, pruebas y gestión de riesgos. citeturn7view0turn16view0turn33view4turn13view1turn14view0turn36view0turn9view3

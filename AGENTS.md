@@ -4,7 +4,13 @@
 >
 > **Regla para variables de entorno:** Si agregas, modificas o eliminas cualquier variable de entorno (en `apps/server/.env`, `apps/web/.env` o en `@ibt-his-platform/env`), debes actualizar el archivo `.env.example` en la raíz del repo para mantenerlo sincronizado. No dejes `.env.example` desactualizado.
 
-Historia Clínica Electrónica conforme con la normativa colombiana. Diseñada para cumplir con: Ley 23 de 1981, Resolución 1995 de 1999, Ley 2015 de 2020 (HCE interoperable), Resolución 866 de 2021, Resolución 1888 de 2025 (IHCE/RDA), Ley 1581 de 2012 (protección de datos), Decreto 780 de 2016 (habilitación), y regulación de RIPS.
+Historia Clínica Electrónica **canonizada a normativa peruana**. Documento de identidad DNI/CE/PAS/CPP, UBIGEO, sexo M/F/I, colegiaturas de los nueve colegios profesionales, financiadores SIS/EsSalud/EPS, y feriados calculados según la Ley 31794.
+
+> **Esta línea decía «conforme con la normativa colombiana» hasta el 8 de septiembre de 2026**, mucho después de que el sistema dejara de serlo. Era lo primero que leía cualquiera que llegara al proyecto, y contradecía todo lo que venía debajo. Si vuelve a desajustarse, corríjala aquí: una descripción vieja en la línea 7 hace más daño que cien líneas de historial obsoleto al final.
+>
+> **El residuo colombiano existe, está aislado y está declarado.** RIPS, SISPRO, CUM y CUPS son normativa colombiana (**GAP-REP-001**): G-02 exige que coexistan, no que se usen. El generador RIPS **se niega a arrancar** (ADR-0001), y ninguna ruta de admisión o atención depende ya de ellos. Ver [`docs/governance/auditoria-puertas-de-escritura.md`](docs/governance/auditoria-puertas-de-escritura.md) y la decisión D-3.
+>
+> **Y lo que aún no es peruano no se inventa.** Los layouts de SETI-IPRESS, el padrón DIGEMID/SISMED, los códigos RENIPRESS, IAFAS y REFEPS están bloqueados fuera del equipo y catalogados en [`docs/governance/pendientes-mvp.md`](docs/governance/pendientes-mvp.md). Un código sintético pasa las validaciones y llega al regulador; un hueco declarado, no.
 
 ## Stack
 

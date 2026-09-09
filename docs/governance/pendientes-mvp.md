@@ -1,6 +1,6 @@
 # Lo que falta — IBT HIS Platform
 
-Inventario único de lo pendiente, al **5 de septiembre de 2026**. Existe porque
+Inventario único de lo pendiente, al **8 de septiembre de 2026**. Existe porque
 lo pendiente estaba repartido entre la auditoría, el registro de riesgos y las
 brechas legales, y quien preguntaba «¿qué falta?» tenía que leer tres documentos
 y cruzarlos a mano.
@@ -10,8 +10,10 @@ que espera la firma de un farmacéutico y otro que espera media hora de código 
 son el mismo tipo de pendiente, y mezclarlos hace que el primero parezca trabajo
 atrasado cuando no lo es.
 
-Estado del sistema hoy: **890 pruebas en verde**, nueve invariantes clínicas
-verificadas bajo ataque por la API, cadena de auditoría con hash encadenado.
+Estado del sistema hoy: **1.221 pruebas en verde**, 296 comprobaciones E2E, 10
+recorridos por pantalla, las diez invariantes clínicas verificadas bajo ataque
+por la API, **nueve invariantes de dominio** ejecutables contra cualquier base, y
+cadena de auditoría con hash encadenado.
 
 ---
 
@@ -53,7 +55,9 @@ listado de fármacos por el peruano (petitorio DIGEMID), no la barrera clínica.
 |---|-----------|-----------------|-------|
 | 1 | ~~**Recodificar las alergias en texto libre**~~ | Hecho. `allergy-coding.ts` propone grupos ATC y la pantalla ofrece recodificar con motivo obligatorio y revisión encadenada; lo que no es un fármaco se reclasifica en vez de forzarse. Lo que queda **no es ingeniería**: alguien tiene que revisar las alergias antiguas una por una, que es un trabajo clínico | — |
 | 2 | **Posología estructurada en las recetas anteriores** | Las 95 prescripciones previas guardan «1 tableta», que no se puede sumar, y quedan marcadas `unverifiable` con su motivo. Recodificarlas es lo que haría comprobable el historial, no solo lo nuevo | Medio |
-| 3 | **Cobertura E2E de lo que sigue sin recorrido** | Quince recorridos y 175 comprobaciones cubren las diez invariantes, urgencias, agenda completa (cupos, sobrecupo, series, lista de espera, bloqueos), censo de camas y los límites de acceso. Siguen sin recorrido propio: **RIPS** y el **portal del paciente** | Medio |
+| 3 | ~~**Cobertura E2E de lo que sigue sin recorrido**~~ | Hecho. Veintiún recorridos y 296 comprobaciones, incluidos RIPS y el portal del paciente. Lo que queda es otra cosa: **cobertura por pantalla**, que hoy son 3 rutas de las 65 vistas — y sin ella un formulario puede estar roto sin que nada lo diga, como pasó con «Nueva atención». Ver [`auditoria-rutas-de-usuario.md`](auditoria-rutas-de-usuario.md) | Medio |
+| 3b | **Anulación por error de registro** | Una cita creada con el paciente equivocado solo se puede *cancelar*, y eso deja una «cita cancelada» en la historia de alguien que nunca la tuvo: un contacto con el hospital que no ocurrió. Hace falta un estado propio, no un `delete` —R—07 lo prohíbe—. Se vuelve más probable ahora que existe el registro fuera de parrilla, que se teclea deprisa en mostrador | Bajo |
+| 3c | **Unificar la aplicación de las barreras clínicas (D-OP-1)** | El agente de IA y el router llaman a las mismas funciones puras pero orquestan por separado. Hoy no hay riesgo. **Disparador, no fecha:** se unifica antes de añadir la siguiente barrera, porque añadirla antes la dejaría aplicada en una puerta y ausente en la otra | Bajo |
 | 4 | **Los avisos que nadie envía** | `resolveTransport()` devuelve `null` y los trabajos `close-no-shows` y `dispatch-notifications` no están programados. La agenda promete avisar al paciente y no avisa nadie | Bajo el código, alta la decisión: falta proveedor y credenciales |
 
 ---
