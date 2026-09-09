@@ -134,6 +134,12 @@ Cuentas de prueba: `seed@ibt-his.local` (administración), `physician@`,
 `nurse@`, `reception@`, `scheduling@`, `billing@`, `auditor@`. Contraseña local
 `IbtHis2026!`.
 
+**Médicos con agenda propia** —`morales@ibt-his.local` (Dra. Juliana Morales,
+Psiquiatría) y `vargas@ibt-his.local` (Dra. Natalia Vargas, Ginecología)—
+existen para poder comprobar qué ve cada médico como sí mismo. Las cuentas por
+rol prueban permisos; estas prueban **alcance**, que no es lo mismo. Ver
+[`arquitectura-de-roles.md`](arquitectura-de-roles.md) §0.
+
 ---
 
 ## 5. Lo que existe pero no está recorrido

@@ -308,6 +308,141 @@ async function createRoleTestUsers(primarySiteId: string): Promise<void> {
   }
 }
 
+/**
+ * Medicos que pueden entrar como si mismos.
+ *
+ * Las cuentas por rol (`physician@`) sirven para probar permisos, no para ver
+ * una jornada: ese vinculo cayo en un profesional **sin parrilla**, mientras
+ * las seis agendas reales quedaron en profesionales que no podian iniciar
+ * sesion —y una de ellas colgando de la cuenta del administrador—. Con eso, la
+ * unica forma de ver un dia completo era entrar como admin y **filtrar**, que
+ * es justo lo contrario de «mi agenda».
+ *
+ * Estas cuentas se ligan a profesionales **con parrilla publicada**, de
+ * especialidad y modalidad distintas, para poder comprobar que cada medico ve
+ * lo suyo y solo lo suyo. `physician@` no se toca: es quien entrega el traspaso
+ * en el recorrido ED→planta.
+ */
+const DOCTOR_ACCOUNTS: ReadonlyArray<{
+  email: string;
+  id: string;
+  /** Por nombre y no por indice: un indice equivocado apunta en silencio a un
+      profesional sin parrilla, que es como nacio este defecto. */
+  practitionerName: string;
+}> = [
+  {
+    email: "morales@ibt-his.local",
+    id: "med-morales-user",
+    practitionerName: "Dra. Juliana Morales",
+  },
+  {
+    email: "vargas@ibt-his.local",
+    id: "med-vargas-user",
+    practitionerName: "Dra. Natalia Vargas",
+  },
+];
+
+export async function createDoctorAccounts(facility: {
+  practitioners: ReadonlyArray<{
+    fullName: string;
+    id: string;
+    specialty: string;
+  }>;
+  siteId: string;
+}): Promise<void> {
+  const [physicianRole] = await db
+    .select()
+    .from(clinicalRole)
+    .where(eq(clinicalRole.code, CLINICAL_ROLES.PHYSICIAN))
+    .limit(1);
+  if (!physicianRole) {
+    throw new Error("RBAC sync did not create role: physician");
+  }
+  const passwordHash = await hashAuthPassword(TEST_USER_PASSWORD);
+
+  for (const doctor of DOCTOR_ACCOUNTS) {
+    const target = facility.practitioners.find(
+      (candidate) => candidate.fullName === doctor.practitionerName
+    );
+    if (!target) {
+      throw new Error(
+        `No existe el profesional ${doctor.practitionerName} para la cuenta ${doctor.email}.`
+      );
+    }
+
+    /*
+      Una cuenta de medico ligada a un profesional sin parrilla es una cuenta
+      que no puede ver su propia agenda —el defecto que este bloque arregla—.
+      Se comprueba aqui y se rompe la siembra, en vez de sembrar una cuenta que
+      parece correcta hasta que alguien entra y encuentra el dia vacio.
+    */
+    const [published] = await db
+      .select({ total: sql<number>`count(*)` })
+      .from(availabilitySlot)
+      .where(eq(availabilitySlot.practitionerId, target.id));
+    if (!published || Number(published.total) === 0) {
+      throw new Error(
+        `${target.fullName} no tiene cupos publicados: la cuenta ${doctor.email} veria una agenda vacia.`
+      );
+    }
+
+    await db
+      .insert(user)
+      .values({
+        banExpires: null,
+        banReason: null,
+        banned: false,
+        email: doctor.email,
+        emailVerified: true,
+        id: doctor.id,
+        image: null,
+        name: target.fullName,
+        role: "user",
+        twoFactorEnabled: false,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(account)
+      .values({
+        accountId: doctor.id,
+        id: `${doctor.id}-credential`,
+        password: passwordHash,
+        providerId: "credential",
+        userId: doctor.id,
+      })
+      .onConflictDoNothing();
+    await db
+      .delete(userClinicalRole)
+      .where(
+        and(
+          eq(userClinicalRole.userId, doctor.id),
+          eq(userClinicalRole.roleId, physicianRole.id)
+        )
+      );
+    await db.insert(userClinicalRole).values({
+      effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
+      id: crypto.randomUUID(),
+      roleId: physicianRole.id,
+      siteId: facility.siteId,
+      userId: doctor.id,
+    });
+    await db
+      .delete(userPractitionerLink)
+      .where(eq(userPractitionerLink.userId, doctor.id));
+    await db.insert(userPractitionerLink).values({
+      effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
+      id: crypto.randomUUID(),
+      linkType: "primary",
+      practitionerId: target.id,
+      userId: doctor.id,
+    });
+    log(
+      "AUTH",
+      `Médico ${doctor.email} → ${target.fullName} (${target.specialty})`
+    );
+  }
+}
+
 // ─── RIPS Code Resolver ─────────────────────────────────────────────────────
 
 interface CodeCache {
@@ -3874,6 +4009,13 @@ export async function runSeed(
   }
 
   const operationalDemo = await seedOperationalAmbulatoryDemo(facility);
+
+  /*
+    Despues de publicar las parrillas, no antes: la cuenta de medico exige que
+    su profesional tenga agenda, y esa comprobacion solo puede hacerse cuando
+    los cupos ya existen. Ver docs/arquitectura-de-roles.md §0.
+  */
+  await createDoctorAccounts(facility);
   await seedReferrals(facility);
   await seedLocationsAndStay(facility);
   await seedTriage(facility);
