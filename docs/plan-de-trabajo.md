@@ -213,6 +213,7 @@ Cuentas (contraseña `IbtHis2026!`): `seed@`, `physician@`, `nurse@`,
 
 ## Referencias
 
+- Para arrancar una sesión nueva sin perder el hilo: [`prompt-de-continuidad.md`](prompt-de-continuidad.md)
 - Qué funciona hoy y con qué evidencia: [`estado-del-sistema.md`](estado-del-sistema.md)
 - Roles, alcance y espacio de trabajo: [`arquitectura-de-roles.md`](arquitectura-de-roles.md)
 - Inventario de pendientes: [`governance/pendientes-mvp.md`](governance/pendientes-mvp.md)

@@ -11,6 +11,7 @@ clínicas que impiden prescribir contra una alergia declarada.
 |---|---|
 | **qué hace el sistema hoy**, con qué evidencia y qué no está probado | [`docs/estado-del-sistema.md`](docs/estado-del-sistema.md) |
 | **qué falta y en qué orden** | [`docs/plan-de-trabajo.md`](docs/plan-de-trabajo.md) |
+| **continuar en otra sesión o con otro agente** | [`docs/prompt-de-continuidad.md`](docs/prompt-de-continuidad.md) |
 | **cómo levantarlo en local** | [`MONOREPO_LOCAL_BOOT.md`](./MONOREPO_LOCAL_BOOT.md) |
 | **por qué algo es como es** (historial de decisiones) | [`AGENTS.md`](./AGENTS.md) |
 | las reglas que el dominio no puede romper | [`docs/governance/invariantes-clinicas.md`](docs/governance/invariantes-clinicas.md) |
