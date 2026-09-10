@@ -178,13 +178,13 @@ function PayerDetailPage() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="EPS">EPS</SelectItem>
-                          <SelectItem value="IPS">IPS</SelectItem>
+                          <SelectItem value="prepaid">Prepago</SelectItem>
                           <SelectItem value="SOAT">SOAT</SelectItem>
                           <SelectItem value="particular">Particular</SelectItem>
                           <SelectItem value="plan_complementario">
                             Plan complementario
                           </SelectItem>
-                          <SelectItem value="arl">ARL</SelectItem>
+                          <SelectItem value="public">Público (SIS / EsSalud)</SelectItem>
                           <SelectItem value="otro">Otro</SelectItem>
                         </SelectContent>
                       </Select>

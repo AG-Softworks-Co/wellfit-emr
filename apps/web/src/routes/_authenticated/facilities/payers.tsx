@@ -58,13 +58,25 @@ function PayersPage() {
    * está disponible (GAP-FIN-001). Antes se cotejaba contra EAPB de SISPRO, o
    * sea contra el registro colombiano de aseguradoras.
    */
-  const requiresEapb = payerType === "EPS" || payerType === "arl";
+  /*
+    Los tipos que se cotejan contra el catálogo de esquemas.
+
+    Decía `payerType === "EPS" || payerType === "arl"`, y «ARL» es la figura
+    COLOMBIANA de riesgos laborales —en Perú es el SCTR—. Además nunca se
+    cumplía: los tipos que hay en la base son `prepaid` y `public`, que no
+    estaban en la lista del formulario. Era una condición muerta con texto
+    colombiano detrás.
+
+    La divergencia entre la lista del formulario y los valores reales queda
+    declarada en GAP-PAY-001; aquí solo se retira lo que decía Colombia.
+  */
+  const requiresFinancingScheme = payerType === "EPS" || payerType === "public";
 
   const eapbQuery = useQuery({
     ...orpc.payers.searchFinancing.queryOptions({
       input: { search: eapbSearch.trim() },
     }),
-    enabled: requiresEapb && eapbSearch.trim().length >= 2,
+    enabled: requiresFinancingScheme && eapbSearch.trim().length >= 2,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -367,7 +379,7 @@ function PayersPage() {
               </div>
               <div className="space-y-1">
                 <Label>Código *</Label>
-                {requiresEapb ? (
+                {requiresFinancingScheme ? (
                   <>
                     <SearchSelect
                       emptyMessage="Sin coincidencias en los esquemas de financiamiento"
@@ -389,8 +401,10 @@ function PayersPage() {
                       value={code}
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Catálogo oficial EAPB de SISPRO (Colombia). El código
-                      viaja en el RIPS: si no coincide, el archivo se rechaza.
+                      Esquemas de financiamiento del sistema de salud peruano.
+                      El padrón de IAFAS de SUSALUD, que enumeraría cada
+                      aseguradora con su código, no está disponible
+                      (GAP-FIN-001).
                     </p>
                   </>
                 ) : (
@@ -413,13 +427,13 @@ function PayersPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="EPS">EPS</SelectItem>
-                    <SelectItem value="IPS">IPS</SelectItem>
+                    <SelectItem value="prepaid">Prepago</SelectItem>
                     <SelectItem value="SOAT">SOAT</SelectItem>
                     <SelectItem value="particular">Particular</SelectItem>
                     <SelectItem value="plan_complementario">
                       Plan complementario
                     </SelectItem>
-                    <SelectItem value="arl">ARL</SelectItem>
+                    <SelectItem value="public">Público (SIS / EsSalud)</SelectItem>
                     <SelectItem value="otro">Otro</SelectItem>
                   </SelectContent>
                 </Select>

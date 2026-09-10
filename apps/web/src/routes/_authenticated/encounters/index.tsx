@@ -392,7 +392,7 @@ function EncounterForm({
               Use este encuentro para registrar datos iniciales o actualizar
               antecedentes del paciente. Sus medicamentos, procedimientos y
               datos asociados quedan como historial documental y no alimentan
-              facturación, RIPS ni IHCE/RDA.
+              facturación ni en el expediente asistencial.
             </div>
           )}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -616,7 +616,7 @@ function EncounterForm({
               <form.Field name="admissionSource">
                 {(field) => (
                   <div className={fieldGrid}>
-                    <Label htmlFor={field.name}>Vía de ingreso (RIPS)</Label>
+                    <Label htmlFor={field.name}>Vía de ingreso</Label>
                     <SearchSelect
                       clearable
                       emptyMessage="Escribe para buscar"
@@ -1019,7 +1019,7 @@ function EncountersPage() {
         }
         description={
           documentary
-            ? "Actualizaciones documentales sin impacto en facturación, RIPS ni IHCE/RDA"
+            ? "Actualizaciones documentales sin impacto en facturación ni en el expediente asistencial"
             : "Gestión de atenciones clínicas y registro de consultas"
         }
         icon={ClipboardList}

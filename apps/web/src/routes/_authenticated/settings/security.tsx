@@ -168,8 +168,8 @@ function SecuritySettingsPage() {
             className="rounded-sm border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 text-sm"
             role="alert"
           >
-            Su rol exige tener 2FA activo antes de exportar RIPS, impersonar
-            usuarios u otras operaciones sensibles.
+            Su rol exige tener 2FA activo antes de exportar información
+            clínica, impersonar usuarios u otras operaciones sensibles.
           </div>
         ) : null}
 
