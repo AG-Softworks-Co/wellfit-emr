@@ -83,7 +83,9 @@ export async function runRetentionScenario(): Promise<Scenario> {
     "los años que devuelve son los colombianos; el contrato lo dice"
   );
 
-  const claseValida = catalogo.classes.find((c) => c.code === "clinical_record");
+  const claseValida = catalogo.classes.find(
+    (c) => c.code === "clinical_record"
+  );
   const entidadValida = catalogo.entityTypes.find((e) => e.code === "patient");
 
   scenario.record(

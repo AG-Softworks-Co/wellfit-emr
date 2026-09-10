@@ -307,9 +307,9 @@ function CreateServiceRequestForm({
           <form.Field name="requestCode">
             {(field) => (
               <div className="space-y-1">
-                <Label htmlFor={field.name}>Código CUPS *</Label>
+                <Label htmlFor={field.name}>Código CPMS *</Label>
                 <SearchSelect
-                  emptyMessage="Escribe para buscar en CUPS"
+                  emptyMessage="Escribe para buscar en CPMS"
                   loading={cupsLoading}
                   onChange={(v) => field.handleChange(v)}
                   onSearchChange={setCupsSearch}
@@ -320,7 +320,7 @@ function CreateServiceRequestForm({
                       description: e.code,
                     })) ?? []
                   }
-                  placeholder="Buscar CUPS..."
+                  placeholder="Buscar CPMS..."
                   required
                   search={cupsSearch}
                   value={field.state.value}

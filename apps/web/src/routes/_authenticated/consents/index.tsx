@@ -289,10 +289,10 @@ function CreateConsentForm({
           <form.Field name="procedureCode">
             {(field) => (
               <div className="space-y-1">
-                <Label htmlFor={field.name}>Código CUPS (opcional)</Label>
+                <Label htmlFor={field.name}>Código CPMS (opcional)</Label>
                 <SearchSelect
                   clearable
-                  emptyMessage="Escribe para buscar en CUPS"
+                  emptyMessage="Escribe para buscar en CPMS"
                   loading={cupsLoading}
                   onChange={(v) => field.handleChange(v)}
                   onSearchChange={setCupsSearch}
@@ -303,7 +303,7 @@ function CreateConsentForm({
                       description: e.code,
                     })) ?? []
                   }
-                  placeholder="Buscar CUPS..."
+                  placeholder="Buscar CPMS..."
                   search={cupsSearch}
                   value={field.state.value}
                 />

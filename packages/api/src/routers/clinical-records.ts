@@ -1,3 +1,30 @@
+/**
+ * ⚠️ FICHERO RECONSTRUIDO — INC-001, 2026-09-10
+ *
+ * El 2026-09-10 este fichero quedó reducido a 38.828 bytes de ceros por
+ * corrupción del sistema de ficheros, no por una edición. No había copia: la
+ * búsqueda se agotó en el índice de git, los blobs sueltos, el stash, el
+ * historial local del editor (856 entradas), los artefactos de compilación y
+ * **las 64 referencias de los dos remotos**. Nunca se había commiteado.
+ *
+ * Se reconstruyó desde `HEAD` —la versión anterior a la localización peruana—
+ * aplicando una lista cerrada de transformaciones escrita ANTES de tocar nada,
+ * en `docs/governance/inc-001-reconstruccion-clinical-records.md`. Cada
+ * transformación tiene fuente comprobable en el repositorio de hoy: el esquema
+ * de base de datos, las 25 pruebas de `clinical-records.test.ts`, los recorridos
+ * E2E y los routers hermanos ya migrados.
+ *
+ * QUÉ SIGNIFICA ESTO PARA QUIEN LO LEA
+ *
+ * El riesgo residual es bajo pero **no nulo**: las pruebas cubren lo que alguien
+ * anticipó, y una diferencia de comportamiento en una ruta no cubierta no la
+ * detectaría ninguna de ellas. Si algo aquí se comporta de forma que no cuadra
+ * con lo que esperabas, **sospecha de esta reconstrucción antes que de tu
+ * memoria**, y compara contra el documento de arriba.
+ *
+ * Esta cabecera se retira cuando la revisión humana del paso 4 del protocolo dé
+ * el componente por bueno, y no antes.
+ */
 import {
   allergyIntolerance,
   diagnosis,
@@ -18,6 +45,7 @@ import {
   suggestGroups,
   summarizeCoding,
 } from "../clinical/allergy-coding";
+import { loadAllergenGroups } from "../clinical/atc-allergen-groups";
 import {
   changedFields,
   describeChange,
@@ -29,6 +57,14 @@ import {
 } from "../clinical/record-revision";
 import type { AuthenticatedContext } from "../context";
 import {
+  canonicalVocabularyCode,
+  checkObservationScaleValue,
+  checkObservationUnit,
+  isKnownDiagnosisCertainty,
+  listDiagnosisCertainties,
+  resolveObservationUnit,
+} from "../master-data/clinical-vocabularies";
+import {
   requireEncounterAccess,
   requirePatientAccess,
 } from "../security/authorize";
@@ -39,33 +75,31 @@ import {
   permissionProcedure,
 } from "../security/procedures";
 import {
+  PERU_CATALOG_CODES,
+  validatePeruCode,
+} from "../services/peru-catalog-validation";
+import {
   enqueueRevisionWrite,
   listRecordRevisions,
   type RevisionAuthor,
   recordCorrectionRevision,
   recordCreationRevision,
 } from "../services/record-revisions";
-import {
-  RIPS_TABLE_NAMES,
-  validateRipsCode,
-} from "../services/rips-validation";
-import { loadAllergenGroups } from "./rips-reference";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 
 const diagnosisSchema = z.object({
-  certainty: z.string().nullable(),
   code: z.string(),
   codeSystem: z.string(),
   description: z.string(),
-  diagnosisType: z.string(),
+  diagnosisCertainty: z.string(),
   documentVersionId: z.string().nullable(),
   encounterId: z.string(),
   id: z.string(),
   onsetAt: z.date().nullable(),
   rank: z.number().nullable(),
-  ripsReferenceName: z.string().nullable(),
+  catalogReferenceName: z.string().nullable(),
 });
 
 const allergySchema = z.object({
@@ -96,23 +130,22 @@ const observationSchema = z.object({
 });
 
 const procedureSchema = z.object({
-  cupsCode: z.string(),
+  procedureCode: z.string(),
   description: z.string(),
   encounterId: z.string(),
   id: z.string(),
   patientId: z.string(),
   performedAt: z.date().nullable(),
   performerId: z.string().nullable(),
-  ripsReferenceName: z.string().nullable(),
+  catalogReferenceName: z.string().nullable(),
   status: z.string(),
 });
 
 const createDiagnosisSchema = z.object({
-  certainty: optionalNullableStringSchema,
   code: nonEmptyStringSchema,
   codeSystem: nonEmptyStringSchema,
   description: nonEmptyStringSchema,
-  diagnosisType: nonEmptyStringSchema,
+  diagnosisCertainty: nonEmptyStringSchema,
   documentVersionId: optionalNullableStringSchema,
   encounterId: nonEmptyStringSchema,
   onsetAt: z.coerce.date().nullable().optional(),
@@ -145,7 +178,7 @@ const createObservationSchema = z.object({
 });
 
 const createProcedureSchema = z.object({
-  cupsCode: nonEmptyStringSchema,
+  procedureCode: nonEmptyStringSchema,
   description: nonEmptyStringSchema,
   encounterId: nonEmptyStringSchema,
   patientId: nonEmptyStringSchema,
@@ -205,20 +238,24 @@ async function patientIdOfEncounter(
 
 /** Campos clinicos que se versionan de cada registro. */
 function diagnosisSnapshot(row: {
-  certainty: string | null;
   code: string;
   codeSystem: string;
   description: string;
-  diagnosisType: string;
+  diagnosisCertainty: string;
   onsetAt: Date | null;
   rank: number | null;
 }): RecordSnapshot {
+  /*
+    Las instantaneas anteriores a la 0033 llevan las claves `diagnosisType` y
+    `certainty`, y ahi se quedan: estan encadenadas por hash y reescribirlas
+    romperia la cadena. Las nuevas llevan `diagnosisCertainty`. `fieldLabel()`
+    conoce las tres para poder mostrar unas y otras.
+  */
   return {
-    certainty: row.certainty,
     code: row.code,
     codeSystem: row.codeSystem,
     description: row.description,
-    diagnosisType: row.diagnosisType,
+    diagnosisCertainty: row.diagnosisCertainty,
     onsetAt: row.onsetAt ? row.onsetAt.toISOString() : null,
     rank: row.rank,
   };
@@ -245,14 +282,14 @@ function observationSnapshot(row: {
 }
 
 function procedureSnapshot(row: {
-  cupsCode: string;
+  procedureCode: string;
   description: string;
   performedAt: Date | null;
   performerId: string | null;
   status: string;
 }): RecordSnapshot {
   return {
-    cupsCode: row.cupsCode,
+    procedureCode: row.procedureCode,
     description: row.description,
     performedAt: row.performedAt ? row.performedAt.toISOString() : null,
     performerId: row.performerId,
@@ -323,22 +360,29 @@ const createDiagnosisProcedure = permissionProcedure(
   )
   .output(diagnosisSchema)
   .handler(async ({ context, input }) => {
-    await validateRipsCode(
-      context.db,
-      RIPS_TABLE_NAMES.tipoDiagnosticoPrincipal,
-      input.diagnosisType,
-      { requireEnabled: true }
-    );
+    /*
+      La certeza del diagnostico sale de un vocabulario propio, no de la tabla
+      `RIPSTipoDiagnosticoPrincipalVersion2`: esa es la Resolucion 2275 de
+      Colombia, y con ella un HIS peruano escribia en la historia el codigo de
+      otro pais.
+    */
+    if (!isKnownDiagnosisCertainty(input.diagnosisCertainty)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Certeza diagnóstica inválida: «${input.diagnosisCertainty}». Las declaradas son ${listDiagnosisCertainties()
+          .map((entry) => entry.code)
+          .join(", ")}.`,
+      });
+    }
 
-    let ripsReferenceName: string | null = null;
+    let catalogReferenceName: string | null = null;
     if (input.codeSystem.toUpperCase() === "CIE10") {
-      const cieEntry = await validateRipsCode(
+      const cieEntry = await validatePeruCode(
         context.db,
-        RIPS_TABLE_NAMES.cie10,
+        PERU_CATALOG_CODES.cie10,
         input.code,
         { requireEnabled: true }
       );
-      ripsReferenceName = cieEntry.name;
+      catalogReferenceName = cieEntry.name;
     }
 
     const patientId = await patientIdOfEncounter(context, input.encounterId);
@@ -352,7 +396,7 @@ const createDiagnosisProcedure = permissionProcedure(
           .values({
             ...input,
             id: crypto.randomUUID(),
-            ripsReferenceName,
+            catalogReferenceName,
           })
           .returning();
         if (!row) {
@@ -563,6 +607,44 @@ const allergyCodingReviewProcedure = permissionProcedure(
     };
   });
 
+/**
+ * El tipo de observacion, su unidad y su puntaje, comprobados JUNTOS.
+ *
+ * Los dos vocabularios por separado no atrapan nada util: `TEMPERATURA` es un
+ * tipo valido y `KG` es una unidad valida, asi que comprobar uno y luego el
+ * otro deja pasar «temperatura 37.8 kg» con las dos comprobaciones en verde.
+ * Lo que no puede existir es la combinacion, y eso es lo que se comprueba.
+ *
+ * Antes de esto los dos campos eran texto libre. En la base habia `EVA` y `pts`
+ * como unidades —que no son unidades: una es el nombre de una escala y la otra
+ * la abreviatura de «puntos»— y `bpm` y `rpm`, que dicen lo mismo escrito de
+ * dos maneras.
+ */
+function coherentObservationValues(input: {
+  observationType: string;
+  valueNum?: number | null;
+  valueUnit?: string | null;
+}): { observationType: string; valueUnit: string | null } {
+  const unitProblem = checkObservationUnit(
+    input.observationType,
+    input.valueUnit
+  );
+  if (unitProblem) {
+    throw new ORPCError("BAD_REQUEST", { message: unitProblem.message });
+  }
+  const scaleProblem = checkObservationScaleValue(
+    input.observationType,
+    input.valueNum
+  );
+  if (scaleProblem) {
+    throw new ORPCError("BAD_REQUEST", { message: scaleProblem.message });
+  }
+  return {
+    observationType: canonicalVocabularyCode(input.observationType),
+    valueUnit: resolveObservationUnit(input.observationType, input.valueUnit),
+  };
+}
+
 const createObservationProcedure = permissionProcedure(
   PERMISSIONS.CLINICAL_RECORDS_WRITE
 )
@@ -575,6 +657,7 @@ const createObservationProcedure = permissionProcedure(
   )
   .output(observationSchema)
   .handler(async ({ context, input }) => {
+    const coherent = coherentObservationValues(input);
     const author = revisionAuthor(context);
     const createdObservation = await serializedTransaction(
       context.db,
@@ -583,6 +666,7 @@ const createObservationProcedure = permissionProcedure(
           .insert(observation)
           .values({
             ...input,
+            ...coherent,
             id: crypto.randomUUID(),
           })
           .returning();
@@ -637,10 +721,10 @@ const createProcedureProcedure = permissionProcedure(
   )
   .output(procedureSchema)
   .handler(async ({ context, input }) => {
-    const cupsEntry = await validateRipsCode(
+    const cpmsEntry = await validatePeruCode(
       context.db,
-      RIPS_TABLE_NAMES.cups,
-      input.cupsCode,
+      PERU_CATALOG_CODES.cpms,
+      input.procedureCode,
       { requireEnabled: true }
     );
 
@@ -653,7 +737,7 @@ const createProcedureProcedure = permissionProcedure(
           .values({
             ...input,
             id: crypto.randomUUID(),
-            ripsReferenceName: cupsEntry.name,
+            catalogReferenceName: cpmsEntry.name,
           })
           .returning();
         if (!row) {
@@ -707,11 +791,10 @@ const updateDiagnosisSchema = z.object({
    * que le falta; `validateCorrection` la comprueba y explica.
    */
   changeReason: z.string(),
-  certainty: optionalNullableStringSchema,
   code: nonEmptyStringSchema,
   codeSystem: nonEmptyStringSchema,
   description: nonEmptyStringSchema,
-  diagnosisType: nonEmptyStringSchema,
+  diagnosisCertainty: nonEmptyStringSchema,
   onsetAt: z.coerce.date().nullable().optional(),
   rank: z.number().int().nullable().optional(),
 });
@@ -734,18 +817,18 @@ const updateDiagnosisProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, existing.encounterId, "write");
 
-    let ripsReferenceName: string | null = existing.ripsReferenceName;
+    let catalogReferenceName: string | null = existing.catalogReferenceName;
     if (
       updates.codeSystem.toUpperCase() === "CIE10" &&
       updates.code !== existing.code
     ) {
-      const cieEntry = await validateRipsCode(
+      const cieEntry = await validatePeruCode(
         context.db,
-        RIPS_TABLE_NAMES.cie10,
+        PERU_CATALOG_CODES.cie10,
         updates.code,
         { requireEnabled: true }
       );
-      ripsReferenceName = cieEntry.name;
+      catalogReferenceName = cieEntry.name;
     }
 
     const patientId = await patientIdOfEncounter(context, existing.encounterId);
@@ -757,7 +840,7 @@ const updateDiagnosisProcedure = permissionProcedure(
     const updated = await serializedTransaction(context.db, async (tx) => {
       const [row] = await tx
         .update(diagnosis)
-        .set({ ...updates, ripsReferenceName })
+        .set({ ...updates, catalogReferenceName })
         .where(eq(diagnosis.id, id))
         .returning();
       if (!row) {
@@ -925,7 +1008,7 @@ const updateProcedureSchema = z.object({
    * que le falta; `validateCorrection` la comprueba y explica.
    */
   changeReason: z.string(),
-  cupsCode: nonEmptyStringSchema,
+  procedureCode: nonEmptyStringSchema,
   description: nonEmptyStringSchema,
   performedAt: z.coerce.date().nullable().optional(),
   performerId: optionalNullableStringSchema,
@@ -950,15 +1033,15 @@ const updateProcedureProcedure = permissionProcedure(
 
     await requireEncounterAccess(context, existing.encounterId, "write");
 
-    let ripsReferenceName: string | null = existing.ripsReferenceName;
-    if (updates.cupsCode !== existing.cupsCode) {
-      const cupsEntry = await validateRipsCode(
+    let catalogReferenceName: string | null = existing.catalogReferenceName;
+    if (updates.procedureCode !== existing.procedureCode) {
+      const cpmsEntry = await validatePeruCode(
         context.db,
-        RIPS_TABLE_NAMES.cups,
-        updates.cupsCode,
+        PERU_CATALOG_CODES.cpms,
+        updates.procedureCode,
         { requireEnabled: true }
       );
-      ripsReferenceName = cupsEntry.name;
+      catalogReferenceName = cpmsEntry.name;
     }
 
     const before = procedureSnapshot(existing);
@@ -968,7 +1051,7 @@ const updateProcedureProcedure = permissionProcedure(
     const updated = await serializedTransaction(context.db, async (tx) => {
       const [row] = await tx
         .update(procedureRecord)
-        .set({ ...updates, ripsReferenceName })
+        .set({ ...updates, catalogReferenceName })
         .where(eq(procedureRecord.id, id))
         .returning();
       if (!row) {

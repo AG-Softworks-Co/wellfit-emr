@@ -47,7 +47,7 @@ function labelFor<T extends string>(
  * Se muestra la sugerencia del sistema con el motivo por el que la dedujo, y
  * se deja cambiar: hay remisiones que son primera vez aunque el paciente
  * viniera el mes pasado, y el historial no las ve. Como las dos se facturan con
- * CUPS distintos, quien agenda tiene que poder corregirlo.
+ * códigos CPMS distintos, quien agenda tiene que poder corregirlo.
  */
 export function VisitTypeField({
   onChange,

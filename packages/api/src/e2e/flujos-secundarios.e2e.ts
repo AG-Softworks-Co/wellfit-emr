@@ -63,10 +63,12 @@ export async function runFlujosSecundariosScenario(): Promise<Scenario> {
   }
 
   // ─────────────────────────── REFERENCIAS ───────────────────────────
-  const referencias = await physician.rpc<ListaConTotal>(
-    "referrals/listReferrals",
-    { direction: "all", limit: 25, offset: 0, siteId }
-  );
+  const referencias = await physician.rpc<ListaConTotal>("referrals/list", {
+    direction: "all",
+    limit: 25,
+    offset: 0,
+    siteId,
+  });
   scenario.record(
     "referencias: la bandeja de la sede responde",
     typeof referencias.total === "number",
@@ -103,7 +105,7 @@ export async function runFlujosSecundariosScenario(): Promise<Scenario> {
 
   if (encounterId) {
     const participantes = await physician.rpc<ListaConTotal>(
-      "encounterParticipants/listEncounterParticipants",
+      "encounterParticipants/list",
       { encounterId, limit: 25, offset: 0 }
     );
     scenario.record(
@@ -112,15 +114,12 @@ export async function runFlujosSecundariosScenario(): Promise<Scenario> {
       `${participantes.total} participante(s) · encounters.read`
     );
 
-    const anexos = await physician.rpc<ListaConTotal>(
-      "attachments/listAttachmentLinks",
-      {
-        limit: 25,
-        linkedEntityId: encounterId,
-        linkedEntityType: "encounter",
-        offset: 0,
-      }
-    );
+    const anexos = await physician.rpc<ListaConTotal>("attachments/listLinks", {
+      limit: 25,
+      linkedEntityId: encounterId,
+      linkedEntityType: "encounter",
+      offset: 0,
+    });
     scenario.record(
       "anexos: los adjuntos de la atención responden",
       typeof anexos.total === "number",
@@ -132,13 +131,14 @@ export async function runFlujosSecundariosScenario(): Promise<Scenario> {
   // El único que escribe. Se elige porque su forma es simple y no arrastra
   // reglas de otro dominio: si el ciclo completo funciona aquí, lo que falla en
   // otro router no será el andamiaje común.
-  const antes = await physician.rpc<ListaConTotal>(
-    "patientContacts/listPatientContacts",
-    { limit: 25, offset: 0, patientId: paciente.id }
-  );
+  const antes = await physician.rpc<ListaConTotal>("patientContacts/list", {
+    limit: 25,
+    offset: 0,
+    patientId: paciente.id,
+  });
 
   const contacto = await physician.rpc<{ id: string; fullName: string | null }>(
-    "patientContacts/createPatientContact",
+    "patientContacts/create",
     {
       contactType: "emergency",
       fullName: "Contacto del recorrido E2E",
@@ -153,42 +153,70 @@ export async function runFlujosSecundariosScenario(): Promise<Scenario> {
     contacto.fullName ?? ""
   );
 
-  const despues = await physician.rpc<ListaConTotal>(
-    "patientContacts/listPatientContacts",
-    { limit: 25, offset: 0, patientId: paciente.id }
-  );
+  const despues = await physician.rpc<ListaConTotal>("patientContacts/list", {
+    limit: 25,
+    offset: 0,
+    patientId: paciente.id,
+  });
   scenario.record(
     "y al releer, está: se persistió, no solo respondió",
     despues.total === antes.total + 1,
     `${antes.total} → ${despues.total}`
   );
 
-  await physician.rpc("patientContacts/deletePatientContact", {
+  await physician.rpc("patientContacts/delete", {
     id: contacto.id,
   });
-  const final = await physician.rpc<ListaConTotal>(
-    "patientContacts/listPatientContacts",
-    { limit: 25, offset: 0, patientId: paciente.id }
-  );
+  const final = await physician.rpc<ListaConTotal>("patientContacts/list", {
+    limit: 25,
+    offset: 0,
+    patientId: paciente.id,
+  });
   scenario.record(
     "el recorrido no deja residuo",
     final.total === antes.total,
     `${final.total} contacto(s), como al empezar`
   );
 
-  // ─────────────────────────── UN NEGATIVO ───────────────────────────
-  // Quien factura no lee los consentimientos de un paciente. Se comprueba aquí
-  // porque estos routers nunca habían tenido una denegación probada por HTTP.
-  const biller = await signIn("billing@ibt-his.local");
+  /*
+    ─────────────────────────── LOS NEGATIVOS ───────────────────────────
+
+    Estos routers nunca habían tenido una denegación probada por HTTP, y al
+    escribirla apareció algo que conviene dejar escrito en vez de corregir a la
+    ligera: **facturación SÍ puede leer los consentimientos de un paciente**.
+
+    No es un agujero por descuido. `consents/listConsents` exige `patients.read`,
+    y el rol de facturación lo tiene porque necesita saber a quién factura. Que
+    de paso alcance el consentimiento informado de un procedimiento es
+    precisamente la pregunta abierta de ROLE-GAP-006 —«¿debe facturación leer
+    documentos clínicos o solo artefactos de facturación?»— y esa la firma
+    cumplimiento, no un recorrido E2E.
+
+    Así que se comprueba lo que hoy es cierto, y se deja el rechazo real en un
+    rol que de verdad no alcanza: el Maestro de Agenda administra parrillas sin
+    tocar pacientes, y no tiene `patients.read` en absoluto.
+  */
+  const maestroAgenda = await signIn("scheduling@ibt-his.local");
   await scenario.expectRejected(
-    "quien factura no lee los consentimientos del paciente",
+    "quien administra la agenda no lee los consentimientos del paciente",
     "FORBIDDEN",
     () =>
-      biller.rpc("consents/listConsents", {
+      maestroAgenda.rpc("consents/listConsents", {
         limit: 5,
         offset: 0,
         patientId: paciente.id,
       })
+  );
+
+  const biller = await signIn("billing@ibt-his.local");
+  const consentimientosFacturacion = await biller.rpc<ListaConTotal>(
+    "consents/listConsents",
+    { limit: 5, offset: 0, patientId: paciente.id }
+  );
+  scenario.record(
+    "facturación SÍ los lee hoy, y eso es ROLE-GAP-006, no un descuido",
+    typeof consentimientosFacturacion.total === "number",
+    "alcanza vía `patients.read`; el límite lo firma cumplimiento"
   );
 
   return scenario;

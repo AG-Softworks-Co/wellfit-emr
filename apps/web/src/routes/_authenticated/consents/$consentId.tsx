@@ -314,7 +314,7 @@ function ConsentDetailPage() {
             {consent.procedureCode && (
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-wider">
-                  Procedimiento (CUPS)
+                  Procedimiento (CPMS)
                 </p>
                 <p className="mt-0.5 font-medium text-xs">
                   {consent.procedureCode}

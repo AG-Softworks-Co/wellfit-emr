@@ -137,7 +137,8 @@ function normalizeAliasKey(value: string): string {
     .replace(/\p{Diacritic}/gu, "");
 }
 
-const DOCUMENT_TYPE_ALIASES: Record<string, string> = buildDocumentTypeAliases();
+const DOCUMENT_TYPE_ALIASES: Record<string, string> =
+  buildDocumentTypeAliases();
 
 const ALLOWED_DOCUMENT_TYPE_CODES = new Set(
   listDocumentTypes().map((type) => type.code)

@@ -45,7 +45,6 @@ async function abrirAtencionPropia(
   );
 }
 
-
 /**
  * Recorrido E2E de las observaciones clínicas.
  *
@@ -85,6 +84,9 @@ const UNIDAD_EQUIVOCADA = /se mide en GRADO_CELSIUS/;
 const ESCALA_CON_UNIDAD = /es una escala y no lleva unidad/;
 const FUERA_DE_ESCALA = /se puntua de 0 a 27/;
 const TIPO_DESCONOCIDO = /Tipo de observacion no reconocido/;
+/** Lo que quedó en la base tras la 0037: ni tipos en minúscula ni unidades fantasma. */
+const TIPO_SIN_CANONIZAR = /[a-z]/;
+const UNIDAD_FANTASMA = /^(EVA|pts|bpm|rpm|%|kg|cm)$/;
 
 export async function runObservacionesScenario(): Promise<Scenario> {
   const scenario = new ScenarioImpl(
@@ -92,7 +94,10 @@ export async function runObservacionesScenario(): Promise<Scenario> {
   );
   const session = await signIn("physician@ibt-his.local");
 
-  const encounter = await abrirAtencionPropia(session, "Recorrido E2E: observaciones clínicas");
+  const encounter = await abrirAtencionPropia(
+    session,
+    "Recorrido E2E: observaciones clínicas"
+  );
 
   const base = {
     encounterId: encounter.id,
@@ -237,15 +242,17 @@ export async function runObservacionesScenario(): Promise<Scenario> {
   );
   const sinCanonizar = finales.filter(
     (row) =>
-      /[a-z]/.test(row.observationType) ||
-      (row.valueUnit !== null && /^(EVA|pts|bpm|rpm|%|kg|cm)$/.test(row.valueUnit))
+      TIPO_SIN_CANONIZAR.test(row.observationType) ||
+      (row.valueUnit !== null && UNIDAD_FANTASMA.test(row.valueUnit))
   );
   scenario.record(
     "ningún rechazo dejó rastro fuera del vocabulario",
     sinCanonizar.length === 0,
     sinCanonizar.length === 0
       ? `${finales.length} observaciones, todas canónicas`
-      : sinCanonizar.map((r) => `${r.observationType}/${r.valueUnit}`).join(", ")
+      : sinCanonizar
+          .map((r) => `${r.observationType}/${r.valueUnit}`)
+          .join(", ")
   );
 
   /*

@@ -45,7 +45,6 @@ async function abrirAtencionPropia(
   );
 }
 
-
 /**
  * Recorrido E2E de los cuatro roles que cerraron GAP-ROL-001.
  *
@@ -126,7 +125,10 @@ export async function runRolesClinicosScenario(): Promise<Scenario> {
     "psychology · nutrition · laboratory · imaging"
   );
 
-  const encounter = await abrirAtencionPropia(physician, "Recorrido E2E: roles clínicos");
+  const encounter = await abrirAtencionPropia(
+    physician,
+    "Recorrido E2E: roles clínicos"
+  );
 
   const { practitioners } = await physician.rpc<{
     practitioners: { id: string }[];
