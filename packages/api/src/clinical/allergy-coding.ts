@@ -221,7 +221,7 @@ export function suggestGroups(
     if (best) {
       scored.push({
         score: best.score,
-        size: group.medicationCount,
+        size: group.substanceCount,
         suggestion: {
           code: group.code,
           label: group.label,

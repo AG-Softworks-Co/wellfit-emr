@@ -150,6 +150,22 @@ auth_roles:
     scope: organization
     source: permissions.ts
 
+  - role_id: PHARMACY
+    canonical_name: pharmacy
+    display_name: Farmacia
+    description: Dispensa lo prescrito, registra devoluciones y desperdicio; ve la receta y las alergias, no la historia completa.
+    platform_role_code: pharmacy
+    ibt_web_role: null
+    ux_profile_ids: [PHARMACY]
+    professional_type_ids: [pharmacist]
+    legacy_aliases: [Farmacia, pharmacist]
+    status: active
+    scope: site
+    source: permissions.ts · docs/arquitectura-de-roles.md §2.b
+    notes: >-
+      Dispensar deja de estar cubierto por el permiso clinico general. No cierra
+      GAP-PHARM-001, que es el corpus de farmacia ambulatoria.
+
   - role_id: BILLING
     canonical_name: billing
     display_name: Facturación
@@ -198,3 +214,76 @@ auth_roles:
     status: deprecated_non_prod
     scope: engineering
     source: ibt-his-web/roleCatalog.ts
+
+  # Los cuatro que cierran la parte estructural de GAP-ROL-001.
+  #
+  # No se pudieron declarar antes porque prescribir iba montado sobre
+  # `clinical_records.write`: mientras las dos cosas compartieran permiso, dar
+  # de alta a una psicóloga con expediente y sin receta era imposible. Separar
+  # `prescriptions.write` es lo que los hizo describibles.
+  #
+  # Los conjuntos de permisos son CONSERVADORES a propósito y no cierran
+  # ROLE-GAP-003, que pregunta cuál es el límite exacto frente al médico. Eso lo
+  # firma un responsable clínico; hasta entonces, si falta un permiso alguien lo
+  # pide y queda constancia, que es el error preferible.
+  - role_id: PSYCHOLOGY
+    canonical_name: psychology
+    display_name: Psicología
+    description: Consulta psicológica — atiende, documenta y firma su nota. Sin prescripción.
+    platform_role_code: psychology
+    # `psy` y «Psicóloga» NO se reclaman aquí, y el propio validador del
+    # catálogo lo hizo notar: esos dos identificadores ya pertenecen a la
+    # PROFESIÓN `PSYCHOLOGIST` en professional-types.v0.yaml.
+    #
+    # Es el mismo error que este proyecto lleva corrigiendo desde la 0030, esta
+    # vez al revés: «Psicóloga» es lo que alguien ES, y este rol es lo que
+    # alguien PUEDE HACER. Que el rol se llame igual que la profesión es la
+    # coincidencia que hace que dentro de un año nadie sepa cuál de las dos
+    # columnas está leyendo.
+    ibt_web_role: null
+    ux_profile_ids: [CLINICAL]
+    legacy_aliases: []
+    status: active
+    scope: site
+    source: permissions.ts · GAP-ROL-001
+    notes: Límite exacto de permisos frente a physician pendiente de firma clínica — REVIEW ROLE-GAP-003. El `psy` de ibt-his-web nombra la profesión, no este rol.
+
+  - role_id: NUTRITION
+    canonical_name: nutrition
+    display_name: Nutrición
+    description: Consulta nutricional — atiende, documenta y firma su nota. Sin prescripción farmacológica.
+    platform_role_code: nutrition
+    # Sin alias, por lo mismo que en PSYCHOLOGY: «Nutricionista» es la profesión.
+    ibt_web_role: null
+    ux_profile_ids: [CLINICAL]
+    legacy_aliases: []
+    status: active
+    scope: site
+    source: permissions.ts · GAP-ROL-001
+    notes: Prescripción dietética no está modelada; hoy se documenta como nota clínica.
+
+  - role_id: LABORATORY
+    canonical_name: laboratory
+    display_name: Laboratorio
+    description: Personal técnico de laboratorio — recibe la solicitud y registra el resultado. No documenta la atención.
+    platform_role_code: laboratory
+    ibt_web_role: null
+    ux_profile_ids: [CLINICAL]
+    legacy_aliases: []
+    status: active
+    scope: site
+    source: permissions.ts · GAP-ROL-001
+    notes: NO es el patólogo clínico (PATCLI), que es médico y lleva rol physician. Este rol es el del servicio, no el de la especialidad.
+
+  - role_id: IMAGING
+    canonical_name: imaging
+    display_name: Imagenología
+    description: Personal técnico de imágenes — adquiere el estudio y adjunta el informe. No documenta la atención.
+    platform_role_code: imaging
+    ibt_web_role: null
+    ux_profile_ids: [CLINICAL]
+    legacy_aliases: []
+    status: active
+    scope: site
+    source: permissions.ts · GAP-ROL-001
+    notes: NO es el radiólogo (RADIOL), que es médico y lleva rol physician.

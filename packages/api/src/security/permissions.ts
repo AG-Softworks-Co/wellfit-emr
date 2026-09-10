@@ -51,11 +51,40 @@ export const PERMISSIONS = {
    * Sin este permiso, el alcance lo impone el vinculo usuario→profesional.
    */
   SCHEDULING_VIEW_ANY_AGENDA: "scheduling.view_any_agenda",
+  /**
+   * Entregar medicamento prescrito, y registrar su devolucion.
+   *
+   * Dispensar es un acto con responsable, y hasta hoy no lo tenia: la puerta la
+   * guardaba `clinical_records.write`, que tienen medico y enfermeria, asi que
+   * **quien prescribe podia dispensarse a si mismo lo que acababa de recetar**.
+   * Separar la orden de la entrega es la barrera; no se pone para incomodar a
+   * nadie sino porque las dos manos que revisan una receta valen mas que una.
+   *
+   * No incluye modificar la prescripcion: farmacia puede rechazarla con motivo,
+   * que es otra cosa y deja rastro.
+   */
+  /**
+   * Prescribir. Permiso PROPIO desde el bloque de roles clinicos.
+   *
+   * Hasta hoy prescribir iba montado sobre `clinical_records.write`, que es el
+   * permiso de escribir en el expediente. Son cosas distintas: documentar una
+   * atencion y ordenar un farmaco no requieren la misma habilitacion, y
+   * mezclarlas hacia imposible dar de alta a una psicologa o a una
+   * nutricionista sin darles de paso la receta.
+   *
+   * Ese era el motivo real de que GAP-ROL-001 no se pudiera cerrar: no faltaban
+   * roles, faltaba separar este permiso para poder describirlos.
+   */
+  PRESCRIPTIONS_WRITE: "prescriptions.write",
+  PHARMACY_DISPENSE: "pharmacy.dispense",
   BILLING_READ: "billing.read",
   BILLING_WRITE: "billing.write",
-  RIPS_READ: "rips.read",
-  RIPS_SYNC: "rips.sync",
-  RIPS_EXPORT: "rips.export",
+  /**
+   * IHCE/RENHICE: el intercambio de historia clinica electronica peruano
+   * (Ley 30024). Aqui vivian ademas `rips.read`, `rips.sync` y `rips.export`,
+   * que se retiraron con el modulo RIPS: eran permisos sobre un informe de
+   * normativa colombiana que el generador ya se negaba a producir.
+   */
   IHCE_READ: "ihce.read",
   IHCE_EXPORT: "ihce.export",
   AUDIT_READ: "audit.read",
@@ -79,6 +108,38 @@ export const CLINICAL_ROLES = {
   SECURITY_ADMIN: "security_admin",
   PATIENT_PORTAL: "patient_portal",
   SUPPORT: "support",
+  /**
+   * Farmacia: dispensa lo prescrito y registra lo que salio.
+   *
+   * Ve la receta, el paciente y sus alergias **para poder frenar**; no la
+   * historia completa. Sin escritura clinica: la entrega la autoriza
+   * `pharmacy.dispense`, no `encounters.write`, porque dispensar no es
+   * documentar la atencion de otro.
+   */
+  PHARMACY: "pharmacy",
+  /**
+   * Las cuatro profesiones que no tenian rol propio (GAP-ROL-001).
+   *
+   * Hasta ahora una psicologa y una nutricionista llevaban `role_code:
+   * physician`. No era un descuido —el rol es el de ACCESO y ese valor decia la
+   * verdad sobre lo que podian hacer— pero lo que podian hacer era demasiado:
+   * incluia prescribir. La columna decia la verdad porque el sistema estaba
+   * mal, no al reves.
+   *
+   * Se declaran con el criterio que ya uso `PHARMACY`: lo justo para trabajar y
+   * nada mas. Ninguno recibe `prescriptions.write`.
+   *
+   * OJO CON LO QUE ESTO CIERRA Y LO QUE NO. Cierra que la columna mienta sobre
+   * la profesion. NO cierra ROLE-GAP-003, que pregunta cual es el limite exacto
+   * de permisos de una psicologa frente a un medico: eso lo firma un
+   * responsable clinico, no se deduce. Mientras tanto el conjunto es
+   * conservador a proposito — si falta un permiso, alguien pide que se lo den y
+   * queda constancia; si sobra, nadie se entera.
+   */
+  PSYCHOLOGY: "psychology",
+  NUTRITION: "nutrition",
+  LABORATORY: "laboratory",
+  IMAGING: "imaging",
 } as const;
 
 export type ClinicalRole = (typeof CLINICAL_ROLES)[keyof typeof CLINICAL_ROLES];
@@ -122,11 +183,26 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_WRITE,
     P.ATTACHMENTS_DOWNLOAD,
     P.BILLING_READ,
+    P.PRESCRIPTIONS_WRITE,
     P.FACILITIES_READ,
     P.SCHEDULING_READ,
     P.IHCE_READ,
     P.IHCE_EXPORT,
   ],
+  /**
+   * Enfermeria NO recibe `prescriptions.write`, y conviene decir que esto es un
+   * CAMBIO de comportamiento, no una omision.
+   *
+   * Mientras prescribir iba sobre `clinical_records.write`, enfermeria podia
+   * crear una orden de medicacion — nadie lo decidio, salio de que los dos
+   * hechos compartian permiso. Al separarlos hay que elegir, y la eleccion
+   * conservadora es no concederlo: administrar lo prescrito
+   * (`clinical_records.write` lo cubre) no es lo mismo que prescribir.
+   *
+   * Si en este centro enfermeria debe prescribir en algun supuesto, se concede
+   * con nombre y firma. Lo que no puede volver a pasar es que lo tenga porque
+   * nadie miro.
+   */
   [CLINICAL_ROLES.NURSE]: [
     P.PATIENTS_READ,
     P.PATIENTS_WRITE,
@@ -172,9 +248,6 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ENCOUNTERS_READ,
     P.BILLING_READ,
     P.BILLING_WRITE,
-    P.RIPS_READ,
-    P.RIPS_SYNC,
-    P.RIPS_EXPORT,
     P.ATTACHMENTS_READ,
     P.FACILITIES_READ,
   ],
@@ -187,7 +260,6 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ATTACHMENTS_READ,
     P.ATTACHMENTS_DOWNLOAD,
     P.BILLING_READ,
-    P.RIPS_READ,
     P.SCHEDULING_READ,
     P.IHCE_READ,
     P.AUDIT_READ,
@@ -202,8 +274,6 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ADMIN_USERS_MANAGE,
     P.FACILITIES_READ,
     P.FACILITIES_WRITE,
-    P.RIPS_READ,
-    P.RIPS_SYNC,
     P.SCHEDULING_READ,
     P.SCHEDULING_MANAGE,
   ],
@@ -218,6 +288,90 @@ export const ROLE_PERMISSION_MATRIX: Record<
     P.ADMIN_USERS_READ,
     P.AUDIT_READ,
     P.SUPPORT_IMPERSONATE,
+  ],
+  /**
+   * Lo justo para dispensar con criterio y nada mas.
+   *
+   * `patients.read` y `clinical_records.read` estan porque una entrega a ciegas
+   * no se puede frenar: quien dispensa necesita ver la receta y las alergias
+   * del paciente. No hay `patients.write` ni `encounters.write` —farmacia no
+   * corrige el expediente de nadie— ni `clinical_documents.read`: la historia
+   * completa no hace falta para entregar un frasco.
+   */
+  [CLINICAL_ROLES.PHARMACY]: [
+    P.PATIENTS_READ,
+    P.ENCOUNTERS_READ,
+    P.CLINICAL_RECORDS_READ,
+    P.PHARMACY_DISPENSE,
+    P.FACILITIES_READ,
+  ],
+  /**
+   * Psicologia y nutricion: consulta propia, expediente propio, sin receta.
+   *
+   * Atienden, documentan y firman su propia nota, que es lo que hacian ya
+   * disfrazadas de `physician`. Lo que pierden respecto de aquel disfraz es
+   * exactamente lo que no les correspondia: `prescriptions.write`, y la
+   * exportacion IHCE, que es un acto de interoperabilidad institucional y no
+   * parte de la consulta.
+   */
+  [CLINICAL_ROLES.PSYCHOLOGY]: [
+    P.PATIENTS_READ,
+    P.ENCOUNTERS_READ,
+    P.ENCOUNTERS_WRITE,
+    P.CLINICAL_RECORDS_READ,
+    P.CLINICAL_RECORDS_WRITE,
+    P.CLINICAL_DOCUMENTS_READ,
+    P.CLINICAL_DOCUMENTS_WRITE,
+    P.CLINICAL_DOCUMENTS_SIGN,
+    P.ATTACHMENTS_READ,
+    P.ATTACHMENTS_WRITE,
+    P.FACILITIES_READ,
+    P.SCHEDULING_READ,
+  ],
+  [CLINICAL_ROLES.NUTRITION]: [
+    P.PATIENTS_READ,
+    P.ENCOUNTERS_READ,
+    P.ENCOUNTERS_WRITE,
+    P.CLINICAL_RECORDS_READ,
+    P.CLINICAL_RECORDS_WRITE,
+    P.CLINICAL_DOCUMENTS_READ,
+    P.CLINICAL_DOCUMENTS_WRITE,
+    P.CLINICAL_DOCUMENTS_SIGN,
+    P.ATTACHMENTS_READ,
+    P.ATTACHMENTS_WRITE,
+    P.FACILITIES_READ,
+    P.SCHEDULING_READ,
+  ],
+  /**
+   * Laboratorio e imagenologia: reciben la solicitud y devuelven el resultado.
+   *
+   * Sin `encounters.write` a proposito: no documentan la atencion de otro, la
+   * informan. `clinical_records.write` es lo que les deja registrar el
+   * resultado; `attachments.write`, adjuntar el informe o la imagen. No hay
+   * `clinical_documents.sign` porque el informe se firma por su propia via, ni
+   * `patients.write`: quien procesa una muestra no corrige la ficha del
+   * paciente.
+   */
+  [CLINICAL_ROLES.LABORATORY]: [
+    P.PATIENTS_READ,
+    P.ENCOUNTERS_READ,
+    P.CLINICAL_RECORDS_READ,
+    P.CLINICAL_RECORDS_WRITE,
+    P.ATTACHMENTS_READ,
+    P.ATTACHMENTS_WRITE,
+    P.FACILITIES_READ,
+    P.SCHEDULING_READ,
+  ],
+  [CLINICAL_ROLES.IMAGING]: [
+    P.PATIENTS_READ,
+    P.ENCOUNTERS_READ,
+    P.CLINICAL_RECORDS_READ,
+    P.CLINICAL_RECORDS_WRITE,
+    P.ATTACHMENTS_READ,
+    P.ATTACHMENTS_WRITE,
+    P.ATTACHMENTS_DOWNLOAD,
+    P.FACILITIES_READ,
+    P.SCHEDULING_READ,
   ],
 };
 

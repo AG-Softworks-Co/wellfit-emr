@@ -1,0 +1,281 @@
+# IBT HIS Platform — vocabularios clinicos cerrados (v0)
+#
+# QUE ES ESTO. Los vocabularios pequenos y cerrados que el dominio necesita y
+# que **no** tienen padron oficial peruano publicado en formato maquina. Antes
+# se tomaban de tablas RIPS colombianas —`RIPSTipoDiagnosticoPrincipalVersion2`,
+# `ViaIngresoUsuario`— que son normativa de otro pais.
+#
+# LA REGLA QUE LOS GOBIERNA, y es la misma que ya se aplico al origen de
+# reserva de cita: **son vocabulario operativo interno, no codigos
+# regulatorios**. No se presentan como MINSA ni como SUSALUD, sus codigos son
+# palabras y no numeros —un `01` se confunde con un codigo oficial, un
+# `PRESUNTIVO` no— y cada uno declara si alguien de fuera lo ha revisado.
+#
+# Lo que NO se hace aqui: inventar el codigo numerico que usaria el MINSA. Si
+# manana llega el padron, estos codigos se mapean contra el; un numero
+# inventado hoy pasaria las validaciones y llegaria al regulador como si fuera
+# suyo.
+
+version: v0
+country: PE
+nature: OPERATIONAL_INTERNAL_NOT_REGULATORY
+supersedes:
+  authority: SISPRO / Resolucion 2275-2023 (Colombia)
+  tables: [RIPSTipoDiagnosticoPrincipalVersion2, ViaIngresoUsuario]
+
+# Que grado de certeza tiene el diagnostico que se esta escribiendo.
+#
+# Los tres estados son practica clinica corriente en Peru y coinciden con lo que
+# registra el HIS del MINSA (presuntivo / definitivo / repetido). Los codigos
+# son palabras porque la equivalencia con la letra que usa el HIS —P, D, R— hay
+# que confirmarla contra su manual de registro, y hasta entonces no se afirma.
+diagnosis_certainties:
+  - code: PRESUNTIVO
+    display_name: Presuntivo
+    description: Impresion diagnostica; falta confirmacion.
+    active: true
+    default_for_new_diagnosis: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Practica clinica peruana; equivalencia con el HIS MINSA pendiente de confirmar.
+  - code: DEFINITIVO
+    display_name: Definitivo
+    description: Diagnostico confirmado, primera vez que se registra en el episodio.
+    active: true
+    default_for_new_diagnosis: false
+    code_status: PROVISIONAL_REVIEW
+    provenance: Practica clinica peruana; equivalencia con el HIS MINSA pendiente de confirmar.
+  - code: REPETIDO
+    display_name: Repetido
+    description: Diagnostico ya confirmado que se vuelve a registrar en un control.
+    active: true
+    default_for_new_diagnosis: false
+    code_status: PROVISIONAL_REVIEW
+    provenance: Practica clinica peruana; equivalencia con el HIS MINSA pendiente de confirmar.
+
+# De donde viene el paciente cuando se le abre la atencion.
+#
+# La lista colombiana traia catorce entradas, varias de ellas atadas a figuras
+# de su sistema —referencia y contrarreferencia entre EPS—. Aqui quedan las que
+# describen un hecho asistencial y no un tramite de otro pais.
+admission_origins:
+  - code: DEMANDA_ESPONTANEA
+    display_name: Demanda espontanea
+    description: El paciente acude por su cuenta, sin derivacion previa.
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno.
+  - code: CITA_PROGRAMADA
+    display_name: Cita programada
+    description: Viene de una cita agendada en consulta externa.
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno.
+  - code: DERIVADO_CONSULTA_EXTERNA
+    display_name: Derivado de consulta externa
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno.
+  - code: DERIVADO_EMERGENCIA
+    display_name: Derivado de emergencia
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno.
+  - code: DERIVADO_HOSPITALIZACION
+    display_name: Derivado de hospitalizacion
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno.
+  - code: REFERIDO_OTRA_IPRESS
+    display_name: Referido de otra IPRESS
+    description: Llega referido desde otro establecimiento de salud.
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno; «IPRESS» es la figura peruana, no «IPS».
+  - code: RECIEN_NACIDO_EN_LA_IPRESS
+    display_name: Recien nacido en el establecimiento
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno.
+  - code: TELEMEDICINA
+    display_name: Telemedicina
+    active: true
+    code_status: PROVISIONAL_REVIEW
+    provenance: Vocabulario operativo interno; el alcance normativo es GAP-TEL-001.
+
+# Forma farmaceutica de lo que se prescribe.
+#
+# Sustituye a `FFM` de SISPRO, cuyos codigos eran del NCI Thesaurus (`C28944`)
+# servidos por un feed colombiano. DIGEMID publica su propio catalogo de formas
+# farmaceuticas, pero **solo como PDF**: hasta que exista en formato maquina,
+# esta lista es vocabulario interno y lo dice.
+pharmaceutical_forms:
+  - { code: TABLETA, display_name: Tableta, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno; DIGEMID publica el suyo solo en PDF }
+  - { code: CAPSULA, display_name: Capsula, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: JARABE, display_name: Jarabe, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: SUSPENSION, display_name: Suspension, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: SOLUCION_INYECTABLE, display_name: Solucion inyectable, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: SOLUCION_ORAL, display_name: Solucion oral, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: CREMA, display_name: Crema, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: UNGUENTO, display_name: Unguento, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: AEROSOL, display_name: Aerosol o inhalador, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: GOTAS, display_name: Gotas, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: SUPOSITORIO, display_name: Supositorio, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: OVULO, display_name: Ovulo, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: PARCHE, display_name: Parche transdermico, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: POLVO, display_name: Polvo para reconstituir, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+
+# Unidades de dosis.
+#
+# Los simbolos son los de UCUM, que es internacional; la lista corta es nuestra.
+# `UMM` de SISPRO traia 274, la mayoria irrelevantes para una receta ambulatoria
+# —y encontrarlas obligaba a bajar por un desplegable de 274 entradas.
+dose_units:
+  - { code: MG, display_name: mg, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM; lista corta operativa }
+  - { code: G, display_name: g, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM; lista corta operativa }
+  - { code: MCG, display_name: mcg, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM; lista corta operativa }
+  - { code: ML, display_name: mL, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM; lista corta operativa }
+  - { code: UI, display_name: UI, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM; lista corta operativa }
+  - { code: TABLETA, display_name: tableta, active: true, code_status: PROVISIONAL_REVIEW, provenance: Unidad de conteo, no de masa }
+  - { code: CAPSULA, display_name: capsula, active: true, code_status: PROVISIONAL_REVIEW, provenance: Unidad de conteo, no de masa }
+  - { code: GOTA, display_name: gota, active: true, code_status: PROVISIONAL_REVIEW, provenance: Unidad de conteo, no de masa }
+  - { code: PUFF, display_name: puff, active: true, code_status: PROVISIONAL_REVIEW, provenance: Unidad de conteo, no de masa }
+  - { code: AMPOLLA, display_name: ampolla, active: true, code_status: PROVISIONAL_REVIEW, provenance: Unidad de conteo, no de masa }
+  # Faltaban las dos, y la siembra las usaba: la barrera nueva las encontro al
+  # sembrar. Son unidades de conteo de uso corriente en una receta ambulatoria,
+  # no codigos regulatorios de nadie.
+  - { code: VIAL, display_name: vial, active: true, code_status: PROVISIONAL_REVIEW, provenance: Unidad de conteo, no de masa }
+
+# Que se mide en una observacion, y en que unidad.
+#
+# EL PROBLEMA QUE RESUELVE
+#
+# `observation.observation_type` y `observation.value_unit` eran texto libre.
+# En la base habia 16 tipos y 11 unidades, todos escritos a mano y todos
+# plausibles — pero nada impedia escribir una temperatura de 37.8 kg, ni
+# `heart-rate` y `heartRate` como si fueran dos cosas distintas.
+#
+# Lo importante NO es tener la lista cerrada: es que **cada tipo declara su
+# unidad**. Un peso en centimetros o una glucosa en mmHg dejan de poder
+# escribirse. Sin ese enlace, validar el tipo por un lado y la unidad por otro
+# no atrapa el error que de verdad ocurre.
+#
+# ESTADO NORMATIVO: NO ES LOINC, Y NO SE FINGE QUE LO SEA
+#
+# El estandar internacional para esto es LOINC, y estos conceptos existen ahi
+# (`8480-6` para la sistolica, `8867-4` para la frecuencia cardiaca...). LOINC
+# **no esta ingerido** en esta plataforma y su licencia y version vigente no se
+# han revisado, asi que poner codigos LOINC aqui seria citar un catalogo que no
+# se ha comprobado.
+#
+# Por eso la lista es vocabulario operativo interno, con codigos en mayusculas y
+# nunca numericos, igual que las formas farmaceuticas y las vias. Cada entrada
+# lleva `loinc_hint` a titulo INFORMATIVO —para que el dia que se ingiera LOINC
+# el mapeo no haya que reconstruirlo de memoria— y ese campo NO se valida, NO se
+# expone como codigo del sistema y NO debe presentarse como conformidad LOINC.
+# Queda declarado en GAP-OBS-001.
+#
+# MEDIDA NO ES ESCALA
+#
+# Los cuatro ultimos no son magnitudes: son instrumentos con puntaje. Su «unidad»
+# era `EVA` y `pts`, que no son unidades de nada — son el nombre de la escala y
+# la abreviatura de «puntos». Se declaran como `kind: scale`, sin unidad y con
+# el maximo del instrumento, que es definicional: un PHQ-9 de 30 no es un valor
+# alto, es un valor imposible.
+observation_units:
+  - { code: MM_HG, display_name: mmHg, active: true, code_status: PROVISIONAL_REVIEW, provenance: "UCUM mm[Hg]" }
+  - { code: POR_MINUTO, display_name: /min, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM /min; sustituye a «bpm» y «rpm» — no son UCUM y decian lo mismo }
+  - { code: PORCENTAJE, display_name: "%", active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM % }
+  - { code: GRADO_CELSIUS, display_name: "°C", active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM Cel }
+  - { code: KG, display_name: kg, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM kg }
+  - { code: CM, display_name: cm, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM cm }
+  - { code: MG_DL, display_name: mg/dL, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM mg/dL }
+  - { code: L_MIN, display_name: L/min, active: true, code_status: PROVISIONAL_REVIEW, provenance: UCUM L/min }
+
+observation_types:
+  # ── Signos vitales ──
+  - { code: PRESION_SISTOLICA, display_name: Presion arterial sistolica, kind: measurement, unit: MM_HG, loinc_hint: 8480-6, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno; LOINC no ingerido (GAP-OBS-001) }
+  - { code: PRESION_DIASTOLICA, display_name: Presion arterial diastolica, kind: measurement, unit: MM_HG, loinc_hint: 8462-4, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: FRECUENCIA_CARDIACA, display_name: Frecuencia cardiaca, kind: measurement, unit: POR_MINUTO, loinc_hint: 8867-4, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: FRECUENCIA_RESPIRATORIA, display_name: Frecuencia respiratoria, kind: measurement, unit: POR_MINUTO, loinc_hint: 9279-1, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: SATURACION_OXIGENO, display_name: Saturacion de oxigeno, kind: measurement, unit: PORCENTAJE, loinc_hint: 2708-6, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: TEMPERATURA, display_name: Temperatura corporal, kind: measurement, unit: GRADO_CELSIUS, loinc_hint: 8310-5, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  # ── Antropometria ──
+  - { code: PESO, display_name: Peso, kind: measurement, unit: KG, loinc_hint: 29463-7, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: TALLA, display_name: Talla, kind: measurement, unit: CM, loinc_hint: 8302-2, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: ALTURA_UTERINA, display_name: Altura uterina, kind: measurement, unit: CM, loinc_hint: 11881-0, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  # ── Laboratorio y funcion ──
+  - { code: GLUCOSA_AYUNAS, display_name: Glucosa en ayunas, kind: measurement, unit: MG_DL, loinc_hint: 1558-6, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: HBA1C, display_name: Hemoglobina glicosilada A1c, kind: measurement, unit: PORCENTAJE, loinc_hint: 4548-4, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: FLUJO_ESPIRATORIO_PICO, display_name: Flujo espiratorio pico, kind: measurement, unit: L_MIN, loinc_hint: 33452-4, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  # ── Escalas: no tienen unidad, tienen puntaje ──
+  - { code: ESCALA_DOLOR_EVA, display_name: Dolor (EVA 0-10), kind: scale, scale_max: 10, loinc_hint: 72514-3, active: true, code_status: PROVISIONAL_REVIEW, provenance: Escala Visual Analogica; el maximo es definicional del instrumento }
+  - { code: PUNTAJE_PHQ9, display_name: PHQ-9 (depresion), kind: scale, scale_max: 27, loinc_hint: 44261-6, active: true, code_status: PROVISIONAL_REVIEW, provenance: PHQ-9 — nueve items de 0 a 3; maximo definicional 27 }
+  - { code: PUNTAJE_GAD7, display_name: GAD-7 (ansiedad), kind: scale, scale_max: 21, loinc_hint: 70274-6, active: true, code_status: PROVISIONAL_REVIEW, provenance: GAD-7 — siete items de 0 a 3; maximo definicional 21 }
+  - { code: PUNTAJE_SCORAD, display_name: SCORAD (dermatitis atopica), kind: scale, scale_max: 103, loinc_hint: null, active: true, code_status: PROVISIONAL_REVIEW, provenance: SCORAD; maximo definicional 103 }
+
+# Via de administracion: por donde entra el medicamento.
+#
+# POR QUE APARECE AHORA, Y NO ANTES
+#
+# `medication_order.route_code` existia desde el principio como `z.string()`
+# libre. En la base habia `oral` e `inhalatoria`: dos valores razonables que
+# nadie habia escrito mal todavia, que es distinto de estar validados. La via no
+# es un adorno de la receta — es lo que separa una dosis correcta de una
+# equivocada por un factor de mil, y lo que decide si «5 mL» se beben o se
+# inyectan.
+#
+# ESTADO NORMATIVO: NO ES UN CATALOGO OFICIAL
+#
+# Se busco fuente peruana publicada en formato maquina y no la hay. DIGEMID
+# publica sus catalogos en PDF, igual que las formas farmaceuticas (GAP-MED-002),
+# y el estandar internacional que cubre esto —EDQM Standard Terms, que es lo que
+# usan las agencias europeas— no esta adoptado aqui ni se puede citar como si lo
+# estuviera.
+#
+# Asi que esta lista es **vocabulario operativo interno**, como las formas y las
+# unidades, y con la misma regla: codigos en mayusculas y nunca numericos, para
+# que nadie los lea como si fueran de una autoridad. Queda declarado en
+# GAP-MED-003.
+#
+# La lista es la de uso corriente en asistencia ambulatoria y hospitalaria. No
+# se inventa una taxonomia exhaustiva de cuarenta entradas que luego nadie
+# encuentra en el desplegable: se declaran las que se usan, y se añade cuando
+# haga falta con la misma justificacion que se pide aqui.
+routes_of_administration:
+  - { code: ORAL, display_name: Oral, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno; DIGEMID publica el suyo solo en PDF (GAP-MED-003) }
+  - { code: SUBLINGUAL, display_name: Sublingual, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: INTRAVENOSA, display_name: Intravenosa, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: INTRAMUSCULAR, display_name: Intramuscular, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: SUBCUTANEA, display_name: Subcutanea, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: INHALATORIA, display_name: Inhalatoria, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: TOPICA, display_name: Topica (piel), active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: OFTALMICA, display_name: Oftalmica, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: OTICA, display_name: Otica, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: NASAL, display_name: Nasal, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: RECTAL, display_name: Rectal, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: VAGINAL, display_name: Vaginal, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  - { code: TRANSDERMICA, display_name: Transdermica, active: true, code_status: PROVISIONAL_REVIEW, provenance: Vocabulario operativo interno }
+  # `parenteral` NO esta en la lista, y es deliberado. No es una via: es la
+  # familia que agrupa a intravenosa, intramuscular y subcutanea. Aceptarla
+  # permite prescribir sin decir cual de las tres, que es justo el dato que
+  # necesita quien administra.
+
+# Unidades Productoras de Servicios de Salud (UPSS).
+#
+# Sustituye a `Servicios` de SISPRO, que eran los 157 servicios habilitados del
+# REPS colombiano. En Peru la figura equivalente es la UPSS de la NTS 021-MINSA.
+# La lista es la de uso corriente en este complejo, declarada como interna: el
+# catalogo normativo de UPSS no esta publicado en formato maquina.
+service_units:
+  - { code: CONSULTA_EXTERNA, display_name: Consulta externa, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: EMERGENCIA, display_name: Emergencia, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: HOSPITALIZACION, display_name: Hospitalizacion, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: CENTRO_QUIRURGICO, display_name: Centro quirurgico, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: CENTRO_OBSTETRICO, display_name: Centro obstetrico, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: CUIDADOS_INTENSIVOS, display_name: Cuidados intensivos, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: PATOLOGIA_CLINICA, display_name: Patologia clinica (laboratorio), active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: DIAGNOSTICO_POR_IMAGENES, display_name: Diagnostico por imagenes, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: FARMACIA, display_name: Farmacia, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: NUTRICION, display_name: Nutricion y dietetica, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: MEDICINA_REHABILITACION, display_name: Medicina de rehabilitacion, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }
+  - { code: PSICOLOGIA, display_name: Psicologia, active: true, code_status: PROVISIONAL_REVIEW, provenance: NTS 021-MINSA (UPSS); lista operativa interna }

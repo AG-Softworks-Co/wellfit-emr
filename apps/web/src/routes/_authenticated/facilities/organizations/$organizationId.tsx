@@ -83,12 +83,8 @@ function OrganizationDetailPage() {
               {[
                 { label: "Nombre", value: organization.name },
                 {
-                  label: "Código REPS",
-                  value: organization.repsCode ?? "—",
-                },
-                {
-                  label: "NIT",
-                  value: organization.taxId ?? "—",
+                  label: "RUC",
+                  value: organization.ruc ?? "—",
                 },
                 {
                   label: "Estado",

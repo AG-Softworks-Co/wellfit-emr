@@ -32,7 +32,7 @@ function Row({ label, value }: { label: string; value: string }) {
 export function PatientCreateConfirmation({
   documentTypeLabel,
   error,
-  municipalityLabel,
+  ubigeoLabel,
   onCancel,
   onConfirm,
   payerLabel,
@@ -41,7 +41,7 @@ export function PatientCreateConfirmation({
 }: {
   documentTypeLabel: string;
   error: string | null;
-  municipalityLabel: string;
+  ubigeoLabel: string;
   onCancel: () => void;
   onConfirm: () => void;
   payerLabel: string | null;
@@ -93,7 +93,7 @@ export function PatientCreateConfirmation({
             label="Teléfono"
             value={`${values.phoneCountry} ${values.phone}`}
           />
-          <Row label="Distrito" value={municipalityLabel || "Sin registrar"} />
+          <Row label="Distrito" value={ubigeoLabel || "Sin registrar"} />
           <Row label="Aseguramiento" value={payerLabel ?? "Sin registrar"} />
         </dl>
 

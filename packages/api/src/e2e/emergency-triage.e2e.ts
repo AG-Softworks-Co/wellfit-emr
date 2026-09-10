@@ -85,7 +85,6 @@ export async function runEmergencyTriageScenario(): Promise<Scenario> {
       encounterClass: "EMER",
       patientId,
       reasonForVisit: reason,
-      serviceGroupCode: "02",
       serviceUnitId,
       siteId,
       startedAt: new Date().toISOString(),

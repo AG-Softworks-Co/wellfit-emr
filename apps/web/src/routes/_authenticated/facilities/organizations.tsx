@@ -36,8 +36,7 @@ function OrganizationsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [repsCode, setRepsCode] = useState("");
-  const [taxId, setTaxId] = useState("");
+  const [ruc, setRuc] = useState("");
 
   useEffect(() => {
     document.title = "Organizaciones | IBT HIS Platform";
@@ -69,8 +68,7 @@ function OrganizationsPage() {
     onSuccess: () => {
       toast.success("Organizacion creada correctamente");
       setName("");
-      setRepsCode("");
-      setTaxId("");
+      setRuc("");
       setShowForm(false);
       refetch();
     },
@@ -98,8 +96,7 @@ function OrganizationsPage() {
       toast.success("Organizacion actualizada");
       setEditingId(null);
       setName("");
-      setRepsCode("");
-      setTaxId("");
+      setRuc("");
       setShowForm(false);
       queryClient.invalidateQueries({
         queryKey: orpc.facilities.listOrganizations.key({ type: "query" }),
@@ -113,15 +110,13 @@ function OrganizationsPage() {
   function resetForm() {
     setEditingId(null);
     setName("");
-    setRepsCode("");
-    setTaxId("");
+    setRuc("");
   }
 
   function startEdit(row: Org) {
     setEditingId(row.id);
     setName(row.name);
-    setRepsCode(row.repsCode ?? "");
-    setTaxId(row.taxId ?? "");
+    setRuc(row.ruc ?? "");
     setShowForm(true);
   }
 
@@ -134,14 +129,12 @@ function OrganizationsPage() {
       updateMutation.mutate({
         id: editingId,
         name: name.trim(),
-        repsCode: repsCode.trim() || null,
-        taxId: taxId.trim() || null,
+        ruc: ruc.trim() || null,
       });
     } else {
       createMutation.mutate({
         name: name.trim(),
-        repsCode: repsCode.trim() || null,
-        taxId: taxId.trim() || null,
+        ruc: ruc.trim() || null,
         status: "active",
       });
     }
@@ -202,21 +195,14 @@ function OrganizationsPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="org-reps">Codigo REPS</Label>
+                  <Label htmlFor="org-ruc">RUC</Label>
                   <Input
-                    id="org-reps"
-                    onChange={(e) => setRepsCode(e.target.value)}
-                    placeholder="Codigo REPS"
-                    value={repsCode}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="org-tax">NIT</Label>
-                  <Input
-                    id="org-tax"
-                    onChange={(e) => setTaxId(e.target.value)}
-                    placeholder="NIT"
-                    value={taxId}
+                    id="org-ruc"
+                    inputMode="numeric"
+                    maxLength={11}
+                    onChange={(e) => setRuc(e.target.value)}
+                    placeholder="11 digitos"
+                    value={ruc}
                   />
                 </div>
                 <div className="flex items-end gap-2 sm:col-span-3">
@@ -254,7 +240,7 @@ function OrganizationsPage() {
           <Input
             className="max-w-xs"
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre, REPS o NIT..."
+            placeholder="Buscar por nombre o RUC..."
             value={search}
           />
         </div>
@@ -266,12 +252,8 @@ function OrganizationsPage() {
               accessor: (row: Org) => row.name,
             },
             {
-              header: "REPS",
-              accessor: (row: Org) => row.repsCode ?? "—",
-            },
-            {
-              header: "NIT",
-              accessor: (row: Org) => row.taxId ?? "—",
+              header: "RUC",
+              accessor: (row: Org) => row.ruc ?? "—",
             },
             {
               header: "Estado",

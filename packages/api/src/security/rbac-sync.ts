@@ -77,6 +77,26 @@ const ROLE_CATALOG: Record<
     name: "Soporte técnico",
     scope: "organization",
   },
+  [CLINICAL_ROLES.PHARMACY]: {
+    name: "Farmacia",
+    scope: "site",
+  },
+  [CLINICAL_ROLES.PSYCHOLOGY]: {
+    name: "Psicología",
+    scope: "site",
+  },
+  [CLINICAL_ROLES.NUTRITION]: {
+    name: "Nutrición",
+    scope: "site",
+  },
+  [CLINICAL_ROLES.LABORATORY]: {
+    name: "Laboratorio",
+    scope: "site",
+  },
+  [CLINICAL_ROLES.IMAGING]: {
+    name: "Imagenología",
+    scope: "site",
+  },
 };
 
 const RESOURCE_LABELS: Record<string, string> = {
@@ -86,8 +106,8 @@ const RESOURCE_LABELS: Record<string, string> = {
   clinical_documents: "Documentos clínicos",
   attachments: "Anexos",
   billing: "Facturación",
-  rips: "RIPS",
-  ihce: "IHCE/RDA",
+  pharmacy: "Farmacia",
+  ihce: "Paquetes IHCE",
   audit: "Auditoría",
   admin: "Administración",
   support: "Soporte",
@@ -100,6 +120,7 @@ const ACTION_LABELS: Record<string, string> = {
   download: "descarga",
   export: "exportación",
   manage: "administración",
+  dispense: "dispensación",
   impersonate: "impersonación",
   write_internal: "escritura interna",
 };

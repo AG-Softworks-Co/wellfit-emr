@@ -19,7 +19,6 @@ import {
   Copy,
   CreditCard,
   Eye,
-  FileOutput,
   FileText,
   FlaskConical,
   Gavel,
@@ -164,9 +163,8 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         label: "Retención documental",
         to: "/retention-records",
       },
-      { icon: FileOutput, label: "RIPS", to: "/rips-exports" },
       { icon: Share2, label: "IHCE", to: "/ihce-bundles" },
-      { icon: FileText, label: "Catálogos RIPS", to: "/catalogs" },
+      { icon: FileText, label: "Padrones oficiales", to: "/catalogs" },
     ],
   },
   {

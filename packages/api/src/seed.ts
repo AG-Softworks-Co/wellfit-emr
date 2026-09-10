@@ -7,6 +7,7 @@ import {
   attachmentLink,
   billingItem,
   binaryObject,
+  careHandoff,
   clinicalDocument,
   clinicalDocumentVersion,
   clinicalRole,
@@ -17,6 +18,7 @@ import {
   diagnosticReport,
   documentSection,
   encounter,
+  encounterCoveragePeriod,
   encounterLocation,
   encounterParticipant,
   ihceBundle,
@@ -27,6 +29,7 @@ import {
   medicationDispense,
   medicationOrder,
   medicationReturn,
+  notification,
   observation,
   organization,
   patient,
@@ -37,23 +40,26 @@ import {
   practitionerRole,
   procedureRecord,
   referral,
-  ripsExport,
   serviceRequest,
   serviceUnit,
   site,
+  staffAlert,
   triageAssessment,
   userClinicalRole,
   userPractitionerLink,
 } from "@ibt-his-platform/db/schema/clinical";
-import { ripsReferenceEntry } from "@ibt-his-platform/db/schema/rips-reference";
+import { peruReferenceEntry } from "@ibt-his-platform/db/schema/peru-reference";
 import {
+  appointmentWaitlist,
   availabilitySchedule,
   availabilitySlot,
   scheduleException,
 } from "@ibt-his-platform/db/schema/scheduling";
 import { createRouterClient } from "@orpc/server";
 import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
+import { listDiagnosisCertainties } from "./master-data/clinical-vocabularies";
 import {
+  isKnownUbigeo,
   listFinancingSchemes,
   listResidenceZones,
 } from "./master-data/demographics";
@@ -62,10 +68,15 @@ import {
   demoOrganizationName,
   requireSeedFacility,
 } from "./master-data/facilities";
-import { getDemoUserByPlatformRoleCode } from "./master-data/role-profile";
+import {
+  getDemoUserByPlatformRoleCode,
+  getProfessionalTypeById,
+} from "./master-data/role-profile";
+import { specialtyNameForCode } from "./master-data/specialties";
 import { appRouter } from "./routers/index";
 import { CLINICAL_ROLES } from "./security/permissions";
 import { syncRbacMatrix } from "./security/rbac-sync";
+import { loadAllPeruCatalogs } from "./services/peru-catalog-sync";
 import {
   createSeedContext,
   ensureSeedUserExists,
@@ -82,7 +93,7 @@ import {
  *  2. TEST FOUNDATION: Uses the real oRPC routers (not direct DB inserts),
  *     so every seed operation is also an end-to-end integration test.
  *
- *  CRITICAL: All RIPS/SISPRO catalog codes are fetched dynamically after
+ *  CRITICAL: All codes come from the Peruvian padrones, resolved after
  *  syncing with the state API. NO codes are hardcoded.
  *
  *  Run:  bun run packages/api/src/seed.ts
@@ -103,15 +114,39 @@ function logError(step: string, message: string) {
 
 // ─── Seed Cleanup ───────────────────────────────────────────────────────────
 
+/**
+ * Vacia lo que sembro una ejecucion anterior.
+ *
+ * ESTA FUNCION FABRICABA HUERFANOS, Y CONVIENE SABER COMO.
+ *
+ * Abria con `PRAGMA foreign_keys = OFF`, borraba treinta y cinco tablas y las
+ * volvia a encender. Doce tablas hijas no estaban en la lista, y con las claves
+ * apagadas el `ON DELETE cascade` que las habria arrastrado no se dispara. Cada
+ * siembra limpia dejaba atras una capa de filas apuntando a padres que ya no
+ * existian. Al medirlo en la base de desarrollo habia **70.082 filas
+ * huerfanas**; se limpiaron en la 0034 y aqui se cierra el grifo.
+ *
+ * Las doce que faltaban van ahora en la lista, ordenadas de hija a madre.
+ *
+ * QUE SIGUE SIN BORRARSE, Y POR QUE NO ES UN OLVIDO
+ *
+ * `audit_event` y `clinical_record_revision` NO se tocan. Son el rastro de
+ * acceso y la historia clinica versionada: existen precisamente para sobrevivir
+ * a lo que describen. Desde la 0034 ya no cuelgan del dominio por clave foranea,
+ * asi que sobreviven por diseño y no porque alguien apagara las claves.
+ *
+ * Y por eso el `PRAGMA foreign_keys = OFF` tambien se retira. Estaba ahi para
+ * que el borrado no fallara y, de paso, silenciaba el unico aviso que habria
+ * delatado el problema. Si un dia este borrado falla por una clave foranea, eso
+ * es informacion: significa que hay una tabla hija nueva que nadie añadio aqui.
+ * Vale mas ver ese error que arrastrar otra capa de basura invisible.
+ */
 async function cleanSeedData(): Promise<void> {
   log("CLEAN", "Removing previous seed data...");
-
-  await db.run(sql`PRAGMA foreign_keys = OFF`);
 
   await db.delete(attachmentLink);
   await db.delete(binaryObject);
   await db.delete(ihceBundle);
-  await db.delete(ripsExport);
   await db.delete(dataDisclosureAuthorization);
   await db.delete(consentRecord);
   await db.delete(incapacityCertificate);
@@ -121,8 +156,21 @@ async function cleanSeedData(): Promise<void> {
   await db.delete(documentSection);
   await db.delete(clinicalDocumentVersion);
   await db.delete(clinicalDocument);
+  // ── Las doce que faltaban, de hija a madre ──
+  await db.delete(medicationReturn);
+  await db.delete(medicationDispense);
   await db.delete(medicationAdministration);
   await db.delete(medicationOrder);
+  await db.delete(billingItem);
+  await db.delete(notification);
+  await db.delete(staffAlert);
+  await db.delete(triageAssessment);
+  await db.delete(careHandoff);
+  await db.delete(encounterCoveragePeriod);
+  await db.delete(encounterLocation);
+  await db.delete(referral);
+  await db.delete(appointmentWaitlist);
+  // ── El resto, como estaba ──
   await db.delete(observation);
   await db.delete(procedureRecord);
   await db.delete(diagnosis);
@@ -141,11 +189,10 @@ async function cleanSeedData(): Promise<void> {
   await db.delete(practitionerRole);
   await db.delete(practitioner);
   await db.delete(payer);
+  await db.delete(location);
   await db.delete(serviceUnit);
   await db.delete(site);
   await db.delete(organization);
-
-  await db.run(sql`PRAGMA foreign_keys = ON`);
 
   log("CLEAN", "Previous seed data removed.");
 }
@@ -154,7 +201,10 @@ async function hasExistingSeedData(): Promise<boolean> {
   const [org] = await db
     .select({ id: organization.id })
     .from(organization)
-    .where(eq(organization.repsCode, "1234567890"))
+    // Se reconoce por el nombre. Antes se reconocia por un `repsCode` fijo, y
+    // esa columna se retiro con el REPS: el codigo peruano equivalente vive en
+    // la sede, no en la persona juridica.
+    .where(eq(organization.name, demoOrganizationName()))
     .limit(1);
   return !!org;
 }
@@ -223,6 +273,11 @@ const ROLE_TEST_USERS: ReadonlyArray<{
     name: "Test Facturación",
   },
   {
+    role: CLINICAL_ROLES.PHARMACY,
+    email: "pharmacy@ibt-his.local",
+    name: "Test Farmacia",
+  },
+  {
     role: CLINICAL_ROLES.AUDITOR,
     email: "auditor@ibt-his.local",
     name: "Test Auditor",
@@ -241,6 +296,34 @@ const ROLE_TEST_USERS: ReadonlyArray<{
     role: CLINICAL_ROLES.PATIENT_PORTAL,
     email: "patient-portal@ibt-his.local",
     name: "Test Portal Paciente",
+  },
+  /*
+    Los cuatro roles que cerraron GAP-ROL-001 tambien necesitan cuenta.
+
+    Sin ella el rol existe en `clinical_role`, tiene sus permisos en
+    `role_permission` y **no lo ejerce nadie**: no hay forma de comprobar por
+    HTTP que una psicologa puede documentar y no puede prescribir. Un permiso
+    que nunca se ejerce es una fila en una tabla, no una barrera.
+  */
+  {
+    role: CLINICAL_ROLES.PSYCHOLOGY,
+    email: "psychology@ibt-his.local",
+    name: "Test Psicología",
+  },
+  {
+    role: CLINICAL_ROLES.NUTRITION,
+    email: "nutrition@ibt-his.local",
+    name: "Test Nutrición",
+  },
+  {
+    role: CLINICAL_ROLES.LABORATORY,
+    email: "laboratory@ibt-his.local",
+    name: "Test Laboratorio",
+  },
+  {
+    role: CLINICAL_ROLES.IMAGING,
+    email: "imaging@ibt-his.local",
+    name: "Test Imagenología",
   },
 ];
 
@@ -346,7 +429,8 @@ export async function createDoctorAccounts(facility: {
   practitioners: ReadonlyArray<{
     fullName: string;
     id: string;
-    specialty: string;
+    specialtyCode: string | null;
+    specialtyName: string | null;
   }>;
   siteId: string;
 }): Promise<void> {
@@ -438,12 +522,12 @@ export async function createDoctorAccounts(facility: {
     });
     log(
       "AUTH",
-      `Médico ${doctor.email} → ${target.fullName} (${target.specialty})`
+      `Médico ${doctor.email} → ${target.fullName} (${target.specialtyName ?? "sin especialidad"})`
     );
   }
 }
 
-// ─── RIPS Code Resolver ─────────────────────────────────────────────────────
+// ─── Resolucion de codigos contra los padrones peruanos ─────────────────────
 
 interface CodeCache {
   [tableName: string]: Map<string, string>;
@@ -454,6 +538,34 @@ function removeAccents(str: string): string {
 }
 
 const codeCache: CodeCache = {};
+
+/**
+ * Traduce lo que dice la narrativa a un codigo del vocabulario propio.
+ *
+ * La siembra describe la certeza en palabras —«impresion diagnostica»— y no con
+ * el codigo, para que quien lea la narrativa entienda que esta sembrando. Si no
+ * casa ninguna, se rompe la siembra: sembrar con la certeza equivocada llenaria
+ * la demo de diagnosticos definitivos que nadie confirmo.
+ */
+function resolveDiagnosisCertainty(searchTerm: string): string {
+  const needle = removeAccents(searchTerm).toUpperCase();
+  const found = listDiagnosisCertainties().find(
+    (entry) =>
+      removeAccents(entry.display_name).toUpperCase().includes(needle) ||
+      needle.includes(entry.code) ||
+      removeAccents(entry.description ?? "")
+        .toUpperCase()
+        .includes(needle)
+  );
+  if (!found) {
+    throw new Error(
+      `Ninguna certeza diagnostica declarada casa con «${searchTerm}». Las declaradas son ${listDiagnosisCertainties()
+        .map((entry) => entry.code)
+        .join(", ")}.`
+    );
+  }
+  return found.code;
+}
 
 async function resolveCode(
   tableName: string,
@@ -480,16 +592,16 @@ async function resolveCode(
 
   for (const term of variations) {
     const baseWhere = and(
-      eq(ripsReferenceEntry.tableName, tableName),
-      eq(ripsReferenceEntry.enabled, true)
+      eq(peruReferenceEntry.catalogCode, tableName),
+      eq(peruReferenceEntry.enabled, true)
     );
 
     // Prefer exact prefix match for more precise results
     const [prefixEntry] = await db
-      .select({ code: ripsReferenceEntry.code })
-      .from(ripsReferenceEntry)
-      .where(and(baseWhere, like(ripsReferenceEntry.name, `${term}%`)))
-      .orderBy(ripsReferenceEntry.name)
+      .select({ code: peruReferenceEntry.code })
+      .from(peruReferenceEntry)
+      .where(and(baseWhere, like(peruReferenceEntry.name, `${term}%`)))
+      .orderBy(peruReferenceEntry.name)
       .limit(1);
 
     if (prefixEntry) {
@@ -499,10 +611,10 @@ async function resolveCode(
 
     // Fallback to substring match
     const [entry] = await db
-      .select({ code: ripsReferenceEntry.code })
-      .from(ripsReferenceEntry)
-      .where(and(baseWhere, like(ripsReferenceEntry.name, `%${term}%`)))
-      .orderBy(ripsReferenceEntry.name)
+      .select({ code: peruReferenceEntry.code })
+      .from(peruReferenceEntry)
+      .where(and(baseWhere, like(peruReferenceEntry.name, `%${term}%`)))
+      .orderBy(peruReferenceEntry.name)
       .limit(1);
 
     if (entry) {
@@ -512,43 +624,9 @@ async function resolveCode(
   }
 
   throw new Error(
-    `No enabled RIPS code found in '${tableName}' matching '${searchTerm}'. ` +
+    `Ningun codigo habilitado en el padron '${tableName}' casa con '${searchTerm}'. ` +
       "Sync catalogs first or use a different search term."
   );
-}
-
-async function getAnyEnabledCode(tableName: string): Promise<string> {
-  if (!codeCache[tableName]) {
-    codeCache[tableName] = new Map();
-  }
-
-  const cached = codeCache[tableName].get("__any__");
-  if (cached) {
-    return cached;
-  }
-
-  const [entry] = await db
-    .select({ code: ripsReferenceEntry.code })
-    .from(ripsReferenceEntry)
-    .where(
-      and(
-        eq(ripsReferenceEntry.tableName, tableName),
-        eq(ripsReferenceEntry.enabled, true)
-      )
-    )
-    // Ordered so repeated seeds pick the same code: LIMIT without ORDER BY is
-    // engine-dependent, and both sites now resolve their municipality here.
-    .orderBy(ripsReferenceEntry.code)
-    .limit(1);
-
-  if (!entry) {
-    throw new Error(
-      `No enabled codes found in '${tableName}'. Sync catalogs first.`
-    );
-  }
-
-  codeCache[tableName].set("__any__", entry.code);
-  return entry.code;
 }
 
 async function hashText(input: string): Promise<string> {
@@ -561,20 +639,24 @@ async function hashText(input: string): Promise<string> {
 
 // ─── Catalog Sync ───────────────────────────────────────────────────────────
 
+/**
+ * Carga los padrones oficiales peruanos.
+ *
+ * Antes descargaba 34 catalogos de SISPRO por red. Ya no sale a internet: los
+ * ficheros estan versionados en `resources/peru/`, asi que una siembra no
+ * depende de que un portal del Estado este en pie —mientras se escribia esto,
+ * el de SUSALUD no lo estaba—.
+ */
 async function syncCatalogs() {
-  log("SYNC", "Starting SISPRO catalog synchronization...");
-  const client = getClient();
-  const result = await client.ripsReference.syncAll();
+  log("SYNC", "Cargando padrones oficiales peruanos desde resources/peru/...");
+  const results = await loadAllPeruCatalogs(db);
 
-  if (result.errors.length > 0) {
-    logError("SYNC", `${result.errors.length} tables failed to sync`);
-    for (const err of result.errors) {
-      logError("SYNC", `  - ${err}`);
-    }
+  for (const loaded of results) {
+    log("SYNC", `  ${loaded.code}: ${loaded.entries} entradas`);
   }
 
-  log("SYNC", `Completed. ${result.synced} tables synchronized.`);
-  return result;
+  log("SYNC", `Completado. ${results.length} padrones cargados.`);
+  return results;
 }
 
 // ─── Facility Setup ─────────────────────────────────────────────────────────
@@ -587,11 +669,42 @@ const SECONDARY_SEED_FACILITY_ID = "PKL";
 interface FacilityContext {
   organizationId: string;
   payers: Array<{ id: string; name: string; code: string }>;
-  practitioners: Array<{ id: string; fullName: string; specialty: string }>;
+  /** El quimico farmaceutico, fuera de `practitioners` a proposito: no atiende
+      consulta ni tiene parrilla, y esa lista rota como participante clinico. */
+  pharmacistId: string;
+  practitioners: Array<{
+    fullName: string;
+    id: string;
+    specialtyCode: string | null;
+    specialtyName: string | null;
+  }>;
   serviceUnitId: string;
   serviceUnits: Array<{ id: string; name: string; careSetting: string }>;
   siteId: string;
   sites: Array<{ id: string; name: string }>;
+}
+
+/**
+ * El distrito UBIGEO de una sede, o se rompe la siembra.
+ *
+ * Sembrar una sede sin distrito la deja fuera de cualquier busqueda geografica
+ * y nadie se entera hasta que alguien filtra por distrito y no aparece.
+ */
+function requireUbigeoDistrict(facility: {
+  display_name: string;
+  ubigeo_district?: string | null;
+}): string {
+  if (!facility.ubigeo_district) {
+    throw new Error(
+      `La sede «${facility.display_name}» no declara distrito UBIGEO en facilities.v0.yaml.`
+    );
+  }
+  if (!isKnownUbigeo(facility.ubigeo_district)) {
+    throw new Error(
+      `El distrito «${facility.ubigeo_district}» de «${facility.display_name}» no existe en el padron del INEI.`
+    );
+  }
+  return facility.ubigeo_district;
 }
 
 async function createFacilities(): Promise<FacilityContext> {
@@ -601,31 +714,43 @@ async function createFacilities(): Promise<FacilityContext> {
   const primaryFacility = requireSeedFacility(PRIMARY_SEED_FACILITY_ID);
   const secondaryFacility = requireSeedFacility(SECONDARY_SEED_FACILITY_ID);
 
+  /*
+    Sin RUC. El que habia —"900123456"— era un NIT colombiano de nueve digitos
+    sembrado bajo un nombre de columna generico, y hoy el router lo rechazaria.
+    El RUC del Kaelin no esta en `facilities.v0.yaml` ni se ha podido verificar
+    contra SUNAT, y un RUC inventado con la forma correcta pasa la validacion y
+    llega a una factura. Se deja el hueco.
+  */
   const org = await client.facilities.createOrganization({
     name: demoOrganizationName(),
-    repsCode: "1234567890",
     status: "active",
-    taxId: "900123456",
   });
   log("FACILITIES", `Organization: ${org.name} (${org.id})`);
 
-  // Municipality codes still come from the local SISPRO catalog available in
-  // this genesis DB (Colombia tables). Facility names/codes are IBT canon;
-  // Peru municipality binding is a later catalog mission.
-  const municipalityCode = await getAnyEnabledCode("Municipio");
+  /*
+    El distrito sale del catalogo de sedes, que lo resuelve contra el padron del
+    INEI. Antes salia de `getAnyEnabledCode("Municipio")`: **el primer municipio
+    colombiano habilitado que hubiera**, que es tanto como sembrar el Kaelin en
+    Antioquia. La columna ya se llama `ubigeoCode`: el nombre y el contenido
+    dicen por fin lo mismo.
+  */
+  const ubigeoCode = requireUbigeoDistrict(primaryFacility);
 
   const site = await client.facilities.createSite({
     organizationId: org.id,
     siteCode: primaryFacility.site_code,
     name: primaryFacility.display_name,
-    municipalityCode,
+    // El codigo IPRESS estaba en el YAML desde el principio y la siembra lo
+    // tiraba: la sede nacia sin poder identificarse ante SUSALUD.
+    ipressCode: primaryFacility.ipress_code ?? undefined,
+    ubigeoCode,
     address: primaryFacility.address ?? undefined,
   });
   log("FACILITIES", `Site: ${site.name} (${site.id})`);
 
   const unit = await client.facilities.createServiceUnit({
     siteId: site.id,
-    serviceCode: "CON-EXT",
+    serviceCode: "CONSULTA_EXTERNA",
     name: "Consulta Externa",
     careSetting: "ambulatory",
   });
@@ -635,59 +760,191 @@ async function createFacilities(): Promise<FacilityContext> {
     organizationId: org.id,
     siteCode: secondaryFacility.site_code,
     name: secondaryFacility.display_name,
-    municipalityCode,
+    ipressCode: secondaryFacility.ipress_code ?? undefined,
+    ubigeoCode,
     address: secondaryFacility.address ?? undefined,
   });
   log("FACILITIES", `Site: ${secondarySite.name} (${secondarySite.id})`);
 
   const urgentUnit = await client.facilities.createServiceUnit({
     siteId: site.id,
-    serviceCode: "URG-24H",
-    name: "Urgencias 24 horas",
+    serviceCode: "EMERGENCIA",
+    name: "Emergencia 24 horas",
     careSetting: "urgent-care",
   });
 
   const imagingUnit = await client.facilities.createServiceUnit({
     siteId: secondarySite.id,
-    serviceCode: "IMG-DX",
+    serviceCode: "DIAGNOSTICO_POR_IMAGENES",
     name: "Imagenología diagnóstica",
     careSetting: "diagnostic",
   });
 
   const labUnit = await client.facilities.createServiceUnit({
     siteId: secondarySite.id,
-    serviceCode: "LAB-CLI",
+    serviceCode: "PATOLOGIA_CLINICA",
     name: "Laboratorio clínico",
     careSetting: "diagnostic",
   });
 
-  const practitionerData = [
-    { fullName: "Dra. Carolina Mendoza", specialty: "Medicina Interna" },
-    { fullName: "Dr. Fernando Castillo", specialty: "Cardiología" },
-    { fullName: "Dra. Isabel Ramírez", specialty: "Pediatría" },
-    { fullName: "Dr. Andrés Peña", specialty: "Dermatología" },
-    { fullName: "Dra. Juliana Morales", specialty: "Psiquiatría" },
-    { fullName: "Dr. Ricardo Salazar", specialty: "Gastroenterología" },
-    { fullName: "Dra. Natalia Vargas", specialty: "Ginecología y Obstetricia" },
-    { fullName: "Dr. Daniel Ortega", specialty: "Ortopedia y Traumatología" },
-    { fullName: "Dra. Valentina Suárez", specialty: "Medicina General" },
-    { fullName: "Dr. Mateo Hernández", specialty: "Neumología" },
-    { fullName: "Dra. Camila Restrepo", specialty: "Endocrinología" },
-    { fullName: "Dr. Juan Pablo Mejía", specialty: "Radiología" },
-    { fullName: "Dra. Marcela Ortiz", specialty: "Laboratorio Clínico" },
-    { fullName: "Dr. Esteban Cárdenas", specialty: "Urgencias" },
-    { fullName: "Dra. Paola Benítez", specialty: "Enfermería Jefe" },
-    { fullName: "Dr. Santiago León", specialty: "Fisiatría" },
-    { fullName: "Dra. Manuela Arias", specialty: "Nutrición Clínica" },
-    { fullName: "Dr. Felipe Navarro", specialty: "Medicina Familiar" },
-    { fullName: "Dra. Daniela Acosta", specialty: "Psicología Clínica" },
-    { fullName: "Dr. Nicolás Rivas", specialty: "Cirugía General" },
+  /*
+    Tres ejes, tres campos. Antes habia uno solo -`specialty`, en castellano- y
+    de el salian a la vez la especialidad, el rol y (por omision) la profesion:
+    todos acababan con `professionalCollege: "CMP"`, incluidas la enfermera, la
+    psicologa y la nutricionista, que no se colegian ahi.
+
+    `specialtyCode` es el codigo del catalogo, no su nombre. El nombre lo
+    resuelve quien pinta, desde `specialties.v0.yaml`, que es donde puede
+    cambiar sin tocar la siembra.
+  */
+  const practitionerData: ReadonlyArray<{
+    fullName: string;
+    professionalType: string;
+    roleCode: string;
+    specialtyCode: string | null;
+  }> = [
+    {
+      fullName: "Dra. Carolina Mendoza",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "MEDINT",
+    },
+    {
+      fullName: "Dr. Fernando Castillo",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "CARDIO",
+    },
+    {
+      fullName: "Dra. Isabel Ramírez",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "PEDIAT",
+    },
+    {
+      fullName: "Dr. Andrés Peña",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "DERMAT",
+    },
+    {
+      fullName: "Dra. Juliana Morales",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "PSIQUI",
+    },
+    {
+      fullName: "Dr. Ricardo Salazar",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "GASTRO",
+    },
+    {
+      fullName: "Dra. Natalia Vargas",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "GINOBS",
+    },
+    {
+      fullName: "Dr. Daniel Ortega",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "ORTOPE",
+    },
+    {
+      fullName: "Dra. Valentina Suárez",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "MEDGEN",
+    },
+    {
+      fullName: "Dr. Mateo Hernández",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "NEUMOL",
+    },
+    {
+      fullName: "Dra. Camila Restrepo",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "ENDOCR",
+    },
+    {
+      fullName: "Dr. Juan Pablo Mejía",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "RADIOL",
+    },
+    // Antes «Laboratorio Clínico», que es el servicio (UPSS PATOLOGIA_CLINICA).
+    {
+      fullName: "Dra. Marcela Ortiz",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "PATCLI",
+    },
+    // Antes «Urgencias»: termino colombiano y, ademas, el nombre del servicio.
+    {
+      fullName: "Dr. Esteban Cárdenas",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "MEDEME",
+    },
+    /*
+      Antes figuraba con la «especialidad» «Enfermería Jefe», que es un ROL, y
+      con colegiatura del CMP. Es enfermera: se colegia en el CEP, su rol es
+      `nurse` y no tiene especialidad declarada - inventarle una para rellenar
+      el hueco seria peor que dejarlo vacio.
+    */
+    {
+      fullName: "Dra. Paola Benítez",
+      professionalType: "nurse",
+      roleCode: CLINICAL_ROLES.NURSE,
+      specialtyCode: null,
+    },
+    // Antes «Fisiatría», que es el nombre coloquial.
+    {
+      fullName: "Dr. Santiago León",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "MEDREH",
+    },
+    /*
+      La nutricionista y la psicologa llevan su profesion y su colegio de
+      verdad. Su `roleCode` sigue siendo `physician` porque es el ROL DE ACCESO
+      y no existe uno propio para ellas todavia (GAP-ROL-001): dice lo que
+      pueden hacer, no lo que son. Lo que son esta en `professionalType`.
+    */
+    {
+      fullName: "Dra. Manuela Arias",
+      professionalType: "nutritionist",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "NUTCLI",
+    },
+    {
+      fullName: "Dr. Felipe Navarro",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "MEDFAM",
+    },
+    {
+      fullName: "Dra. Daniela Acosta",
+      professionalType: "psychologist",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "PSICLI",
+    },
+    {
+      fullName: "Dr. Nicolás Rivas",
+      professionalType: "physician",
+      roleCode: CLINICAL_ROLES.PHYSICIAN,
+      specialtyCode: "CIRGEN",
+    },
   ];
 
   const practitioners: Array<{
     fullName: string;
     id: string;
-    specialty: string;
+    specialtyCode: string | null;
+    specialtyName: string | null;
   }> = [];
   // Identidad peruana canonica (PER-ID-001): DNI de 8 digitos, no un codigo
   // tomado del catalogo colombiano TipoIdPISIS.
@@ -700,22 +957,30 @@ async function createFacilities(): Promise<FacilityContext> {
       documentNumber: docNum,
       fullName: p.fullName,
       active: true,
-      // Colegiatura peruana: los profesionales sembrados son medicos, asi que
-      // su colegio es el CMP. RETHUS es el registro colombiano.
-      professionalCollege: "CMP",
+      /*
+        El colegio sale de la PROFESION, leido del catalogo. Estaba escrito a
+        mano como "CMP" para los veinte, y el router ahora rechaza el par
+        incoherente: una enfermera con CMP no pasa.
+      */
+      professionalCollege:
+        getProfessionalTypeById(p.professionalType)?.professional_college ??
+        undefined,
       professionalRegistryNumber: String(30_000 + index),
+      professionalType: p.professionalType,
     });
     practitioners.push({
       id: created.id,
       fullName: created.fullName,
-      specialty: p.specialty,
+      specialtyCode: p.specialtyCode,
+      specialtyName: specialtyNameForCode(p.specialtyCode),
     });
     await db.insert(practitionerRole).values({
       id: crypto.randomUUID(),
       practitionerId: created.id,
       organizationId: org.id,
       siteId: index % 2 === 0 ? site.id : secondarySite.id,
-      roleCode: p.specialty,
+      roleCode: p.roleCode,
+      specialtyCode: p.specialtyCode,
       startAt: new Date("2024-01-01T08:00:00-05:00"),
     });
     log("FACILITIES", `Practitioner: ${created.fullName}`);
@@ -731,6 +996,34 @@ async function createFacilities(): Promise<FacilityContext> {
     profesionales **distintos** a proposito: un traspaso lo entrega uno y lo
     acepta otro, y con una sola persona ese circuito no se puede recorrer.
   */
+  /*
+    El quimico farmaceutico va aparte de `practitionerData` a proposito: esa
+    lista rota como participante de las atenciones y como titular de parrillas,
+    y farmacia no atiende consulta ni tiene agenda. Sembrarlo dentro haria que
+    apareciera firmando encuentros, que es exactamente la confusion de oficios
+    que este rol viene a deshacer.
+  */
+  const pharmacist = await client.facilities.createPractitioner({
+    active: true,
+    documentType: docType,
+    documentNumber: String(40_000_000 + practitionerData.length),
+    fullName: "Q.F. Rosa Elena Quispe",
+    // Colegio Quimico Farmaceutico del Peru: farmacia no se colegia en el CMP.
+    professionalCollege: "CQFP",
+    professionalRegistryNumber: String(30_000 + practitionerData.length),
+    professionalType: "pharmacist",
+  });
+  await db.insert(practitionerRole).values({
+    id: crypto.randomUUID(),
+    organizationId: org.id,
+    practitionerId: pharmacist.id,
+    // "Farmacia" era el SERVICIO. El rol es `pharmacy`, y no tiene especialidad.
+    roleCode: CLINICAL_ROLES.PHARMACY,
+    siteId: site.id,
+    startAt: new Date("2024-01-01T08:00:00-05:00"),
+  });
+  log("FACILITIES", `Practitioner: ${pharmacist.fullName} (Farmacia)`);
+
   const LINKED_USERS: ReadonlyArray<{ index: number; role: string }> = [
     { index: 0, role: "" },
     { index: 1, role: CLINICAL_ROLES.PHYSICIAN },
@@ -805,8 +1098,37 @@ async function createFacilities(): Promise<FacilityContext> {
       { id: site.id, name: site.name },
       { id: secondarySite.id, name: secondarySite.name },
     ],
+    pharmacistId: pharmacist.id,
     practitioners,
   };
+}
+
+/**
+ * Liga la cuenta de farmacia con su quimico farmaceutico.
+ *
+ * Va aparte y **despues** de crear las cuentas por rol porque el vinculo apunta
+ * al usuario: sembrarlo dentro de las sedes rompia la siembra sobre una base
+ * limpia, y solo pasaba en la de quien ya tenia las cuentas de antes.
+ *
+ * Sin vinculo, la cuenta tiene el permiso de dispensar y aun asi no puede: el
+ * servidor no sabria a nombre de quien registrar la entrega. Se comprueba aqui
+ * para que el fallo salga en la siembra y no delante de un paciente.
+ */
+async function linkPharmacyAccount(facility: {
+  pharmacistId: string;
+}): Promise<void> {
+  const userId = `test-${CLINICAL_ROLES.PHARMACY}-user`;
+  await db
+    .delete(userPractitionerLink)
+    .where(eq(userPractitionerLink.userId, userId));
+  await db.insert(userPractitionerLink).values({
+    effectiveFrom: new Date("2024-01-01T08:00:00-05:00"),
+    id: crypto.randomUUID(),
+    linkType: "primary",
+    practitionerId: facility.pharmacistId,
+    userId,
+  });
+  log("AUTH", "Farmacia pharmacy@ibt-his.local → químico farmacéutico");
 }
 
 // ─── Patient Narratives ─────────────────────────────────────────────────────
@@ -818,7 +1140,7 @@ interface EncounterNarrative {
   diagnosis: Array<{
     cie10Search: string;
     description: string;
-    diagnosisTypeSearch: string;
+    diagnosisCertaintySearch: string;
   }>;
   encounterClassSearch: string;
   finalidadSearch: string;
@@ -832,7 +1154,7 @@ interface EncounterNarrative {
     valueText?: string;
   }>;
   procedures: Array<{
-    cupsSearch: string;
+    procedureSearch: string;
     description: string;
   }>;
   reasonForVisit: string;
@@ -884,36 +1206,37 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "DIABETES MELLITUS",
               description: "Diabetes mellitus tipo 2",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "HIPERTENSION ESENCIAL",
               description: "Hipertensión esencial primaria",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 145,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 92,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
-            { observationType: "weight", valueNum: 78, unit: "kg" },
-            { observationType: "height", valueNum: 162, unit: "cm" },
+            { observationType: "PESO", valueNum: 78, unit: "KG" },
+            { observationType: "TALLA", valueNum: 162, unit: "CM" },
             {
-              observationType: "glucose-fasting",
+              observationType: "GLUCOSA_AYUNAS",
               valueNum: 142,
-              unit: "mg/dL",
+              unit: "MG_DL",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta de medicina interna",
             },
           ],
@@ -932,44 +1255,51 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "DIABETES MELLITUS",
               description: "Diabetes mellitus tipo 2",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "HIPERLIPIDEMIA MIXTA",
               description: "Dislipidemia mixta",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 138,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 88,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "glucose-fasting",
+              observationType: "GLUCOSA_AYUNAS",
               valueNum: 128,
-              unit: "mg/dL",
+              unit: "MG_DL",
             },
             {
-              observationType: "hba1c",
-              valueNum: 72,
+              observationType: "HBA1C",
+              // Era 72 con el texto «7.2%» al lado: el punto decimal se cayo al
+              // escribir la siembra, no al guardarla. 72 % de HbA1c no existe
+              // —un diabetico descompensado ronda el 12— y la unidad declarada
+              // es «%», asi que el 72 se contradecia con sus dos vecinos. El
+              // valor correcto lo dice `valueText`, que es de donde se toma:
+              // no se reconstruye de memoria.
+              valueNum: 7.2,
               valueText: "7.2%",
-              unit: "%",
+              unit: "PORCENTAJE",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta de control crónico",
             },
             {
-              cupsSearch: "LABORATORIO",
+              procedureSearch: "LABORATORIO",
               description: "Perfil lipídico y HbA1c",
             },
           ],
@@ -988,34 +1318,35 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "DIABETES MELLITUS",
               description: "Diabetes mellitus tipo 2 controlada",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 132,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 84,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "glucose-fasting",
+              observationType: "GLUCOSA_AYUNAS",
               valueNum: 118,
-              unit: "mg/dL",
+              unit: "MG_DL",
             },
             {
-              observationType: "weight",
+              observationType: "PESO",
               valueNum: 75,
-              unit: "kg",
+              unit: "KG",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta de control",
             },
           ],
@@ -1048,33 +1379,34 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ASMA",
               description: "Asma alérgica leve persistente",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "respiratory-rate",
+              observationType: "FRECUENCIA_RESPIRATORIA",
               valueNum: 22,
-              unit: "rpm",
+              unit: "POR_MINUTO",
             },
             {
-              observationType: "oxygen-saturation",
+              observationType: "SATURACION_OXIGENO",
               valueNum: 96,
-              unit: "%",
+              unit: "PORCENTAJE",
             },
             {
-              observationType: "peak-flow",
+              observationType: "FLUJO_ESPIRATORIO_PICO",
               valueNum: 420,
-              unit: "L/min",
+              unit: "L_MIN",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta medicina general",
             },
             {
-              cupsSearch: "ESPIROMETRIA",
+              procedureSearch: "ESPIROMETRIA",
               description: "Espirometría con broncodilatador",
             },
           ],
@@ -1093,24 +1425,25 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ASMA",
               description: "Asma alérgica leve persistente",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "peak-flow",
+              observationType: "FLUJO_ESPIRATORIO_PICO",
               valueNum: 480,
-              unit: "L/min",
+              unit: "L_MIN",
             },
             {
-              observationType: "oxygen-saturation",
+              observationType: "SATURACION_OXIGENO",
               valueNum: 98,
-              unit: "%",
+              unit: "PORCENTAJE",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta control asma",
             },
           ],
@@ -1143,30 +1476,31 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "EMBARAZO",
               description: "Embarazo de 10 semanas",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
-            { observationType: "weight", valueNum: 62, unit: "kg" },
+            { observationType: "PESO", valueNum: 62, unit: "KG" },
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 110,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 70,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
-            { observationType: "heart-rate", valueNum: 88, unit: "bpm" },
+            { observationType: "FRECUENCIA_CARDIACA", valueNum: 88, unit: "POR_MINUTO" },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta prenatal",
             },
             {
-              cupsSearch: "ECOGRAFIA",
+              procedureSearch: "ECOGRAFIA",
               description: "Ultrasonido obstétrico transabdominal",
             },
           ],
@@ -1185,34 +1519,35 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "EMBARAZO",
               description: "Embarazo de 24 semanas",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
-            { observationType: "weight", valueNum: 66, unit: "kg" },
+            { observationType: "PESO", valueNum: 66, unit: "KG" },
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 108,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 68,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "fundal-height",
+              observationType: "ALTURA_UTERINA",
               valueNum: 24,
-              unit: "cm",
+              unit: "CM",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta prenatal",
             },
             {
-              cupsSearch: "ECOGRAFIA",
+              procedureSearch: "ECOGRAFIA",
               description: "Ecografía morfológica fetal",
             },
           ],
@@ -1231,25 +1566,26 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "EMBARAZO",
               description: "Embarazo de 34 semanas",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
-            { observationType: "weight", valueNum: 70, unit: "kg" },
+            { observationType: "PESO", valueNum: 70, unit: "KG" },
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 112,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 72,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta prenatal",
             },
           ],
@@ -1282,43 +1618,44 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ENFERMEDAD PULMONAR OBSTRUCTIVA CRONICA",
               description: "Enfermedad pulmonar obstructiva crónica",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "INSUFICIENCIA CARDIACA CONGESTIVA",
               description: "Insuficiencia cardíaca congestiva",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
             {
               cie10Search: "ARTROSIS",
               description: "Artrosis de rodillas bilateral",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "oxygen-saturation",
+              observationType: "SATURACION_OXIGENO",
               valueNum: 91,
-              unit: "%",
+              unit: "PORCENTAJE",
             },
             {
-              observationType: "respiratory-rate",
+              observationType: "FRECUENCIA_RESPIRATORIA",
               valueNum: 24,
-              unit: "rpm",
+              unit: "POR_MINUTO",
             },
             {
-              observationType: "heart-rate",
+              observationType: "FRECUENCIA_CARDIACA",
               valueNum: 92,
-              unit: "bpm",
+              unit: "POR_MINUTO",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta medicina interna",
             },
             {
-              cupsSearch: "ELECTROCARDIOGRAMA",
+              procedureSearch: "ELECTROCARDIOGRAMA",
               description: "Electrocardiograma de 12 derivaciones",
             },
           ],
@@ -1337,33 +1674,34 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ENFERMEDAD PULMONAR OBSTRUCTIVA CRONICA",
               description: "EPOC con exacerbación aguda leve",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "oxygen-saturation",
+              observationType: "SATURACION_OXIGENO",
               valueNum: 89,
-              unit: "%",
+              unit: "PORCENTAJE",
             },
             {
-              observationType: "respiratory-rate",
+              observationType: "FRECUENCIA_RESPIRATORIA",
               valueNum: 26,
-              unit: "rpm",
+              unit: "POR_MINUTO",
             },
             {
-              observationType: "temperature",
+              observationType: "TEMPERATURA",
               valueNum: 37.8,
-              unit: "°C",
+              unit: "GRADO_CELSIUS",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta urgencias menor",
             },
             {
-              cupsSearch: "RADIOGRAFIA",
+              procedureSearch: "RADIOGRAFIA",
               description: "Radiografía de tórax PA y lateral",
             },
           ],
@@ -1396,39 +1734,40 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ASMA",
               description: "Asma intermitente pediátrica",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "RINITIS ALERGICA",
               description: "Rinitis alérgica estacional",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "oxygen-saturation",
+              observationType: "SATURACION_OXIGENO",
               valueNum: 97,
-              unit: "%",
+              unit: "PORCENTAJE",
             },
             {
-              observationType: "respiratory-rate",
+              observationType: "FRECUENCIA_RESPIRATORIA",
               valueNum: 28,
-              unit: "rpm",
+              unit: "POR_MINUTO",
             },
             {
-              observationType: "weight",
+              observationType: "PESO",
               valueNum: 18,
-              unit: "kg",
+              unit: "KG",
             },
             {
-              observationType: "height",
+              observationType: "TALLA",
               valueNum: 108,
-              unit: "cm",
+              unit: "CM",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta pediatría",
             },
           ],
@@ -1447,29 +1786,30 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ASMA",
               description: "Asma intermitente pediátrica en control",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "oxygen-saturation",
+              observationType: "SATURACION_OXIGENO",
               valueNum: 99,
-              unit: "%",
+              unit: "PORCENTAJE",
             },
             {
-              observationType: "respiratory-rate",
+              observationType: "FRECUENCIA_RESPIRATORIA",
               valueNum: 24,
-              unit: "rpm",
+              unit: "POR_MINUTO",
             },
             {
-              observationType: "weight",
+              observationType: "PESO",
               valueNum: 18.5,
-              unit: "kg",
+              unit: "KG",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta pediatría de control",
             },
           ],
@@ -1502,34 +1842,35 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "DORSALGIA",
               description: "Lumbalgia aguda mecánica",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "CIATICA",
               description: "Ciática L5 derecha sospechada",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
-            { observationType: "pain-scale", valueNum: 7, unit: "EVA" },
+            { observationType: "ESCALA_DOLOR_EVA", valueNum: 7 },
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 135,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 85,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta ortopedia",
             },
             {
-              cupsSearch: "RADIOGRAFIA",
+              procedureSearch: "RADIOGRAFIA",
               description: "Radiografía de columna lumbosacra",
             },
           ],
@@ -1548,19 +1889,20 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "TRASTORNOS DE DISCO LUMBAR",
               description: "Hernia de disco lumbar L4-L5",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
-            { observationType: "pain-scale", valueNum: 3, unit: "EVA" },
+            { observationType: "ESCALA_DOLOR_EVA", valueNum: 3 },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta ortopedia de control",
             },
             {
-              cupsSearch: "FISIOTERAPIA",
+              procedureSearch: "FISIOTERAPIA",
               description: "Sesión de fisioterapia rehabilitadora",
             },
           ],
@@ -1594,29 +1936,28 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "TRASTORNO DE ANSIEDAD GENERALIZADA",
               description: "Trastorno de ansiedad generalizada",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "TRASTORNO MIXTO DE ANSIEDAD Y DEPRESION",
               description: "Episodio depresivo leve",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "phq9-score",
+              observationType: "PUNTAJE_PHQ9",
               valueNum: 12,
-              unit: "pts",
             },
             {
-              observationType: "gad7-score",
+              observationType: "PUNTAJE_GAD7",
               valueNum: 14,
-              unit: "pts",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta psiquiatría",
             },
           ],
@@ -1635,24 +1976,23 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "TRASTORNO DE ANSIEDAD GENERALIZADA",
               description: "Trastorno de ansiedad generalizada en tratamiento",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "phq9-score",
+              observationType: "PUNTAJE_PHQ9",
               valueNum: 7,
-              unit: "pts",
             },
             {
-              observationType: "gad7-score",
+              observationType: "PUNTAJE_GAD7",
               valueNum: 8,
-              unit: "pts",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta psiquiatría de control",
             },
           ],
@@ -1685,43 +2025,44 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "INFARTO TRANSMURAL AGUDO",
               description: "Infarto agudo de miocardio reciente",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "HIPERTENSION ESENCIAL",
               description: "Hipertensión arterial esencial",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
             {
               cie10Search: "HIPERLIPIDEMIA MIXTA",
               description: "Hipercolesterolemia mixta",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 128,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 78,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "heart-rate",
+              observationType: "FRECUENCIA_CARDIACA",
               valueNum: 68,
-              unit: "bpm",
+              unit: "POR_MINUTO",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta cardiología",
             },
             {
-              cupsSearch: "ELECTROCARDIOGRAMA",
+              procedureSearch: "ELECTROCARDIOGRAMA",
               description: "ECG de reposo",
             },
           ],
@@ -1740,29 +2081,30 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "INFARTO TRANSMURAL AGUDO",
               description: "IAM previo en rehabilitación",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "blood-pressure-systolic",
+              observationType: "PRESION_SISTOLICA",
               valueNum: 122,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "blood-pressure-diastolic",
+              observationType: "PRESION_DIASTOLICA",
               valueNum: 76,
-              unit: "mmHg",
+              unit: "MM_HG",
             },
             {
-              observationType: "heart-rate",
+              observationType: "FRECUENCIA_CARDIACA",
               valueNum: 64,
-              unit: "bpm",
+              unit: "POR_MINUTO",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta cardiología de control",
             },
           ],
@@ -1795,23 +2137,23 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "DERMATITIS ATOPICAS",
               description: "Dermatitis atópica moderada",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "scorad-score",
+              observationType: "PUNTAJE_SCORAD",
               valueNum: 35,
-              unit: "pts",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta dermatología",
             },
             {
-              cupsSearch: "BIOPSIA",
+              procedureSearch: "BIOPSIA",
               description: "Biopsia de piel",
             },
           ],
@@ -1830,19 +2172,19 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "DERMATITIS ATOPICAS",
               description: "Dermatitis atópica crónica",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "scorad-score",
+              observationType: "PUNTAJE_SCORAD",
               valueNum: 22,
-              unit: "pts",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta dermatología de control",
             },
           ],
@@ -1875,28 +2217,29 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ENFERMEDAD DEL REFLUJO GASTROESOFAGICO",
               description: "Enfermedad por reflujo gastroesofágico",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
             {
               cie10Search: "GASTRITIS CRONICA SUPERFICIAL",
               description: "Gastritis crónica no especificada",
-              diagnosisTypeSearch: "Confirmado nuevo",
+              diagnosisCertaintySearch: "Definitivo",
             },
           ],
           observations: [
             {
-              observationType: "weight",
+              observationType: "PESO",
               valueNum: 82,
-              unit: "kg",
+              unit: "KG",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta gastroenterología",
             },
             {
-              cupsSearch: "ENDOSCOPIA",
+              procedureSearch: "ENDOSCOPIA",
               description: "Endoscopia digestiva alta",
             },
           ],
@@ -1915,19 +2258,20 @@ function createNarratives(): PatientNarrative[] {
             {
               cie10Search: "ENFERMEDAD DEL REFLUJO GASTROESOFAGICO",
               description: "ERGE con esofagitis grado A",
-              diagnosisTypeSearch: "Impresión diagnóstica",
+              diagnosisCertaintySearch: "Presuntivo",
             },
           ],
           observations: [
             {
-              observationType: "weight",
+              observationType: "PESO",
               valueNum: 81,
-              unit: "kg",
+              unit: "KG",
             },
           ],
           procedures: [
             {
-              cupsSearch: "CONSULTA DE PRIMERA VEZ POR MEDICINA",
+              procedureSearch:
+                "CONSULTA AMBULATORIA PARA EVALUACION Y MANEJO DE UN PACIENTE NUEVO",
               description: "Consulta gastroenterología de control",
             },
           ],
@@ -1960,7 +2304,6 @@ interface SeedResult {
   observationsCreated: number;
   patientsCreated: number;
   proceduresCreated: number;
-  ripsExportsCreated: number;
   serviceRequestsCreated: number;
 }
 
@@ -1989,10 +2332,10 @@ async function createPatientRecord(
   docIndex: number
 ) {
   const client = getClient();
-  const countryCode = await resolveCode("Pais", narrative.countrySearch);
+  const countryCode = await resolveCode("PAIS", narrative.countrySearch);
   // UBIGEO peruano y zona canonica: la tabla `Municipio` de SISPRO es
   // colombiana y `ZonaVersion2` usa sus codigos.
-  const municipalityCode = narrative.ubigeoCode;
+  const ubigeoCode = narrative.ubigeoCode;
   const zoneCode = listResidenceZones()[0]?.code ?? "URBANO";
 
   // DNI: ocho digitos. El rango anterior (1_050_000_000) era de diez y la
@@ -2009,7 +2352,7 @@ async function createPatientRecord(
     sexAtBirth: narrative.sexAtBirth,
     genderIdentity: narrative.genderIdentity || null,
     countryCode,
-    municipalityCode,
+    ubigeoCode,
     zoneCode,
   });
 
@@ -2031,8 +2374,14 @@ async function createAdministrativePatientData(
     throw new Error("No payer available for patient coverage.");
   }
 
-  const coveragePlanCode = await getAnyEnabledCode("CoberturaPlan");
-  const affiliateType = await getAnyEnabledCode("RIPSTipoUsuarioVersion2");
+  /*
+    `CoberturaPlan` y `RIPSTipoUsuarioVersion2` eran tablas de la Resolucion
+    2275 colombiana. En Peru el vinculo con el financiador se dice en una
+    palabra —titular o derechohabiente— y el plan lo pone la IAFAS, cuyo padron
+    no esta disponible (GAP-FIN-001): queda nulo en vez de inventado.
+  */
+  const coveragePlanCode: string | null = null;
+  const affiliateType = docIndex % 3 === 0 ? "derechohabiente" : "titular";
 
   await db.insert(patientIdentifier).values({
     id: crypto.randomUUID(),
@@ -2083,7 +2432,9 @@ async function createAllergyIfAsthma(
   const client = getClient();
   await client.clinicalRecords.createAllergy({
     patientId,
-    substanceCode: await getAnyEnabledCode("CIE10"),
+    // Asma: la alergia que la narrativa describe, resuelta contra la CIE-10
+    // del MINSA en vez de «el primer codigo habilitado que haya».
+    substanceCode: await resolveCode("CIE10", "ASMA"),
     codeSystem: "CIE10",
     status: "active",
     criticality: "high",
@@ -2117,45 +2468,17 @@ function fhirEncounterClassFor(serviceGroup: string): string {
   return "AMB";
 }
 
-async function resolveEncounterCodes(encNarrative: EncounterNarrative) {
+function resolveEncounterCodes(encNarrative: EncounterNarrative) {
   const encounterClass = fhirEncounterClassFor(
     encNarrative.encounterClassSearch
   );
-  const serviceGroupCode = await resolveCode(
-    "GrupoServicios",
-    encNarrative.encounterClassSearch
-  );
-  const modality = await resolveCode(
-    "ModalidadAtencion",
-    encNarrative.modalitySearch
-  );
-  const finalidad = encNarrative.finalidadSearch
-    ? await resolveCode(
-        "RIPSFinalidadConsultaVersion2",
-        encNarrative.finalidadSearch
-      )
-    : null;
-  const causaExterna = encNarrative.causeExternalSearch
-    ? await resolveCode(
-        "RIPSCausaExternaVersion2",
-        encNarrative.causeExternalSearch
-      )
-    : null;
-  const condicionDestino = encNarrative.condicionDestinoSearch
-    ? await resolveCode(
-        "CondicionyDestinoUsuarioEgreso",
-        encNarrative.condicionDestinoSearch
-      )
-    : null;
-
-  return {
-    causaExterna,
-    condicionDestino,
-    encounterClass,
-    finalidad,
-    modality,
-    serviceGroupCode,
-  };
+  /*
+    Los codigos de grupo de servicio, modalidad, finalidad, causa externa y
+    condicion de destino se sembraban desde tablas RIPS colombianas. Ninguno de
+    esos campos existe ya en el episodio: se retiraron con el modulo, porque
+    quien los pedia era el fichero y no la atencion.
+  */
+  return { encounterClass };
 }
 
 async function createEncounterBundle(
@@ -2207,7 +2530,7 @@ async function createEncounterBundle(
   });
   stats.appointments++;
 
-  const codes = await resolveEncounterCodes(encNarrative);
+  const codes = resolveEncounterCodes(encNarrative);
 
   /*
     El financiador se cuelga al abrir porque el paciente ya lo trae: la
@@ -2230,14 +2553,10 @@ async function createEncounterBundle(
     siteId: facility.siteId,
     serviceUnitId: facility.serviceUnitId,
     encounterClass: codes.encounterClass,
-    serviceGroupCode: codes.serviceGroupCode,
     coverageId: patientCoverageId,
     reasonForVisit: encNarrative.reasonForVisit,
     startedAt,
     status: "in-progress",
-    finalidadConsultaCode: codes.finalidad,
-    causeExternalCode: codes.causaExterna,
-    condicionDestinoCode: codes.condicionDestino,
   });
   stats.encounters++;
 
@@ -2256,17 +2575,18 @@ async function createEncounterBundle(
   const diagnosisIds: string[] = [];
   for (const diag of encNarrative.diagnosis) {
     const cie10Code = await resolveCode("CIE10", diag.cie10Search);
-    const diagType = await resolveCode(
-      "RIPSTipoDiagnosticoPrincipalVersion2",
-      diag.diagnosisTypeSearch
-    );
+    /*
+      La certeza del diagnostico ya no sale de un padron sino del vocabulario
+      propio: se busca por su nombre para que la narrativa siga leyendose
+      («impresion diagnostica», «confirmado») sin acoplarse al codigo.
+    */
+    const diagType = resolveDiagnosisCertainty(diag.diagnosisCertaintySearch);
     const created = await client.clinicalRecords.createDiagnosis({
       encounterId: encounter.id,
       code: cie10Code,
       codeSystem: "CIE10",
       description: diag.description,
-      diagnosisType: diagType,
-      certainty: "confirmed",
+      diagnosisCertainty: diagType,
       rank: diagnosisIds.length + 1,
     });
     diagnosisIds.push(created.id);
@@ -2290,11 +2610,11 @@ async function createEncounterBundle(
   }
 
   for (const proc of encNarrative.procedures) {
-    const cupsCode = await resolveCode("CUPSRips", proc.cupsSearch);
+    const procedureCode = await resolveCode("CPMS", proc.procedureSearch);
     await client.clinicalRecords.createProcedure({
       patientId,
       encounterId: encounter.id,
-      cupsCode,
+      procedureCode,
       description: proc.description,
       status: "completed",
       performedAt: startedAt,
@@ -2408,7 +2728,7 @@ function createMedicationForEncounter(
       concentration: "500 mg",
       dose: "1",
       unit: "tableta",
-      route: "oral",
+      route: "ORAL",
       freq: "Cada 12 horas",
       dur: "90 días",
       qty: "180",
@@ -2418,7 +2738,7 @@ function createMedicationForEncounter(
       concentration: "50 mg",
       dose: "1",
       unit: "tableta",
-      route: "oral",
+      route: "ORAL",
       freq: "Cada 24 horas",
       dur: "90 días",
       qty: "90",
@@ -2427,8 +2747,10 @@ function createMedicationForEncounter(
       generic: "Salbutamol",
       concentration: "100 mcg",
       dose: "2",
-      unit: "inhalación",
-      route: "inhalatoria",
+      // El vocabulario llama `PUFF` a esto. «inhalación» describia lo mismo con
+      // otra palabra, y la barrera nueva lo encontro al sembrar.
+      unit: "puff",
+      route: "INHALATORIA",
       freq: "Cada 8 horas PRN",
       dur: "30 días",
       qty: "1 inhalador",
@@ -2438,7 +2760,7 @@ function createMedicationForEncounter(
       concentration: "5 mg",
       dose: "1",
       unit: "tableta",
-      route: "oral",
+      route: "ORAL",
       freq: "Cada 24 horas",
       dur: "90 días",
       qty: "90",
@@ -2448,7 +2770,7 @@ function createMedicationForEncounter(
       concentration: "20 mg",
       dose: "1",
       unit: "cápsula",
-      route: "oral",
+      route: "ORAL",
       freq: "30 min antes del desayuno",
       dur: "60 días",
       qty: "60",
@@ -2654,7 +2976,7 @@ async function createConsentArtifacts(
     encounterId,
     consentType: "atencion_integral_ambulatoria",
     procedureCode: encNarrative.procedures[0]
-      ? await resolveCode("CUPSRips", encNarrative.procedures[0].cupsSearch)
+      ? await resolveCode("CPMS", encNarrative.procedures[0].procedureSearch)
       : null,
     decision: "granted",
     grantedByPersonName: "Paciente",
@@ -2698,8 +3020,8 @@ async function createServiceRequestArtifacts(
   const client = getClient();
   const primaryDiagnosis = encNarrative.diagnosis[0];
   const requestCode = await resolveCode(
-    "CUPSRips",
-    encNarrative.procedures.at(-1)?.cupsSearch ?? "LABORATORIO"
+    "CPMS",
+    encNarrative.procedures.at(-1)?.procedureSearch ?? "LABORATORIO"
   );
   const serviceRequest = await client.serviceRequests.create({
     patientId,
@@ -2912,7 +3234,6 @@ async function createPatientData(
     observationsCreated: 0,
     proceduresCreated: 0,
     medicationsCreated: 0,
-    ripsExportsCreated: 0,
     serviceRequestsCreated: 0,
   };
 
@@ -3009,52 +3330,6 @@ async function createPatientData(
   return { patientId: patient.id, stats };
 }
 
-async function createRipsExportsForPayers(
-  facility: FacilityContext,
-  totals: SeedResult
-): Promise<number> {
-  const client = getClient();
-  const periodTo = new Date();
-  const periodFrom = new Date(periodTo.getTime() - 90 * 24 * 60 * 60_000);
-  let created = 0;
-
-  for (const [index, selectedPayer] of facility.payers.entries()) {
-    await client.ripsExports.create({
-      payerId: selectedPayer.id,
-      periodFrom,
-      periodTo,
-      generatedAt: new Date(periodTo.getTime() + index * 60_000),
-      status: index === 0 ? "validated" : "draft",
-      payloadJson: {
-        source: "seed",
-        payerCode: selectedPayer.code,
-        period: {
-          from: periodFrom.toISOString(),
-          to: periodTo.toISOString(),
-        },
-        totals: {
-          patients: totals.patientsCreated,
-          encounters: totals.encountersCreated,
-          diagnoses: totals.diagnosesCreated,
-          procedures: totals.proceduresCreated,
-          serviceRequests: totals.serviceRequestsCreated,
-        },
-      },
-      validationResultJson:
-        index === 0
-          ? {
-              status: "ok",
-              warnings: [],
-              source: "seed",
-            }
-          : null,
-    });
-    created++;
-  }
-
-  return created;
-}
-
 function createEmptySeedResult(): SeedResult {
   return {
     allergiesCreated: 0,
@@ -3077,7 +3352,6 @@ function createEmptySeedResult(): SeedResult {
     patientsCreated: 0,
     proceduresCreated: 0,
     billingItemsCreated: 0,
-    ripsExportsCreated: 0,
     serviceRequestsCreated: 0,
   };
 }
@@ -3600,7 +3874,7 @@ async function seedOperationalAmbulatoryDemo(
       allowOverbooking: true,
       cancellationLeadMinutes: 120,
       maxOverbookingsPerDay: 2,
-      notes: `Parrilla demostrativa E2E — ${practitioner.specialty}`,
+      notes: `Parrilla demostrativa E2E — ${practitioner.specialtyName ?? "sin especialidad"}`,
     });
     generatedSlots += result.generatedSlots;
   }
@@ -3717,11 +3991,19 @@ async function seedOperationalAmbulatoryDemo(
       */
       if (endedAt) {
         await db.insert(diagnosis).values({
-          certainty: "confirmed",
           code: "Z000",
           codeSystem: "CIE10",
           description: "Examen medico general",
-          diagnosisType: "01",
+          /*
+            Era `"01"`, codigo de la tabla colombiana
+            `RIPSTipoDiagnosticoPrincipalVersion2`, y de aqui salieron las dos
+            filas con ese valor que la 0033 tuvo que traducir. Se cuela porque
+            este insert va DIRECTO a la base: no pasa por el router, que es
+            quien comprueba la certeza contra el vocabulario. Se escribe ya el
+            codigo canonico, con la misma equivalencia documentada que usa la
+            migracion — 01 = «Impresion diagnostica» = PRESUNTIVO.
+          */
+          diagnosisCertainty: "PRESUNTIVO",
           encounterId,
           id: crypto.randomUUID(),
           onsetAt: startedAt,
@@ -3754,8 +4036,11 @@ async function seedOperationalAmbulatoryDemo(
         defiende se queda sin material contra el que probar.
       */
       await db.insert(procedureRecord).values({
-        cupsCode: "890201",
-        description: "Consulta de primera vez por medicina especializada",
+        // 99202 del CPMS: consulta ambulatoria de paciente nuevo, II nivel.
+        // Antes era `890201`, que es el CUPS colombiano de la misma idea.
+        procedureCode: "99202",
+        description:
+          "Consulta ambulatoria para evaluacion y manejo de un paciente nuevo",
         encounterId,
         id: crypto.randomUUID(),
         patientId: demoPatient.id,
@@ -3844,15 +4129,15 @@ async function seedBillingItems(): Promise<number> {
       // «30000») eran pesos colombianos y, mostrados en soles, describian una
       // consulta de S/ 50 000. En una demo eso desacredita el resto de la
       // pantalla aunque el calculo este bien.
-      const value = proc.cupsCode.startsWith("89") ? "120.00" : "350.00";
+      const value = proc.procedureCode.startsWith("89") ? "120.00" : "350.00";
       await db.insert(billingItem).values({
         id: crypto.randomUUID(),
         encounterId: enc.id,
         payerId: cov.payerId,
-        serviceType: proc.cupsCode.startsWith("89")
+        serviceType: proc.procedureCode.startsWith("89")
           ? "consulta"
           : "procedimiento",
-        serviceCode: proc.cupsCode,
+        serviceCode: proc.procedureCode,
         serviceId: proc.id,
         description: proc.description,
         quantity: 1,
@@ -3993,6 +4278,7 @@ export async function runSeed(
   // Test users: one per clinical role for RBAC matrix testing (site-bound so
   // their actor context resolves sites without needing a practitioner link).
   await createRoleTestUsers(facility.siteId);
+  await linkPharmacyAccount(facility);
 
   // Create patients with narratives
   const narratives = createNarratives();
@@ -4023,11 +4309,6 @@ export async function runSeed(
   totals.appointmentsCreated += operationalDemo.appointments;
   totals.encountersCreated += operationalDemo.encounters;
 
-  totals.ripsExportsCreated = await createRipsExportsForPayers(
-    facility,
-    totals
-  );
-
   const billingItemsCreated = await seedBillingItems();
   totals.billingItemsCreated = billingItemsCreated;
 
@@ -4051,7 +4332,6 @@ export async function runSeed(
   log("DONE", `Incapacities:  ${totals.incapacitiesCreated}`);
   log("DONE", `Attachments:   ${totals.attachmentsCreated}`);
   log("DONE", `IHCE bundles:  ${totals.ihceBundlesCreated}`);
-  log("DONE", `RIPS exports:  ${totals.ripsExportsCreated}`);
   log("DONE", `Billing items:   ${totals.billingItemsCreated}`);
   log("DONE", `Contacts:      ${totals.contactsCreated}`);
   log("DONE", `Coverage:      ${totals.coverageCreated}`);

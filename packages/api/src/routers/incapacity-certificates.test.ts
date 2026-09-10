@@ -125,12 +125,12 @@ describe("incapacityCertificatesRouter", () => {
     }
   });
 
-      /*
+  /*
       La consulta une con `patient` para que la fila diga de quien es. El
       simulacro distingue las dos consultas por su proyeccion: la del conteo
       pide `{ value }` y no une nada.
     */
-test("lists incapacity certificates with pagination", async () => {
+  test("lists incapacity certificates with pagination", async () => {
     const offset = mock(async () => [
       {
         firstName: "Rosa",

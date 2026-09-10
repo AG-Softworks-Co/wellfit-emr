@@ -183,12 +183,12 @@ describe("clinicalDocumentsRouter", () => {
     }
   });
 
-      /*
+  /*
       La consulta une con `patient` para que la fila diga de quien es. El
       simulacro distingue las dos consultas por su proyeccion: la del conteo
       pide `{ value }` y no une nada.
     */
-test("lists documents with pagination metadata", async () => {
+  test("lists documents with pagination metadata", async () => {
     const docOffset = mock(async () => [
       {
         firstName: "Rosa",
@@ -237,12 +237,12 @@ test("lists documents with pagination metadata", async () => {
     });
   });
 
-      /*
+  /*
       La consulta une con `patient` para que la fila diga de quien es. El
       simulacro distingue las dos consultas por su proyeccion: la del conteo
       pide `{ value }` y no une nada.
     */
-test("lists documents filtered by status", async () => {
+  test("lists documents filtered by status", async () => {
     const docOffset = mock(async () => [
       {
         firstName: "Rosa",

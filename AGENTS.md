@@ -8,9 +8,9 @@ Historia Clínica Electrónica **canonizada a normativa peruana**. Documento de 
 
 > **Esta línea decía «conforme con la normativa colombiana» hasta el 8 de septiembre de 2026**, mucho después de que el sistema dejara de serlo. Era lo primero que leía cualquiera que llegara al proyecto, y contradecía todo lo que venía debajo. Si vuelve a desajustarse, corríjala aquí: una descripción vieja en la línea 7 hace más daño que cien líneas de historial obsoleto al final.
 >
-> **El residuo colombiano existe, está aislado y está declarado.** RIPS, SISPRO, CUM y CUPS son normativa colombiana (**GAP-REP-001**): G-02 exige que coexistan, no que se usen. El generador RIPS **se niega a arrancar** (ADR-0001), y ninguna ruta de admisión o atención depende ya de ellos. Ver [`docs/governance/auditoria-puertas-de-escritura.md`](docs/governance/auditoria-puertas-de-escritura.md) y la decisión D-3.
+> **El residuo colombiano ya no existe.** El 9 de septiembre de 2026 se retiró el módulo RIPS entero —34 tablas de catálogo, ~284k filas de referencia, el generador, el validador, las exportaciones, sus pantallas y sus tres permisos— junto con SISPRO, CUM y CUPS. Lo que se escribe hoy son códigos peruanos: **CIE-10 y CPMS del MINSA, UBIGEO del INEI**, cargados de ficheros versionados con su sha256 en [`resources/peru/PROCEDENCIA.md`](resources/peru/PROCEDENCIA.md). Lo único que sobrevive son dos tablas `legacy_rips_*` con lo que se retiró del episodio, que nadie del dominio activo lee y que R—07 impide borrar.
 >
-> **Y lo que aún no es peruano no se inventa.** Los layouts de SETI-IPRESS, el padrón DIGEMID/SISMED, los códigos RENIPRESS, IAFAS y REFEPS están bloqueados fuera del equipo y catalogados en [`docs/governance/pendientes-mvp.md`](docs/governance/pendientes-mvp.md). Un código sintético pasa las validaciones y llega al regulador; un hueco declarado, no.
+> **Y lo que aún no es peruano no se inventa.** El petitorio de DIGEMID (403 y solo PDF), los padrones RENIPRESS e IAFAS de SUSALUD (**sus servidores no respondieron**) y qué reporta Perú en lugar del RIPS siguen catalogados en [`docs/regulatory/peru/legal-gaps.md`](docs/regulatory/peru/legal-gaps.md). Un código sintético pasa las validaciones y llega al regulador; un hueco declarado, no.
 
 > **Este documento es el historial, no el mapa.** Cuenta en orden cronológico
 > qué se construyó y cuándo, que sirve para entender por qué algo es como es y
@@ -61,7 +61,7 @@ const mutation = useMutation({ ...orpc.patients.create.mutationOptions(), onSucc
 - **Cancelación segura de parrillas (2026-09-01):** nuevos `previewScheduleDeactivation` y `deactivateSchedule`. `deleteSchedule` exige cero citas agendadas —que ninguna parrilla en producción cumple— y archivar dejaba sus cupos libres abiertos, así que Admisión seguía agendando en una agenda que ya nadie iba a atender. La desactivación cierra los cupos libres desde una fecha (`status = 'closed'`), recorta la vigencia al día anterior, archiva la parrilla y **nunca toca las citas ya agendadas**: las devuelve listadas y responde `CONFLICT` si no se confirma explícitamente que alguien las reprogramará. Audita `scheduling.schedule.deactivate`.
 
 - **Guía de demo (2026-08-31):** `docs/guia-demo-reunion-alvaro-hernan.md` documenta el guion verificable para presentar Maestro de Agenda y flujo ambulatorio, cuentas por rol, evidencia local, límites honestos y propuesta de piloto.
-- **Seed ambulatorio E2E (2026-08-31):** `bun run seed --clean` reconstruye también `availability_schedule`, `availability_slot` y `schedule_exception` (ya no deja parrillas sobrevivientes de ejecuciones anteriores). Publica seis agendas de especialistas en una sede del Complejo Guillermo Kaelin durante seis semanas, con turnos 07:00–12:00 y 13:00–21:00, y materializa un día operativo enlazado cita↔cupo con pacientes programados, confirmados, admitidos en sala, con atención en curso, atendidos, ausentes y cancelados. Los pacientes conservan además historias longitudinales con diagnósticos, observaciones, procedimientos, medicamentos, documentos, órdenes, resultados, consentimientos, IHCE, RIPS y facturación para demostrar el circuito completo.
+- **Seed ambulatorio E2E (2026-08-31):** `bun run seed --clean` reconstruye también `availability_schedule`, `availability_slot` y `schedule_exception` (ya no deja parrillas sobrevivientes de ejecuciones anteriores). Publica seis agendas de especialistas en una sede del Complejo Guillermo Kaelin durante seis semanas, con turnos 07:00–12:00 y 13:00–21:00, y materializa un día operativo enlazado cita↔cupo con pacientes programados, confirmados, admitidos en sala, con atención en curso, atendidos, ausentes y cancelados. Los pacientes conservan además historias longitudinales con diagnósticos, observaciones, procedimientos, medicamentos, documentos, órdenes, resultados, consentimientos, IHCE y facturación para demostrar el circuito completo.
 
 - **Seed local (2026-08-28):** la sincronización de catálogos SISPRO precarga los registros existentes por tabla e inserta nuevos registros en lotes de 200. Esto permite reconstruir una base SQLite vacía sin ejecutar una consulta por cada uno de los cientos de miles de códigos de referencia.
 - **Maestro de Agenda (2026-08-28):** tablas `availability_schedule` (con `time_blocks_json`: uno o varios turnos por día, p. ej. mañana y tarde), `availability_slot` y `schedule_exception` en `packages/db/src/schema/scheduling.ts`. Dos roles acotados: **`scheduling_admin` ("Maestro de Agenda")** solo tiene `scheduling.read` + `scheduling.manage` — administra parrillas, cupos y bloqueos, y el calendario maestro le oculta el nombre del paciente porque no tiene `patients.read`; **`reception` ("Admisión")** tiene `patients.read`, `patients.write` y `scheduling.read` — identifica al paciente y agenda, pero no abre ni consulta atenciones. Las rutas se reparten en consecuencia: `/agenda/maestro` (+`disponibilidad` y `bloqueos`) exigen `scheduling.*`, mientras `/agenda/agendar`, `/agenda/admision` y `/agenda/confirmacion` exigen `patients.*`. `/chat`, `/consents`, `/data-disclosures` y `/patient-requests` pasaron a exigir permiso clínico-documental para que Admisión no los vea. Rutas web bajo `/agenda/`: `maestro` (calendario semana/día con popover de detalle), `disponibilidad` y `bloqueos` (solo `scheduling.manage`; rediseñada como consola visual: filtros sede/profesional/especialidad + navegación semana/mes, rejilla horaria `BlockCalendar` (`-components/block-calendar.tsx`) con franjas verdes de cupos libres —contiguos fusionados—, tarjetas azules de citas y tramas rojas de bloqueos vigentes, selección del periodo **arrastrando sobre la rejilla** (snap de 15 min, seguimiento en `window` para no perder el arrastre al salir de la columna), panel lateral con tipo, alcance (profesional o toda la sede), fecha/horas sincronizadas con el trazo, motivo, repetición semanal —crea una excepción por ocurrencia y agrega el impacto de todas con `useQueries`—, aviso de impacto con diálogo de citas afectadas y `RescheduleDialog` por cita, y la decisión explícita «reubicar antes de bloquear» (bloquea el envío) vs «cancelar y notificar»; nada se escribe hasta el `ConfirmDialog` de revisión. La tabla «Bloqueos registrados» lista estado/fecha/horario/motivo/alcance/impacto con detalle y liberación; `BlockMonthGrid` da la vista mensual de densidad y baja a la semana al hacer clic), y el flujo de Admisión en 3 pasos: `agendar/` (buscador de pacientes) → `agendar/$patientId` (ficha del paciente, filtros sede→especialidad→profesional, tira de días y calendario mensual con cupos, horarios del día, barra inferior con la selección y modal de revisión) → `confirmacion/$appointmentId` (comprobante imprimible en PDF vía `window.print()`; el cromo de la app se oculta con `data-print-hidden`). La consola `/agenda/admision` (agenda del día) filtra por sede, profesional y especialidad, muestra contadores por estado, una tira de días con el total de citas y un timeline que combina las citas con los cupos libres (`+ Agendar cita`) y los bloqueos; al seleccionar una cita, el panel lateral ofrece solo las acciones válidas para su estado (confirmar, registrar llegada, iniciar/ver atención, marcar atendida, reprogramar, inasistencia y cancelar). `appointmentCountsByDay` alimenta la tira de días. El drawer `AppointmentHistoryDrawer` muestra el historial de citas del paciente y la atención (`encounter`) asociada a cada una. Usuario de prueba `scheduling@ibt-his.local`. Las acciones destructivas (eliminar parrilla, liberar bloqueo) pasan por `ConfirmDialog` (`apps/web/src/components/confirm-dialog.tsx`), que muestra el impacto concreto antes de ejecutar.
@@ -80,12 +80,11 @@ const mutation = useMutation({ ...orpc.patients.create.mutationOptions(), onSucc
 - `incapacityCertificates` — create/list
 - `attachments` — binary_object (create) + attachment_link (create/list)
 - `auditEvents` — create/list con filtros
-- `ripsExports` — create/list/get/update/delete + `generatePayload` + `validatePayload` (reglas RVG/RVC). `update` permite corregir pagador, periodo, operación y datos de factura/nota; no editable en estado `sent`.
 - `ihceBundles` — create/list
 - `facilities` — organizations, sites, serviceUnits, practitioners. Los listados de sedes y unidades aplican filtros de búsqueda además del alcance por organización/sede.
 - `admin` — gestión de usuarios (Better Auth admin plugin), vínculos cuenta↔profesional (`getPractitionerAccess`, `linkPractitionerUser`, `unlinkPractitionerUser`), roles clínicos (`listClinicalRoles`, `assignClinicalRole`, `removeClinicalRole`), guard anti-softlock del último admin (`ensureNotLastActiveAdmin`).
 - `security` — `getMyAccess` (permisos clínicos vigentes, roles, flags MFA, `practitionerId` para UI)
-- `ripsReference` — catálogos SISPRO (list tables/entries, sync). `listEntries` filtra por tabla y agrupa la búsqueda por código/nombre.
+- `peruReference` — padrones peruanos (UBIGEO, CPMS, CIE-10, ATC/DCI, países) en **solo lectura**: `listCatalogs` y `listEntries`. No hay `create` ni `sync` expuestos, y hay una prueba que falla si alguien los añade — un padrón no se edita desde la aplicación. La carga es `bun run sync-peru-catalogs`, desde ficheros versionados con sha256, sin red.
 - `scheduling` — **Maestro de Agenda** (disponibilidad médica). Parrillas: `previewSchedule` (cálculo puro, sin escribir), `createSchedule` (**exige servicio y especialidad**: una parrilla sin ellos sería invisible para el filtro de Admisión; materializa slots en lotes de 200, saltando solapes y marcando `blocked` los que caen en una excepción vigente), `listSchedules` (con conteo de slots generados/agendados), `updateSchedule`, `deleteSchedule` (bloqueado si hay slots `booked`). Slots: `listSlots` (calendario maestro; el nombre del paciente y el motivo solo se devuelven si el actor tiene `patients.read`), `searchAvailability` (cupos libres para Admisión, sin PHI), `bookSlot` (inserta la cita y **luego** reclama el cupo con `status = 'available'` en la misma transacción — reserva optimista anti doble-agendamiento), `releaseSlot`. Excepciones: `previewExceptionImpact` (citas y cupos afectados), `createException` (`CONFLICT` si hay citas programadas y no se confirma la cancelación masiva), `listExceptions`, `releaseException`. Catálogo operativo `listSpecialties`. Para Admisión: `dayAvailability` (rejilla completa del día: los cupos ocupados, bloqueados o vencidos se devuelven marcados como no reservables, sin PHI), `availabilityCalendar` (cupos libres por día), `listAvailablePractitioners` (profesionales con cupos y su conteo), `getBookingReceipt` (comprobante) y `dailyWorklist` (agenda del día con contadores por estado). Para la consola `/appointments`: **`agendaBoard`** (citas enriquecidas + cupos libres + bloqueos + contadores **por rango**, con multi-profesional y búsqueda libre; `dailyWorklist` solo resuelve un día y `appointments.list` no trae nombres, lo que obligaría a N+1), **`agendaPractitioners`** (catálogo del multi-select: especialidad, consultorio, modalidad y disponibilidad derivadas de `availability_slot`, que es donde viven esos datos — `practitioner_role` no los modela) y **`appointmentHistory`** (traza de una cita bajo `patients.read` + alcance de paciente; `auditEvents.list` exige `audit.read`, que Admisión no tiene). **`bookOverbooking`** (sobrecupo: exige `scheduling.manage` además del alcance de paciente/sede, respeta `assertNotInThePast` y `assertPatientHasNoOverlap` —nunca duplica al mismo paciente— pero sí salta la capacidad de la parrilla; devuelve cuántas citas del profesional se cruzan y audita `scheduling.appointment.overbook`). `agendaBoard` devuelve además `updatedAt` por cita para detectar ediciones concurrentes. Trazabilidad: `bookSlot` y `startEncounter` emiten un segundo evento de auditoría con `entityId = appointmentId` (el primero apunta al cupo/atención) y `appointments.cancel` — que antes no auditaba — registra `scheduling.appointment.cancel`. Ciclo de vida de la cita: `setAppointmentStatus` (`scheduled → confirmed → arrived → completed`, más `no-show` solo desde `scheduled`/`confirmed`; transiciones validadas en `APPOINTMENT_TRANSITIONS`, y el error de transición usa `appointmentStatusLabel` para no filtrar los códigos en inglés al usuario. El panel de `/agenda/admision` oculta «Marcar no asistió» en `arrived`, donde la única transición válida es `completed`), `rescheduleAppointment` (libera el cupo anterior y reclama el nuevo en una transacción; la UI exige motivo, muestra la comparativa actual↔nueva y advierte si cambia el profesional) y `startEncounter` (crea el `encounter` y llena `appointment.encounter_id`, pasando la cita a `arrived`). Reglas de negocio compartidas: `bookableRangeStart` (las búsquedas de Admisión nunca ofrecen cupos cuya hora ya pasó, aunque sigan `available` en la tabla), `assertNotInThePast` y `assertPatientHasNoOverlap` (una sola cita activa por paciente en horarios que se cruzan), aplicadas en `bookSlot` y en la reprogramación. **`appointments.cancel` libera el cupo** además de cancelar la cita. Lógica pura y testeada en `packages/api/src/scheduling/slot-generation.ts` (`buildSlotPlan` itera los bloques de jornada, rechaza solapes entre turnos y respeta las pausas intermedias).
 - `bootstrap` — público: `status` + `createFirstAdmin` (solo cuando no existe ningún usuario; sincroniza RBAC y crea el primer admin con rol `security_admin`). Registro público de Better Auth deshabilitado (`disableSignUp: true`); `/login` consulta `bootstrap.status` para mostrar "Crear primer administrador".
 - `billingItems` — items de facturación por pagador y servicio clínico (list/create/update/delete)
@@ -119,8 +118,8 @@ encontrable. Ninguno es nuevo salvo los dos primeros.
 
 - `apps/server/src/chat.ts` expone `POST /api/chat` con autenticación Better Auth, valida mensajes `UIMessage`, usa `streamText` + `toUIMessageStreamResponse` con tools mixtas (server tools con `execute` + UI tools sin `execute`: `pick_date`, `pick_practitioner`, `pick_encounter`; el cliente usa `addToolOutput` + `sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls`). Headers anti-buffering (`Content-Encoding: none`, `X-Accel-Buffering: no`); `idleTimeout: 120` en Bun para streams largos.
 - El cliente solo envía `selectedPatientId`; el servidor construye el contexto clínico desde la DB (demografía, alergias activas, medicamentos, atenciones recientes, hasta 10 documentos adjuntos). No se confía en contexto clínico enviado por el navegador.
-- Herramientas en `packages/api/src/ai/agent.ts`: búsqueda/consulta de pacientes, atenciones, diagnósticos, alergias, observaciones, medicamentos, procedimientos, atención activa, profesionales, catálogos RIPS/SISPRO, timeline clínico, revisión de seguridad clínica, documentos clínicos, órdenes de servicio/resultados, interconsultas, incapacidades, consentimientos, anexos y documentos de paciente (`list_patient_documents`, `get_patient_document_summary`, `get_patient_document_text`). Escrituras disponibles: prescripciones, diagnósticos, observaciones/signos vitales, procedimientos CUPS, órdenes de servicio, interconsultas, incapacidades y borradores de documentos clínicos (nunca firmados automáticamente).
-- **RBAC en chat (Issue #2):** `POST /api/chat` exige `patients.read` + `requirePatientAccess(read)` vía `requireHonoChatAccess`. El contexto de sistema se filtra por permiso del actor. Cada herramienta pasa por `assertChatToolAuthorized` (`packages/api/src/ai/chat-tool-auth.ts`) antes de ejecutar; con `encounterId` se resuelve en DB y exige pertenecer al paciente seleccionado (anti-BOLA en capa auth). Catálogos RIPS en chat requieren `rips.read`. Herramientas envueltas con observabilidad (`started/completed/failed`); denegaciones persisten vía `recordAuditEventSafe` con `entityType: ai_chat_tool`; los resultados nunca exponen `NOT_FOUND` (devuelven `Access denied.` en denegaciones).
+- Herramientas en `packages/api/src/ai/agent.ts`: búsqueda/consulta de pacientes, atenciones, diagnósticos, alergias, observaciones, medicamentos, procedimientos, atención activa, profesionales, padrones peruanos, timeline clínico, revisión de seguridad clínica, documentos clínicos, órdenes de servicio/resultados, interconsultas, incapacidades, consentimientos, anexos y documentos de paciente (`list_patient_documents`, `get_patient_document_summary`, `get_patient_document_text`). Escrituras disponibles: prescripciones, diagnósticos, observaciones/signos vitales, procedimientos, órdenes de servicio, interconsultas, incapacidades y borradores de documentos clínicos (nunca firmados automáticamente). Los procedimientos se codifican en **CPMS**.
+- **RBAC en chat (Issue #2):** `POST /api/chat` exige `patients.read` + `requirePatientAccess(read)` vía `requireHonoChatAccess`. El contexto de sistema se filtra por permiso del actor. Cada herramienta pasa por `assertChatToolAuthorized` (`packages/api/src/ai/chat-tool-auth.ts`) antes de ejecutar; con `encounterId` se resuelve en DB y exige pertenecer al paciente seleccionado (anti-BOLA en capa auth). Los padrones peruanos en chat son de solo lectura. Herramientas envueltas con observabilidad (`started/completed/failed`); denegaciones persisten vía `recordAuditEventSafe` con `entityType: ai_chat_tool`; los resultados nunca exponen `NOT_FOUND` (devuelven `Access denied.` en denegaciones).
 
 ### Seguridad clínica — RBAC, auditoría e integridad (Issues #2 y #3, completados)
 
@@ -128,19 +127,19 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 
 **Qué falta**: `docs/governance/pendientes-mvp.md` es el inventario único de lo pendiente. Separa lo que se desbloquea con una fuente oficial o una firma (padrón INEI, códigos MINSA/SUSALUD, aval farmacéutico del catálogo de interacciones) de lo que se desbloquea escribiendo código. Antes de dar por hecho que algo falta —o que ya está— consúltalo ahí en vez de deducirlo.
 
-- **Matriz RBAC:** `packages/api/src/security/permissions.ts` define `PERMISSIONS`, roles `CLINICAL_ROLES` (`physician`, `nurse`, `reception`, `billing`, `auditor`, `security_admin`, `patient_portal`, `support`), `ROLE_PERMISSION_MATRIX`, `ALL_PERMISSIONS` y helpers (`roleHasPermission`, `roleHasPermissionCode`, `isClinicalRole`, `isPermission`). Permiso adicional `rips.sync` (security_admin, billing) para sincronizar catálogos SISPRO.
+- **Matriz RBAC:** `packages/api/src/security/permissions.ts` define `PERMISSIONS`, roles `CLINICAL_ROLES` (`physician`, `nurse`, `reception`, `billing`, `auditor`, `security_admin`, `patient_portal`, `support`), `ROLE_PERMISSION_MATRIX`, `ALL_PERMISSIONS` y helpers (`roleHasPermission`, `roleHasPermissionCode`, `isClinicalRole`, `isPermission`). Los permisos `rips.read`, `rips.sync` y `rips.export` se retiraron con el módulo: quedan **28**. Con ellos se fue el único permiso que exigía 2FA a cualquiera que lo tuviera.
 - **Sync RBAC:** `packages/api/src/security/rbac-sync.ts` + CLI `bun run sync-rbac` (también al inicio de `bun run seed`). Upsert idempotente de `permission`, `clinical_role`, `role_permission` (soporta IDs legacy por `code` sin perder grants). Tablas en `packages/db/src/schema/clinical.ts`. Better Auth admin usa permisos propios del plugin, distintos de los códigos clínicos.
 - **Contexto de acceso:** `packages/api/src/security/access-context.ts` resuelve `ActorAccessContext` por request con un único reloj `at`: roles vigentes (`user_clinical_role`), permisos solo de roles activos, alcance de sedes (`site_id` null → organization-wide; sin asignaciones → `{ kind: "sites", siteIds: [] }`), `organizationId` (fail-closed si hay sedes de varias orgs), `practitionerId` (`user_practitioner_link`), impersonación, `hashedIp`, `userAgent`, `accessChannel` (`orpc`, `hono`, `ai-chat`, `upload`, `download`, `pdf-autofill`, `openapi`). `resolveClientIpFromHeaders` solo lee cabeceras cuando `trustProxy` es true; Hono sin proxy usa `resolveClientIpForHono` (IP de conexión).
 - **Autorización:** `packages/api/src/security/authorize.ts` (`requirePermission`, `requireAnyPermission`, `requirePatientAccess`, `requireEncounterAccess`, `requireSiteAccess`, `requireAdminPermission`, `requirePatientListScope`, `requireEntityListScope`). Sin sesión → `UNAUTHORIZED`; sin permiso/sede fuera de alcance/PHI sin rol clínico activo → `FORBIDDEN` con mensaje genérico `Access denied.`; paciente/atención inexistente → `NOT_FOUND` (anti-enumeración). `requirePatientAccess` aplica alcance horizontal por sedes de atención/citas (`patient-horizontal-scope.ts`); org-wide solo autoriza sedes de la misma organización; `patient_portal` solo titular (pendiente endpoint). `sign` exige `patients.read` + `clinical_documents.sign` (+ `encounters.read/write` y sede en la vía encuentro).
-- **Procedimientos:** `packages/api/src/security/procedures.ts` (`permissionProcedure`, `adminProcedure`, `patientScopedProcedure`, `encounterScopedProcedure`, `siteScopedProcedure`; middleware después de `.input()`). Enforcement en todos los routers PHI/admin/RIPS/IHCE/consents y en los no-P0: `patient-identifiers`, `patient-contacts`, `coverage`, `appointments`, `billing-items`, `encounter-participants`, `incapacity-certificates`, `interconsultations`, `patient-copy-requests`, `retention-records`. Listados PHI exigen `patientId`/`encounterId` (`BAD_REQUEST` si faltan); `encounters.list` exige `siteId` o `patientId`.
+- **Procedimientos:** `packages/api/src/security/procedures.ts` (`permissionProcedure`, `adminProcedure`, `patientScopedProcedure`, `encounterScopedProcedure`, `siteScopedProcedure`; middleware después de `.input()`). Enforcement en todos los routers PHI/admin/IHCE/consents y en los no-P0: `patient-identifiers`, `patient-contacts`, `coverage`, `appointments`, `billing-items`, `encounter-participants`, `incapacity-certificates`, `interconsultations`, `patient-copy-requests`, `retention-records`. Listados PHI exigen `patientId`/`encounterId` (`BAD_REQUEST` si faltan); `encounters.list` exige `siteId` o `patientId`.
 - **Auditoría:** `packages/api/src/security/audit.ts` — `recordAuditEvent` persiste en `audit_event` con cadena inmutable (`sequenceNumber`, `previousHashSha256`, `chainHashSha256`; reintenta en conflicto de secuencia reconstruyendo desde el tail; `verifyAuditChain`). `recordAuditEventSafe` / `recordAuthorizationDenied` / `recordAuthorizationSuccess` no bloquean el request si falla el insert. Denegaciones `FORBIDDEN` auditan con `reasonCode`; los scoped middleware auditan éxito automáticamente — **no duplicar** con `recordAuthorizationSuccess` en handlers. `audit-events.create` (legacy) no acepta `userId`/`channel`/`ipHash`/`occurredAt` del cliente.
 - **Endpoints Hono PHI:** `apps/server/src/security/hono-security.ts` reutiliza el contexto y mapea `ORPCError` → HTTP. Chat exige `selectedPatientId` (400 si falta); upload `patients.write` + `requirePatientAccess(write)`; download solo `attachments.download` (autoriza por `documentId` antes de revelar existencia; 404 unificado — `patients.read` no sustituye descarga binaria); PDF autofill `patients.write` con 422 genérico.
-- **MFA:** Better Auth `twoFactor()` + tabla `two_factor`. `packages/api/src/security/mfa-policy.ts`: MFA por rol = admin o `security_admin`/`auditor`/`support` activos; `PRIVILEGED_PERMISSIONS_REQUIRING_MFA` (`rips.export`, `support.impersonate`) exige 2FA para **cualquier** titular (p. ej. `billing` + `generatePayload` requiere 2FA); `ihce.export` solo para actores con MFA por rol (physician puede crear bundles sin 2FA). `requireMfaForPrivilegedAction` → `FORBIDDEN` genérico + auditoría `mfa_required`.
+- **MFA:** Better Auth `twoFactor()` + tabla `two_factor`. `packages/api/src/security/mfa-policy.ts`: MFA por rol = admin o `security_admin`/`auditor`/`support` activos; `PRIVILEGED_PERMISSIONS_REQUIRING_MFA` contiene hoy **solo** `support.impersonate` y exige 2FA para cualquier titular; `rips.export` estaba ahí y se fue con el módulo, **no se sustituye por otro permiso a la ligera**; `ihce.export` solo para actores con MFA por rol (physician puede crear bundles sin 2FA). `requireMfaForPrivilegedAction` → `FORBIDDEN` genérico + auditoría `mfa_required`.
 - **Impersonación:** `admin.impersonateUser` exige `support.impersonate` + MFA, audita inicio/fin (`packages/api/src/security/impersonation.ts`); `stopImpersonating` no exige el permiso al usuario impersonado; banner `ImpersonationBanner` en web.
-- **UI:** hook `useMyAccess` (staleTime 60s, refetch al foco), guards `routeAccessBeforeLoad` (listados + detalle), sidebar/nav con skeleton mientras carga, toasts `FORBIDDEN` suprimibles (`query.meta.suppressAccessDeniedToast`), botones condicionados (paciente, RIPS con `rips.export`, admin con `support.impersonate`), enrolamiento TOTP en `/settings/security` (modal QR) y verificación en `/2fa`. **Caveat:** la UI solo oculta acciones; la autorización real vive en oRPC/Hono. Dashboard permission-aware (queries clínicas con `enabled` según `getMyAccess`).
+- **UI:** hook `useMyAccess` (staleTime 60s, refetch al foco), guards `routeAccessBeforeLoad` (listados + detalle), sidebar/nav con skeleton mientras carga, toasts `FORBIDDEN` suprimibles (`query.meta.suppressAccessDeniedToast`), botones condicionados (paciente, admin con `support.impersonate`), enrolamiento TOTP en `/settings/security` (modal QR) y verificación en `/2fa`. **Caveat:** la UI solo oculta acciones; la autorización real vive en oRPC/Hono. Dashboard permission-aware (queries clínicas con `enabled` según `getMyAccess`).
 - **Vínculos cuenta↔profesional:** UI en detalle de profesional (card "Cuenta y acceso": SearchSelect de usuarios, roles clínicos con alcance) y columna "Profesional" en `/admin/users`. `security.getMyAccess` expone `practitionerId`; la corrección de documentos usa el `practitionerId` real como `authorPractitionerId`.
 - **Integridad clínica (Issue #3):** política documental (`clinical-document-policy.ts`: `draft/signed/corrected/voided/archived`); firma con no repudio (`signedIpHash`, `signedUserAgent`, `signatureHashSha256`, `signatureMetadataJson`; `verifyClinicalDocumentSignature`); correcciones inmutables (`supersedesVersionId`, versión anterior `isCurrent=false`); anulación (`voidedAt`/`voidedByUserId`/`voidReason`) vs eliminación física en transacción; índice electrónico del expediente (`clinical-record-index.ts`, 12+ fuentes, endpoint `patients.getClinicalRecordIndex`); solicitudes de copia con evidencia de entrega (`exportHashSha256`, `deliveryEvidenceJson`); retención con 9 clases (`retention.ts`) y `legal_hold`; UI con badges/acciones condicionales por estado.
-- **Pendiente:** portal paciente con endpoints titular dedicados; enforcement en routers no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, `rips-reference`, etc.).
+- **Pendiente:** portal paciente con endpoints titular dedicados; enforcement en routers no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, etc.).
 
 ### Pendiente (post-auditoría)
 
@@ -155,9 +154,8 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 
 ## Notas operativas persistentes
 
-- **Migraciones:** nunca crear SQL a mano — `cd packages/db && bun run db:generate` tras cambiar `packages/db/src/schema/` y aplicar con `bun run db:migrate`. El baseline vigente es `0000_neat_terrax.sql` (regenerado desde el schema actual; reemplaza el historial incremental). Si una base local creada con `db:push` falla por el índice antiguo de `rips_export_encounter`, ejecutar `DROP INDEX IF EXISTS ree_export_encounter_unique_idx`.
-- **RIPS-FEV:** el generador (`packages/api/src/services/rips-generator.ts`) no inventa datos — falla antes de persistir con `RipsGenerationError` y issues accionables (`path`/`field`/mensaje/valor) que la UI renderiza como links a la atención/pestaña/registro. Valores monetarios en centavos con `bigint`; consultas se generan desde procedimientos CUPS de consulta (87/89) sin duplicarse; profesional desde `performer_id`/`prescriber_id`/`requested_by` con fallback a participantes; `billing_item` filtrado por pagador y cobertura vigente. Operaciones explícitas (`FEV_RIPS`, `NC_PARCIAL`, `ND`, `NOTA_AJUSTE_RIPS`, `RIPS_SIN_FACTURA`, `CAPITA_PERIODO`, `CAPITA_FINAL`) con normalización `tipoNota` (`NC`/`ND`/`NA`/`RS`). Periodo de día completo UTC (`rips-period.ts`; el form usa parse con día local del navegador). `rips_export_encounter` traza cada servicio generado. Preflight (`rips-preflight-validator.ts`) valida por capas RVG01/RVG03/RVG07/RVG12/RVG13, T01-T02, RVC01-RVC07, RVC20-RVC30 contra catálogos SISPRO. `numUsers === 0` → toast de advertencia. Skill operativa: `.agents/skills/rips-generation-validation` (lineamientos MinSalud FEV-RIPS v3.2).
-- **Encuentros documentales:** `encounter_type: documentary` para actualización de datos sin impacto administrativo — excluidos de RIPS (generator filtra solo `clinical`) y `billingItems`/`ihceBundles` rechazan crear contra ellos. Banner "Documental / no facturable" en el detalle.
+- **Migraciones:** por norma no se escribe SQL a mano — `cd packages/db && bun run db:generate` tras cambiar `packages/db/src/schema/` y aplicar con `bun run db:migrate`. **La excepción son las retiradas** (`0028_peru_canon`, `0029_peru_canon_identificadores`): un `DROP COLUMN` generado hace desaparecer el dato, y R—07 exige copiarlo antes a su tabla de legado. Esas dos van escritas a mano, con su snapshot derivado del anterior, y lo dicen en su cabecera. El baseline vigente es `0000_neat_terrax.sql` (regenerado desde el schema actual; reemplaza el historial incremental). 
+- **Encuentros documentales:** `encounter_type: documentary` para actualización de datos sin impacto administrativo — `billingItems`/`ihceBundles` rechazan crear contra ellos. Banner "Documental / no facturable" en el detalle.
 - **PDF autofill de pacientes:** `POST /api/patients/extract-from-pdf` (unpdf + salida estructurada conservadora). El servidor siempre re-busca el municipio en el texto crudo del PDF (líneas con palabras de ubicación primero; ~1124 municipios; nombres compuestos consecutivos) con prioridad sobre lo que envía el modelo (evita confundir apellidos como "Medina" con municipios); país default Colombia (`170`). No crea el paciente automáticamente.
 - **Documentos de paciente:** tabla `patient_document`; storage `packages/api/src/services/storage.ts` (`S3StorageService`, `forcePathStyle: true`, validación MIME/tamaño); upload `POST /api/patient-documents/upload` (multipart, resumen IA no bloqueante via `queueMicrotask`); download `GET /api/patient-documents/:documentId/download`. Extracción PDF con `unpdf`: `getDocumentProxy(new Uint8Array(bytes))`, normalizar MIME con parámetros, destruir `PDFDocumentProxy` tras `extractText`, persistir `pdfTotalPages`.
 - **UX convenciones:** confirmaciones de eliminación en dos pasos con timeout (nunca `confirm()` bloqueante); tabs de detalle persistidos en URL con schema Zod (`?tab=`); etiquetas legibles en español via maps locales (nunca códigos crudos de tipo documento/sexo/zona); `SearchSelect` con búsqueda debounced para toda entidad de catálogo; `invalidateQueries()` en vez de `refetch()` tras mutaciones.
@@ -177,12 +175,11 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 - `/medication-orders`, `/service-requests`, `/interconsultations` (+ detalle), `/incapacity-certificates` (+ detalle)
 - `/attachments` (+ `/$attachmentId`) — Anexos con entidad vinculada e hipervínculos
 - `/audit-events` — Bitácora de auditoría
-- `/rips-exports` (+ `/$exportId`) — Generación/validación RIPS con panel de errores accionables
-- `/regulatory-tasks` — Dashboard de cumplimiento con métricas y alertas SLA (permission-aware: cada sección/métrica se oculta sin el permiso de lectura correspondiente — `clinical_documents.read`, `rips.read`, `ihce.read`, `clinical_records.read` — en vez de mostrar access denied)
+- `/regulatory-tasks` — Dashboard de cumplimiento con métricas y alertas SLA (permission-aware: cada sección/métrica se oculta sin el permiso de lectura correspondiente — `clinical_documents.read`, `ihce.read`, `clinical_records.read` — en vez de mostrar access denied)
 - `/ihce-bundles` (+ `/$bundleId`)
 - `/facilities/{organizations,sites,service-units,practitioners}` (+ detalles; profesional incluye card "Cuenta y acceso")
 - `/admin/users` — Gestión de usuarios (maneja 403/500 sin permisos)
-- `/catalogs`, `/catalogs/$tableName` — Catálogos RIPS con sync inline
+- `/catalogs`, `/catalogs/$catalogCode` — Padrones peruanos, **solo lectura**: no hay sync desde la aplicación
 - `/data-disclosures`, `/patient-requests` (demo en memoria con `PatientRequestsContext`), `/retention-records` (selector de entidad + alcance obligatorio)
 - `/settings/security`, `/2fa` — Enrolamiento y verificación TOTP
 - `/login` — Login con bootstrap de primer admin y, en dev, botones de acceso rápido con las cuentas test por rol (`physician@ibt-his.local` etc., contraseña `IbtHis2026!`)
@@ -201,10 +198,9 @@ Gobernanza: `docs/governance/security-rbac-matrix.md`, `docs/governance/risk-reg
 
 ### Características del seed
 
-- **Sincronización RIPS obligatoria**: ejecuta `ripsReference.syncAll()` antes de crear datos. **Ningún código RIPS está hardcodeado**; todo se resuelve contra la DB post-sync. El sync (`rips-sync.ts`) además de las 34 tablas del feed `GetEstado` sincroniza `TipoIdPISIS` y `ModalidadAtencion` (obligatorios para RVC01/validación pero ausentes del feed) vía URLs directas `TablasReferencia` (`SISPRO_EXTRA_TABLES`, ids 901/902).
-- **Seed user con RBAC**: tras `syncRbacMatrix` el seed asigna al seed user (`seed-user-001`) los roles `security_admin` + `physician` + `billing` (en `user_clinical_role`) y `twoFactorEnabled: true` (DB y sesión sintética). Sin esto los router clients fallan `permissionProcedure` (p. ej. `rips.sync` en syncAll) y `requireMfaForPrivilegedAction` (p. ej. `ihce.export`, `rips.export`).
+- **Seed user con RBAC**: tras `syncRbacMatrix` el seed asigna al seed user (`seed-user-001`) los roles `security_admin` + `physician` + `billing` (en `user_clinical_role`) y `twoFactorEnabled: true` (DB y sesión sintética). Sin esto los router clients fallan `permissionProcedure` y `requireMfaForPrivilegedAction` (p. ej. `ihce.export`).
 - **Usuarios test por rol**: `createRoleTestUsers()` crea una cuenta loginable por cada rol clínico (`physician@ibt-his.local`, `nurse@`, `reception@`, `billing@`, `auditor@`, `security-admin@`, `support@`, `patient-portal@ibt-his.local`, contraseña `IbtHis2026!`) con su `user_clinical_role` org-wide y cuenta credential (`providerId: credential`). En dev, `/login` muestra botones de acceso rápido por rol (`DevQuickLogin` en `login.tsx`, solo `import.meta.env.DEV`).
-- 10 pacientes con narrativas realistas (diabetes, asma, prenatal, EPOC, pediatría, ortopedia, salud mental, cardiología, dermatología, gastroenterología) y cobertura completa: appointments, encounters, diagnósticos, signos vitales, procedimientos, prescripciones, administraciones, documentos, consentimientos, divulgaciones, órdenes/resultados, interconsultas, incapacidades, anexos, bundles IHCE/RDA, contactos, identificadores, coberturas y exports RIPS.
+- 10 pacientes con narrativas realistas (diabetes, asma, prenatal, EPOC, pediatría, ortopedia, salud mental, cardiología, dermatología, gastroenterología) y cobertura completa: appointments, encounters, diagnósticos, signos vitales, procedimientos, prescripciones, administraciones, documentos, consentimientos, divulgaciones, órdenes/resultados, interconsultas, incapacidades, anexos, paquetes IHCE, contactos, identificadores y coberturas.
 - Infraestructura base: organización, dos sedes, unidades de servicio, 20 profesionales, pagadores reales desde `CodigoEAPByNit`, vínculo seed user ↔ profesional principal.
 - Entidades con router pasan por `createRouterClient(appRouter, { context })`; tablas administrativas sin router se crean por Drizzle manteniendo FKs.
 
@@ -216,7 +212,7 @@ bun run seed               # Seed (incluye sync RBAC al inicio)
 bun run seed -- --clean    # Sobrescribir datos previos
 ```
 
-> El seed carga `--env-file apps/server/.env` (requiere `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGIN`) y se ejecuta desde `packages/api` para que el `DATABASE_URL` relativo resuelva. Si falla con "Failed query", detén el servidor de dev (conflicto de escritura SQLite). Detecta datos previos por `reps_code` y sugiere `--clean`.
+> El seed carga `--env-file apps/server/.env` (requiere `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGIN`) y se ejecuta desde `packages/api` para que el `DATABASE_URL` relativo resuelva. Si falla con "Failed query", detén el servidor de dev (conflicto de escritura SQLite). Detecta datos previos por el nombre de la organización demo y sugiere `--clean`.
 
 ### Validación de repo
 
@@ -316,6 +312,36 @@ Menú por rol: médico **13** rutas (eran 35), enfermería 9, Admisión 8, Maest
 de Agenda 5. Auditoría y soporte lo siguen viendo todo, y no por descuido: para
 ellos **la amplitud es el oficio**.
 
+### El rol de farmacia (2026-09-09)
+
+**`pharmacy.dispense`** y el rol `pharmacy`. Dispensar lo guardaba
+`clinical_records.write` —que tienen médico y enfermería—, así que **quien
+recetaba podía despachar lo recetado**. No lo tiene nadie más.
+
+Dos cosas que conviene saber antes de tocar `medicationDispenses`:
+
+- **`dispensedBy` y `returnedBy` ya no se aceptan del cliente.** Salen del
+  vínculo usuario→profesional, como la agenda. Un identificador que decide quién
+  eres convierte la firma de un acto en un campo de formulario.
+- **`dispense` pide `requireEncounterAccess(..., "read")`, no `"write"`.** No es
+  un aflojamiento: lo que autoriza la entrega es `pharmacy.dispense`, y exigir
+  escritura de episodio obligaría a darle a farmacia permiso para corregir la
+  atención de otro. El alcance por sede y por paciente se comprueba igual.
+
+**Y el alcance de farmacia no es su autoría, es la cola.** «Lo mío» se acota por
+huella de autoría, y farmacia no firma nada: con la regla del clínico, sus dos
+pantallas se abrían **vacías** con todas las cifras en verde. Sin filtrar,
+Prescripciones le contesta lo que nadie ha despachado en sus sedes
+(`pendingDispenseCondition`), y una receta sale de la cola sola al entregarse.
+
+> **Lección, y vale para los roles que faltan:** un rol nuevo no está probado
+> hasta que se abre la aplicación con su cuenta. Una lista vacía no da error —
+> parece que no hay trabajo.
+
+Cuenta: `pharmacy@ibt-his.local`, ligada a un químico farmacéutico sembrado
+**aparte** de `practitionerData`: esa lista rota como participante de las
+atenciones y titular de parrillas, y farmacia no atiende consulta.
+
 ### Cuentas de médico con agenda propia
 
 `morales@ibt-his.local` (Psiquiatría) y `vargas@ibt-his.local` (Ginecología).
@@ -330,6 +356,135 @@ silencio a un profesional sin parrilla, que es como nació el defecto— y
 ---
 
 ## Cambios recientes
+
+### 2026-09-09 — Cuatro conceptos que compartían una columna
+
+Profesión, especialidad, rol y UPSS eran, en la práctica, lo mismo: cadenas de
+texto libre en cualquier campo que quedara a mano.
+
+- **`SPECIALTIES` era un array de dieciocho entradas dentro de un módulo de
+  agenda.** Sin fuente, sin versión, sin estado de revisión, y mezclando tres
+  ejes: especialidades reales, **profesiones** (`ENFERM`, `PSICOL`, `NUTRIC`,
+  `FISIOT`, `ODONTO`) y una **UPSS** (`URGENC` —que además es el término
+  colombiano; en Perú es *emergencia*—). Ahora es
+  `config/master-data/specialties.v0.yaml`, 21 entradas, cada una declarando a
+  qué profesión pertenece (`GAP-ESP-001`).
+- **`practitioner_role.role_code` guardaba «Cardiología» para unos y «Farmacia»
+  para otros.** Una especialidad y un servicio, ninguno de los dos un rol. Con
+  tres conceptos en una columna no se puede consultar ninguno. Ahora `role_code`
+  es el rol de acceso de `CLINICAL_ROLES` y la especialidad vive en
+  `practitioner_role.specialty_code`, que es donde la pone FHIR.
+- **La profesión no llegaba a la base.** Estaba en `professional-types.v0.yaml`
+  y lo único escrito era el colegio, del que había que deducirla hacia atrás —y
+  la siembra escribía `CMP` a los veinte, incluidas la enfermera, la psicóloga y
+  la nutricionista, que no se colegian ahí—. Nace
+  `practitioner.professional_type`, y el router **rechaza el par incoherente**:
+  una enfermera con CMP no pasa.
+- **Tres vocabularios se publicaban y no se hacían cumplir.** `service_units`,
+  `pharmaceutical_forms` y `dose_units` tenían `list*()` y les faltaba el
+  `isKnown*()`: la pantalla ofrecía los códigos correctos y la API aceptaba
+  cualquier cadena. Por eso `service_code` guardó `CON-EXT` toda la vida del
+  proyecto, y por eso convivían «Tableta», «tableta» y «tablet».
+- **La forma y la unidad ahora se guardan canónicas, no solo se validan.** Si se
+  acepta «tableta» y se guarda «tableta», la base sigue teniendo tantas
+  variantes como manos escribiendo. Se compara sin tildes ni mayúsculas —
+  «cápsula» y «capsula» son la misma palabra— y se escribe el código. Lo que
+  **no** se hace es adivinar: `CON-EXT` no se parece a `CONSULTA_EXTERNA`.
+- **La barrera nueva encontró dos huecos al sembrar:** `inhalación` (el
+  vocabulario lo llama `PUFF`) y `vial`, que faltaba y se añadió.
+
+Migración `0030_ejes_profesional_y_upss`, escrita a mano: traduce los códigos y
+reparte lo que `role_code` guardaba a la columna que le toca. Las UPSS
+`CON-EXT`/`URG-24H`/`IMG-DX`/`LAB-CLI` pasan a las canónicas —no se pierde nada:
+`URG` duplicaba `care_setting` y el «24H» ya estaba en el nombre—.
+
+**La UI ya consumía catálogos por API y eso se conserva**; lo que cambió es de
+dónde saca el servidor la lista. Se retiraron las tres listas que sí estaban
+escritas a mano en React: cinco unidades de dosis en el formulario de receta
+(el vocabulario declara diez, y las otras cinco no se podían elegir), los tipos
+de documento del profesional (ofrecía `PEP`, colombiano, que el servidor
+rechaza) y nueve «roles» que eran profesiones y cuyos códigos no existen.
+
+Recorrido `terminology-axes.e2e.ts`, **27 comprobaciones**: valores válidos que
+persisten y se releen, valores inválidos que el servidor rechaza nombrando el
+catálogo, y que la DB no queda con el valor rechazado. Su limpieza va en
+`finally` — con ella al final del cuerpo, un fallo a mitad dejaba una unidad de
+más y desviaba el recorrido de pantalla siguiente.
+
+### 2026-09-09 — El contenido ya era peruano; las etiquetas todavía no
+
+La tanda anterior se llevó el módulo RIPS y sus padrones. Quedaron vivas cinco
+columnas cuyo **nombre** seguía siendo colombiano aunque el dato ya no lo fuera,
+que es el peor de los dos estados: cuando el valor es correcto, nadie vuelve a
+mirar la etiqueta.
+
+- **`organization.reps_code` se retira, no se renombra.** El REPS registra a la
+  persona jurídica; RENIPRESS registra al establecimiento. No es la misma
+  columna en otro idioma: es otro sitio del modelo. El código peruano nace en
+  **`site.ipress_code`**, que no existía — estaba declarado en
+  `facilities.v0.yaml` desde el principio y la siembra lo tiraba, así que
+  ninguna atención podía identificar su establecimiento ante SUSALUD.
+- **`tax_id` → `ruc`, vaciando lo que guardaba.** Era un NIT de nueve dígitos.
+  Renombrar la columna y dejar el valor es la misma mentira al revés: etiqueta
+  peruana sobre un número que no lo es. Se retira a
+  `legacy_colombian_organization_identifiers` y la columna queda vacía.
+- **`municipality_code` → `ubigeo_code`** en sede y paciente, y la **sede pasa a
+  validarse** contra el padrón del INEI, cosa que hasta hoy solo hacía el
+  paciente. Un UBIGEO inventado entraba por el maestro sin que nadie mirara.
+- **`procedure_record.cups_code` → `procedure_code`.** Guardaba CPMS desde la
+  0028. Se nombra por lo que es —el código del procedimiento— y no por el
+  catálogo del día, que se declara aparte en `catalog_reference_name`.
+- **La tarjeta «RIPS» del panel de dirección enlazaba a una ruta borrada** y se
+  alimentaba de `const ripsTotal = 0` escrito a mano. Un indicador que no mide
+  nada y lleva a un 404 en la pantalla que mira quien dirige.
+- **«Bundles FHIR/RDA» no son FHIR.** `bundle_json` guarda JSON propio. La
+  pantalla ahora lo dice. No hay capa de interoperabilidad, y anunciar una que
+  no existe es una afirmación falsa en un producto sanitario.
+- **El formulario de paciente ofrecía PEP, PPT y NIT.** Tres tipos de documento
+  colombianos en una lista escrita a mano que el servidor rechazaba: opciones
+  que no se podían guardar. Las dos pantallas leen ya el catálogo canónico, como
+  hacía `nuevo.tsx`.
+- **`visit-type.ts` se justificaba con CUPS, RIPS y «el criterio de las EAPB».**
+  El eje es clínico y no cambia; la razón era prestada. Reescrita, y la ventana
+  de doce meses declarada como criterio del prestador (`GAP-AGE-001`).
+- **Los plazos de retención siguen siendo colombianos, y ahora lo dicen**
+  (`GAP-RET-001`). Cambiarlos de memoria sería inventarse un plazo legal, que es
+  peor que arrastrar uno declarado.
+
+Migración `0029_peru_canon_identificadores`, escrita a mano como la 0028 y por
+la misma razón: lo único que pierde una columna copia antes a su tabla de
+legado. Verificada aplicándola sobre una copia de `local.db` — el REPS y el NIT
+quedan en el legado, y los 37 procedimientos y 10 pacientes conservan su código.
+
+Cuatro pruebas nuevas en `facilities.test.ts` cierran la puerta: un NIT de nueve
+dígitos por RUC, un RUC con prefijo inexistente, el UBIGEO `05001` —que es
+MEDELLÍN en la DIVIPOLA— y un código IPRESS que no tiene ocho dígitos. Se
+comprobó que **fallan** al quitar las validaciones; una prueba que pasa siempre
+no prueba nada.
+
+### 2026-09-09 — La terminología es peruana, y lo colombiano se retiró entero
+
+- **Total: 1.288 pruebas, 369 comprobaciones E2E en 25 recorridos, 10 por pantalla, 9 invariantes.** Diez roles, **28 permisos** (eran 31: se fueron `rips.read`, `rips.sync` y `rips.export`). Migraciones `0027`, `0028`, `0029` y `0030`. Procedencia de cada padrón en [`resources/peru/PROCEDENCIA.md`](resources/peru/PROCEDENCIA.md).
+- **Cinco padrones oficiales, cargados y verificables.** UBIGEO del INEI (25 departamentos · 196 provincias · **1.891 distritos**, ODbL), **CPMS** del MINSA (RM 550-2023, **11.945 procedimientos**), **CIE-10** del MINSA (12.639 subcategorías), países ISO 3166 y 2.105 principios activos ATC/DCI. **31.467 entradas**, con el fichero original y su sha256 en `resources/peru/origen/`.
+- **`GAP-GEO-001` cerrado.** El selector de distrito estaba vacío a propósito porque no había padrón; ahora la residencia del paciente baja hasta el distrito y `isKnownUbigeo` comprueba los tres niveles. Los nombres van **tal cual los publica el INEI** —mayúsculas, sin tildes— y la tilde es una capa de presentación declarada aparte, solo para los 25 departamentos: corregir la ortografía del dato oficial es empezar a editarlo.
+- **Sin descarga en caliente.** `rips-sync.ts` bajaba 34 catálogos de SISPRO al sembrar. Los ficheros están ahora versionados, por dos razones que no son comodidad: una siembra no puede depender de que un portal del Estado esté en pie —mientras se hacía esto, el de SUSALUD no lo estaba— y un padrón tiene que poder auditarse contra su original.
+- **Lo que se retiró del episodio, se retiró con rastro.** `service_group_code`, `cause_external_code`, `finalidad_consulta_code` y `condicion_destino_code` solo alimentaban el fichero RIPS: se copiaron a `legacy_rips_encounter_reporting` antes de borrar las columnas, igual que se hizo con `care_modality` en ADR-0001. **`admission_source` no**: de dónde viene el paciente es un hecho asistencial, y se queda con vocabulario propio.
+- **Los vocabularios pequeños tenían dueño equivocado.** El tipo de diagnóstico se validaba contra `RIPSTipoDiagnosticoPrincipalVersion2`, que es la Resolución 2275 de **Colombia**: un HIS peruano escribía en la historia el código de otro país. Ahora salen de `config/master-data/clinical-vocabularies.v0.yaml`, declarados como **vocabulario operativo interno, no regulatorio**, con códigos en palabras y no en números — un `01` se lee como código MINSA, un `PRESUNTIVO` no.
+- **El catálogo de medicamentos se redujo a lo que sostenía las barreras.** De 165.949 presentaciones del CUM colombiano —con su registro INVIMA— a **2.105 sustancias ATC/DCI**. Es más correcto además para Perú, donde se prescribe por DCI: el formulario ya no rellena concentración ni vía desde una presentación comercial, porque esas son de la presentación y no del principio activo. Declarado **provisional**: la clasificación es de la OMS, pero qué sustancias trae la lista todavía no es el petitorio de DIGEMID.
+- **El padrón no se edita desde la aplicación**, y hay una prueba que falla el día que alguien añada un `create`. Un padrón al que se le pueden añadir filas deja de ser un padrón.
+- **Comprobado rompiéndolo.** Quitada la validación de procedimientos, el recorrido `Padrones peruanos` deja de rechazar el CUPS colombiano y lo **acepta**: 9/10. La primera versión de ese ataque dio un falso verde porque el servidor no había recargado el router — la trampa que §8 ya advertía, ahora comprobada.
+- **Dos recorridos ajenos estaban mal escritos y se arreglaron.** El de admisión cogía el primer cupo libre de dentro de una hora y luego exigía que cancelar lo devolviera a la agenda, cuando la política **retira** a propósito un cupo demasiado próximo: fallaba o no según la hora del día. Y buscaba su cupo dentro de una página de 2.000 sobre 6.899. Ninguno de los dos era un defecto del sistema.
+
+### 2026-09-09 — Dispensar vuelve a ser un acto con responsable
+
+- **Total: 1.250 pruebas, 343 comprobaciones E2E en 24 recorridos, 10 por pantalla, 9 invariantes con 0 incumplimientos.** Diez roles clínicos y 31 permisos. Sin migración: el rol y el permiso se sincronizan con `bun run sync-rbac`, que corre dentro de la siembra.
+- **Quien recetaba podía despachar lo recetado.** `medicationDispenses` lo protegía `clinical_records.write`, que tienen médico y enfermería. Ahora existe **`pharmacy.dispense`** y el rol **`pharmacy`** que lo tiene, con `patients.read`, `encounters.read`, `clinical_records.read` y `facilities.read` — lee **para poder frenar**, no para documentar.
+- **Y la entrega quedaba a nombre de quien dijera el formulario.** `dispensedBy` y `returnedBy` salían del input; ahora del vínculo usuario→profesional. Es el mismo defecto que se corrigió en la agenda: un identificador que decide quién eres no puede venir del cliente. Una cuenta sin vínculo no puede dispensar, y el mensaje explica por qué.
+- **El hallazgo salió de entrar con la cuenta, no de leer el código.** Con el rol construido y las 343 comprobaciones en verde, farmacia aterrizaba en dos pantallas **vacías**: el alcance «lo mío» se acota por autoría y farmacia no firma nada. Es el defecto de las seis pantallas rotas en su versión silenciosa — una lista vacía no da error, parece que no hay trabajo.
+- **Su bandeja es la cola.** `pendingDispenseCondition`: recetas sin ninguna dispensación, en las sedes que alcanza. Se vacía sola al entregar, que es la misma regla de `staffAlerts` —un aviso se apaga cuando el hecho deja de ser cierto, no cuando alguien lo lee—.
+- **Comprobado rompiéndolo, las dos veces.** Concediendo `pharmacy.dispense` al médico, falla «la médica que prescribe no puede dispensar»; desactivando la condición de la cola, falla «una vez despachada sale de la cola». Un recorrido que pasa siempre no prueba nada.
+- **Enfermería pierde `/desperdicio`**: lo tenía porque no había nadie más a quien dárselo. Los huecos de farmacia **siguen abiertos** y no los cierra esto: `GAP-MED-001` (padrón DIGEMID/SISMED), `GAP-PHARM-001` (corpus de farmacia ambulatoria) y `GAP-PHARM-002` (firma de los catálogos de interacciones y dosis). Lo que se cierra es quién responde por una entrega, que no estaba en el registro de brechas porque no era normativo sino nuestro.
+- **Lo que deja pendiente:** dentro del episodio no hay espacio de trabajo por rol, así que farmacia ve pestañas que el servidor le niega. El menú se acota; el episodio, todavía no.
 
 ### 2026-09-08 — Qué producto se entregó, y una escalera que nunca para a farmacia
 
@@ -656,7 +811,7 @@ silencio a un profesional sin parrilla, que es como nació el defecto— y
 - **Compuerta de sincronización eliminada en `sites.tsx`.** Había un aviso de «catálogo de municipios no sincronizado» con botón para sincronizar `Municipio` desde SISPRO. UBIGEO **viaja con el código**: no hay nada que sincronizar ni de qué avisar. Se retiraron la consulta del catálogo, el flag de disponibilidad, la consulta puntual del municipio seleccionado y la mutación de sincronización.
 - **«Tipo de afiliado» → «Financiamiento».** El formulario de creación consultaba `RIPSTipoUsuarioVersion2` (contributivo/subsidiado). Ahora lee `financing_schemes`: SIS, EsSalud, EPS, Sanidad, privado, particular.
 - **CI en PRs apilados.** El workflow disparaba con `pull_request: branches: [main]`, así que un PR que apuntara a otra rama de trabajo **entraba sin ninguna verificación** — y los checks obligatorios de `main` solo protegen el último salto de la pila. Quitado el filtro de rama.
-- Siguen consultando catálogos colombianos, a la espera de decisión de producto (issue #23): `CUPSRips` (procedimientos), `CatalogoCUMs` (medicamentos) y las tablas propias de RIPS. `CIE10` y `Pais` son internacionales y se quedan.
+- Seguían consultando catálogos colombianos a la espera de decisión de producto (issue #23): `CUPSRips`, `CatalogoCUMs` y las tablas propias de RIPS. **Resuelto el 2026-09-09**: CPMS, ATC/DCI y el módulo retirado entero.
 
 ### 2026-09-01 — Profesionales, colegiatura y pagadores peruanos
 
@@ -686,7 +841,7 @@ silencio a un profesional sin parrilla, que es como nació el defecto— y
 
 ### 2026-09-01 — Catalogo canonico de sedes
 
-- **Catálogo canónico de sedes (master data):** `config/master-data/facilities.v0.yaml` es la SSOT de nombres/códigos de establecimiento (HGK, PKL, HBT), cargada por `packages/api/src/master-data/facilities.ts`. Reemplaza los nombres heredados de Bogotá (`WF-BOG-*`, "Sede Bogotá Norte/Sur") por los oficiales del Complejo Guillermo Kaelin. **No crea modelo paralelo**: el seed escribe sobre las tablas `organization`/`site` existentes y los dropdowns de la UI siguen leyendo filas `site` persistidas. Barton (`HBT`, IPRESS `00018319`) queda catalogado pero **no se siembra** (`seed_default: false`) hasta que producto confirme el `site_code`, hoy `PROVISIONAL_REVIEW`. El YAML es input externo: se valida con **Zod** en el borde (`facilitiesCatalogSchema`, tipos derivados con `z.infer`) igual que `@ibt-his-platform/env` — un catálogo malformado revienta al cargar en vez de sembrar una sede a medias, e `facility_id`/`site_code` duplicados se rechazan como invariante. El seed resuelve las sedes por `facility_id` explícito (`requireSeedFacility("HGK"/"PKL")`), nunca por orden del YAML. `ipress_code`, `aliases` y `complex_id` se catalogan pero **aún no se persisten** en `site`. Los códigos de municipio siguen saliendo del catálogo SISPRO local (Colombia); el binding geográfico de Perú es misión aparte. Documentado en `docs/master-data/FACILITY_SITE_CANON.md`.
+- **Catálogo canónico de sedes (master data):** `config/master-data/facilities.v0.yaml` es la SSOT de nombres/códigos de establecimiento (HGK, PKL, HBT), cargada por `packages/api/src/master-data/facilities.ts`. Reemplaza los nombres heredados de Bogotá (`WF-BOG-*`, "Sede Bogotá Norte/Sur") por los oficiales del Complejo Guillermo Kaelin. **No crea modelo paralelo**: el seed escribe sobre las tablas `organization`/`site` existentes y los dropdowns de la UI siguen leyendo filas `site` persistidas. Barton (`HBT`, IPRESS `00018319`) queda catalogado pero **no se siembra** (`seed_default: false`) hasta que producto confirme el `site_code`, hoy `PROVISIONAL_REVIEW`. El YAML es input externo: se valida con **Zod** en el borde (`facilitiesCatalogSchema`, tipos derivados con `z.infer`) igual que `@ibt-his-platform/env` — un catálogo malformado revienta al cargar en vez de sembrar una sede a medias, e `facility_id`/`site_code` duplicados se rechazan como invariante. El seed resuelve las sedes por `facility_id` explícito (`requireSeedFacility("HGK"/"PKL")`), nunca por orden del YAML. `ipress_code` **sí se persiste** desde la migración `0029` (columna `site.ipress_code`, validada solo en forma: RENIPRESS no está disponible, `GAP-SUS-002`); `aliases` y `complex_id` se catalogan pero no se persisten. El distrito sale del padrón UBIGEO del INEI y se valida contra él (`site.ubigeo_code`). Documentado en `docs/master-data/FACILITY_SITE_CANON.md`.
 
 ### 2026-09-01 — Catálogo canónico de roles y perfiles
 

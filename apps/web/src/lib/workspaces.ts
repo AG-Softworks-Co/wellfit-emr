@@ -75,9 +75,19 @@ export const WORKSPACES: Record<string, readonly string[]> = {
     "/service-requests",
     "/censo",
     "/traspasos",
-    "/desperdicio",
     "/attachments",
   ],
+
+  /*
+    «¿Qué recetas tengo pendientes de entregar?». Ve la receta, el paciente y
+    sus alergias —para poder frenar—, no la historia completa. La dispensación
+    se hace dentro del episodio, al que se llega desde la receta.
+
+    **«Atenciones» no es suya**, aunque el permiso se la deje abrir: esa lista
+    contesta «qué he atendido yo», y farmacia no atiende. Ofrecerla en el menú
+    la llevaría a una pantalla vacía que se lee como «no hay trabajo».
+  */
+  pharmacy: ["/patients", "/medication-orders", "/desperdicio"],
 
   /*
     «¿Qué pacientes tengo que gestionar?». Ve **que** hay una cita, no de qué
@@ -114,7 +124,6 @@ export const WORKSPACES: Record<string, readonly string[]> = {
     "/patients",
     "/encounters",
     "/catalogs",
-    "/rips-exports",
     "/regulatory-tasks",
   ],
 };

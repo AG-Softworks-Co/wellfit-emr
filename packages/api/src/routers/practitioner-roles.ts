@@ -4,8 +4,45 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { PERMISSIONS } from "../security/permissions";
+import { isKnownSpecialty, listSpecialties } from "../master-data/specialties";
+import { CLINICAL_ROLES, PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
+
+const CLINICAL_ROLE_CODES = new Set<string>(Object.values(CLINICAL_ROLES));
+
+/**
+ * Un rol es un rol; una especialidad, una especialidad.
+ *
+ * Esta columna guardaba «Cardiologia» para unos y «Farmacia» para otros: una
+ * especialidad y un servicio, ninguno de los dos un rol. Con tres conceptos en
+ * una columna de texto libre no se puede consultar ninguno —ni «quien es
+ * cardiologo» ni «quien trabaja en farmacia» ni «quien puede firmar»— porque no
+ * hay forma de saber cual de los tres esta escrito en cada fila.
+ *
+ * `role_code` pasa a ser el rol de acceso declarado en `CLINICAL_ROLES`, y la
+ * especialidad se muda a `specialty_code`, contra `specialties.v0.yaml`.
+ */
+function assertValidRoleAndSpecialty(data: {
+  roleCode?: string;
+  specialtyCode?: string | null;
+}): void {
+  if (data.roleCode !== undefined && !CLINICAL_ROLE_CODES.has(data.roleCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Rol clinico no reconocido: «${data.roleCode}». Los declarados son ${[
+        ...CLINICAL_ROLE_CODES,
+      ].join(
+        ", "
+      )}. Si lo que se queria escribir era una especialidad, va en specialtyCode.`,
+    });
+  }
+  if (data.specialtyCode && !isKnownSpecialty(data.specialtyCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Especialidad no reconocida: «${data.specialtyCode}». Las declaradas en specialties.v0.yaml son ${listSpecialties()
+        .map((entry) => entry.code)
+        .join(", ")}.`,
+    });
+  }
+}
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -16,6 +53,7 @@ const practitionerRoleSchema = z.object({
   practitionerId: z.string(),
   roleCode: z.string(),
   siteId: z.string().nullable(),
+  specialtyCode: z.string().nullable(),
   startAt: z.date(),
 });
 
@@ -25,6 +63,7 @@ const createPractitionerRoleSchema = z.object({
   practitionerId: nonEmptyStringSchema,
   roleCode: nonEmptyStringSchema,
   siteId: z.string().min(1).nullable().optional(),
+  specialtyCode: z.string().min(1).nullable().optional(),
   startAt: z.coerce.date(),
 });
 
@@ -43,6 +82,7 @@ const updatePractitionerRoleSchema = z.object({
   practitionerId: nonEmptyStringSchema,
   roleCode: nonEmptyStringSchema,
   siteId: z.string().min(1).nullable().optional(),
+  specialtyCode: z.string().min(1).nullable().optional(),
   startAt: z.coerce.date(),
 });
 
@@ -69,6 +109,7 @@ const createPractitionerRoleProcedure = permissionProcedure(
   .input(createPractitionerRoleSchema)
   .output(practitionerRoleSchema)
   .handler(async ({ context, input }) => {
+    assertValidRoleAndSpecialty(input);
     const [created] = await context.db
       .insert(practitionerRole)
       .values({
@@ -126,6 +167,7 @@ const updatePractitionerRoleProcedure = permissionProcedure(
   .input(updatePractitionerRoleSchema)
   .output(practitionerRoleSchema)
   .handler(async ({ context, input }) => {
+    assertValidRoleAndSpecialty(input);
     const { id, ...values } = input;
     const [updated] = await context.db
       .update(practitionerRole)

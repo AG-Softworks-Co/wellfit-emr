@@ -44,7 +44,7 @@ const medicationOrderRecord = {
   atcCode: null,
   concentration: "500 mg",
   diagnosisId: null,
-  dosageForm: "tablet",
+  dosageForm: "tableta",
   dose: "1",
   doseAmount: null,
   doseAmountUnit: null,
@@ -62,7 +62,7 @@ const medicationOrderRecord = {
   patientId: "patient-id",
   prescriberId: "practitioner-id",
   quantityTotal: "21",
-  routeCode: "oral",
+  routeCode: "ORAL",
   signedAt: new Date("2026-04-23T00:00:00.000Z"),
   status: "active",
   validUntil: null,
@@ -99,9 +99,31 @@ const ADULT_BIRTH_DATE = new Date("1980-01-01T00:00:00.000Z");
 function clinicalSelect(
   allergies: unknown[],
   activeMedications: unknown[] = [],
-  patientRows: unknown[] = [{ birthDate: ADULT_BIRTH_DATE }]
+  patientRows: unknown[] = [{ birthDate: ADULT_BIRTH_DATE }],
+  /**
+   * La consulta al padron ATC, que va PRIMERA.
+   *
+   * El router comprueba el codigo ATC contra `peru_reference_entry` antes de
+   * las tres barreras, y el orden no es negociable: las tres razonan sobre el
+   * principio activo, asi que un ATC inventado no las hace fallar — las hace
+   * pasar en falso. Por eso aparece aqui delante.
+   *
+   * Solo se consulta cuando la receta trae ATC. Las pruebas que prescriben sin
+   * el pasan `null` y la secuencia empieza en las alergias.
+   */
+  atcRows: unknown[] | null = [
+    {
+      code: "OK",
+      enabled: true,
+      extra: null,
+      level: "substance",
+      name: "Sustancia de prueba",
+    },
+  ]
 ) {
-  const batches = [allergies, activeMedications, patientRows];
+  const batches = atcRows
+    ? [atcRows, allergies, activeMedications, patientRows]
+    : [allergies, activeMedications, patientRows];
   let call = 0;
   return mock(() => {
     const rows = batches[call] ?? [];
@@ -157,14 +179,14 @@ describe("medicationOrdersRouter", () => {
     const insert = mock(() => ({ values }));
     const db = {
       insert,
-      select: clinicalSelect([]),
+      select: clinicalSelect([], [], [{ birthDate: ADULT_BIRTH_DATE }], null),
       update: mock(),
     };
     const client = createMedicationOrdersClient(db);
 
     const result = await client.medicationOrders.create({
       concentration: "500 mg",
-      dosageForm: "tablet",
+      dosageForm: "tableta",
       dose: "1",
       durationText: "7 days",
       encounterId: "encounter-id",
@@ -173,7 +195,7 @@ describe("medicationOrdersRouter", () => {
       patientId: "patient-id",
       prescriberId: "practitioner-id",
       quantityTotal: "21",
-      routeCode: "oral",
+      routeCode: "ORAL",
       signedAt: "2026-04-23T00:00:00.000Z",
     });
 
@@ -206,7 +228,7 @@ describe("medicationOrdersRouter", () => {
         patientId: "patient-id",
         prescriberId: "practitioner-id",
         quantityTotal: "1",
-        routeCode: "parenteral",
+        routeCode: "INTRAMUSCULAR",
         signedAt: "2026-04-23T00:00:00.000Z",
       })
     ).rejects.toThrow(ACTIVE_ALLERGY_MESSAGE);
@@ -254,7 +276,7 @@ describe("medicationOrdersRouter", () => {
       patientId: "patient-id",
       prescriberId: "practitioner-id",
       quantityTotal: "1",
-      routeCode: "parenteral",
+      routeCode: "INTRAMUSCULAR",
       signedAt: "2026-04-23T00:00:00.000Z",
     })) as { allergyCheckStatus: string };
 
@@ -292,7 +314,7 @@ describe("medicationOrdersRouter", () => {
         patientId: "patient-id",
         prescriberId: "practitioner-id",
         quantityTotal: "15",
-        routeCode: "oral",
+        routeCode: "ORAL",
         signedAt: "2026-04-23T00:00:00.000Z",
       })
     ).rejects.toThrow(INTERACTION_MESSAGE);
@@ -334,7 +356,7 @@ describe("medicationOrdersRouter", () => {
       patientId: "patient-id",
       prescriberId: "practitioner-id",
       quantityTotal: "15",
-      routeCode: "oral",
+      routeCode: "ORAL",
       signedAt: "2026-04-23T00:00:00.000Z",
     });
 
@@ -375,7 +397,7 @@ describe("medicationOrdersRouter", () => {
       patientId: "patient-id",
       prescriberId: "practitioner-id",
       quantityTotal: "15",
-      routeCode: "oral",
+      routeCode: "ORAL",
       signedAt: "2026-04-23T00:00:00.000Z",
     });
 
@@ -393,14 +415,21 @@ describe("medicationOrdersRouter", () => {
     const insert = mock(() => ({ values }));
     const db = {
       insert,
-      select: clinicalSelect([penicillinAllergyRow]),
+      // `null`: sin ATC no hay consulta al padron, asi que la secuencia empieza
+      // directamente en las alergias.
+      select: clinicalSelect(
+        [penicillinAllergyRow],
+        [],
+        [{ birthDate: ADULT_BIRTH_DATE }],
+        null
+      ),
       update: mock(),
     };
     const client = createMedicationOrdersClient(db);
 
     await client.medicationOrders.create({
       concentration: "500 mg",
-      dosageForm: "tablet",
+      dosageForm: "tableta",
       dose: "1",
       durationText: "7 days",
       encounterId: "encounter-id",
@@ -409,7 +438,7 @@ describe("medicationOrdersRouter", () => {
       patientId: "patient-id",
       prescriberId: "practitioner-id",
       quantityTotal: "21",
-      routeCode: "oral",
+      routeCode: "ORAL",
       signedAt: "2026-04-23T00:00:00.000Z",
     });
 
@@ -423,7 +452,7 @@ describe("medicationOrdersRouter", () => {
   const paracetamolBase = {
     atcCode: "N02BE01",
     concentration: "1 g",
-    dosageForm: "tablet",
+    dosageForm: "tableta",
     dose: "1",
     doseAmountUnit: "mg",
     durationText: "3 dias",
@@ -433,7 +462,7 @@ describe("medicationOrdersRouter", () => {
     patientId: "patient-id",
     prescriberId: "practitioner-id",
     quantityTotal: "18",
-    routeCode: "oral",
+    routeCode: "ORAL",
     signedAt: "2026-04-23T00:00:00.000Z",
   };
 

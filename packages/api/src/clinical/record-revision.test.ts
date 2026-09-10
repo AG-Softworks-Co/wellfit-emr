@@ -16,6 +16,27 @@ import {
 
 const MOMENTO = new Date("2026-09-04T10:00:00.000Z");
 
+/*
+  OJO CON ESTE `payload`, QUE NO ES UN DESCUIDO.
+
+  Dice `diagnosisType: "principal"`, y «principal» NO es una certeza: es el
+  RANGO del diagnostico en el episodio, que en el modelo vive en `rank`. Es el
+  unico punto de todo el repositorio donde ese nombre de campo se uso con una
+  semantica distinta de la certeza, y se encontro al auditar la 0033.
+
+  Se deja tal cual a proposito, por dos razones:
+
+  1. Esto no es una fila de dominio. `record-revision` encadena instantaneas
+     opacas: lo que se prueba aqui es el hash y el diff, no el vocabulario. El
+     payload podria decir `{ a: 1 }` y la prueba valdria igual.
+
+  2. Cambiarlo a `diagnosisCertainty: "PRESUNTIVO"` seria inventar que alguien
+     quiso decir certeza cuando escribio «principal». No consta que lo quisiera.
+
+  Lo que si consta es que el nombre `diagnosisType` invitaba a las dos lecturas
+  —tipo/rango y certeza— y que por eso se renombro. Este fixture es la prueba
+  documental de esa ambiguedad; borrarla seria borrar el motivo del cambio.
+*/
 const revision = (overrides: Partial<RevisionInput> = {}): RevisionInput => ({
   changeReason: null,
   entityId: "dx-1",

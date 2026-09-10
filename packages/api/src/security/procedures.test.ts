@@ -28,7 +28,7 @@ describe("security procedure builders", () => {
     expect(
       accessActionFromPermission(PERMISSIONS.CLINICAL_DOCUMENTS_SIGN)
     ).toBe("sign");
-    expect(accessActionFromPermission(PERMISSIONS.RIPS_EXPORT)).toBe("write");
+    expect(accessActionFromPermission(PERMISSIONS.IHCE_EXPORT)).toBe("write");
   });
 
   test("permission and admin builders return chainable oRPC procedures", () => {

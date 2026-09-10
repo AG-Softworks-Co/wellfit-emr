@@ -549,16 +549,6 @@ const TOOL_META: Record<string, ToolMeta> = {
     icon: <FileText size={13} />,
     category: "read",
   },
-  search_rips_reference: {
-    label: "Búsqueda en catálogos RIPS",
-    icon: <BookOpen size={13} />,
-    category: "search",
-  },
-  list_rips_tables: {
-    label: "Tablas de catálogos RIPS",
-    icon: <BookOpen size={13} />,
-    category: "search",
-  },
   list_practitioners: {
     label: "Profesionales de salud",
     icon: <Users size={13} />,

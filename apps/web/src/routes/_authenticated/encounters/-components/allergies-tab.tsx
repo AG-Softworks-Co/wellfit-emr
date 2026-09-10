@@ -67,7 +67,7 @@ export function AllergiesTab({ patientId }: { patientId: string }) {
   });
 
   const { data: allergenData, isLoading: allergenLoading } = useQuery(
-    orpc.ripsReference.listAllergenGroups.queryOptions({
+    orpc.peruReference.listAllergenGroups.queryOptions({
       input: { limit: 25, search: allergenSearch || undefined },
     })
   );

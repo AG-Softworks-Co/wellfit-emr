@@ -1,16 +1,15 @@
 import { payer } from "@ibt-his-platform/db/schema/clinical";
-import { ripsReferenceEntry } from "@ibt-his-platform/db/schema/rips-reference";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  isKnownFinancingScheme,
+  listFinancingSchemes,
+} from "../master-data/demographics";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
-import {
-  RIPS_TABLE_NAMES,
-  validateRipsCode,
-} from "../services/rips-validation";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -67,38 +66,45 @@ function throwCreateError(recordName: string): never {
 }
 
 /**
- * El codigo del pagador es su codigo EAPB, y es lo que viaja en el RIPS. Si
- * aqui entra un codigo inventado, el error no aparece al crear el pagador sino
- * meses despues, cuando el ministerio rechaza el archivo. Se valida contra el
- * catalogo oficial de SISPRO en el momento de escribirlo.
+ * El financiador se comprueba contra el catalogo peruano de financiamiento.
  *
- * Solo aplica a pagadores del sistema de salud: un particular o una poliza
- * internacional no tienen codigo EAPB y no deben bloquearse por esto.
+ * Antes se validaba contra **EAPB de SISPRO**, que es el registro colombiano de
+ * aseguradoras: un HIS peruano exigia que su EPS existiera en el padron de otro
+ * pais. Ahora se coteja contra los esquemas declarados —SIS, EsSalud, EPS,
+ * FF.AA., particular— que es lo que de verdad financia una atencion en Peru.
+ *
+ * **Lo que falta y se declara:** el padron oficial de IAFAS de SUSALUD, con el
+ * codigo de cada aseguradora. Sin el no se puede exigir un codigo institucional,
+ * asi que se comprueba el **esquema** y no la entidad. Ver GAP-FIN-001.
  */
-const EAPB_PAYER_TYPES = new Set(["eps", "eapb", "arl", "ccf", "entidad"]);
-
-async function assertPayerCodeIsValid(
-  db: Parameters<typeof validateRipsCode>[0],
-  input: { code: string; payerType: string }
-): Promise<void> {
-  if (!EAPB_PAYER_TYPES.has(input.payerType.toLowerCase())) {
+function assertPayerCodeIsValid(input: {
+  code: string;
+  payerType: string;
+}): void {
+  // Un particular o una poliza internacional no pertenecen a ningun esquema
+  // del sistema de salud y no deben bloquearse por esto.
+  if (input.payerType.toLowerCase() === "out_of_pocket") {
     return;
   }
 
-  try {
-    await validateRipsCode(db, RIPS_TABLE_NAMES.eapb, input.code);
-  } catch {
-    throw new ORPCError("BAD_REQUEST", {
-      message: `El código «${input.code}» no existe en el catálogo EAPB de SISPRO. Búsquelo con el selector o corrija el tipo de pagador si no es una entidad del sistema de salud.`,
-    });
+  if (isKnownFinancingScheme(input.code)) {
+    return;
   }
+
+  throw new ORPCError("BAD_REQUEST", {
+    message: `El código «${input.code}» no es un esquema de financiamiento declarado. Los declarados son ${listFinancingSchemes()
+      .map((scheme) => scheme.code)
+      .join(
+        ", "
+      )}. El padrón de IAFAS de SUSALUD, que permitiría exigir el código de cada aseguradora, sigue pendiente (GAP-FIN-001).`,
+  });
 }
 
 const createPayerProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(createPayerSchema)
   .output(payerSchema)
   .handler(async ({ context, input }) => {
-    await assertPayerCodeIsValid(context.db, input);
+    assertPayerCodeIsValid(input);
 
     const [created] = await context.db
       .insert(payer)
@@ -173,7 +179,7 @@ const updatePayerProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .output(payerSchema)
   .handler(async ({ context, input }) => {
     const { id, ...values } = input;
-    await assertPayerCodeIsValid(context.db, values);
+    assertPayerCodeIsValid(values);
 
     const [updated] = await context.db
       .update(payer)
@@ -190,65 +196,46 @@ const updatePayerProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
     return updated;
   });
 
-const searchEapbSchema = z.object({
+const searchFinancingSchema = z.object({
   limit: z.number().int().min(1).max(50).default(20),
   search: z.string().min(2),
 });
 
-const eapbOptionSchema = z.object({
+const financingOptionSchema = z.object({
   code: z.string(),
+  financier: z.string(),
   name: z.string(),
-  nit: z.string().nullable(),
 });
 
 /**
- * Busca en el catalogo EAPB de SISPRO por codigo o razon social. Sirve para
- * que el usuario elija la entidad en vez de teclear el codigo de memoria, que
- * es de donde salen los rechazos del RIPS.
+ * Ofrece los esquemas de financiamiento peruanos para elegir en vez de teclear.
+ *
+ * Sustituye a la busqueda en el catalogo EAPB de SISPRO. La lista es corta a
+ * proposito —son esquemas, no aseguradoras— porque el padron de IAFAS que
+ * enumeraria a cada EPS por su codigo no esta disponible (GAP-FIN-001).
  */
-const searchEapbProcedure = permissionProcedure(PERMISSIONS.FACILITIES_READ)
-  .input(searchEapbSchema)
-  .output(z.object({ items: z.array(eapbOptionSchema) }))
-  .handler(async ({ context, input }) => {
-    const term = `%${input.search.trim().toUpperCase()}%`;
-
-    const rows = await context.db
-      .select({
-        code: ripsReferenceEntry.code,
-        name: ripsReferenceEntry.name,
-        extraData: ripsReferenceEntry.extraData,
-      })
-      .from(ripsReferenceEntry)
-      .where(
-        and(
-          eq(ripsReferenceEntry.tableName, RIPS_TABLE_NAMES.eapb),
-          eq(ripsReferenceEntry.enabled, true),
-          or(
-            like(ripsReferenceEntry.code, term),
-            like(ripsReferenceEntry.name, term)
-          )
-        )
+const searchFinancingProcedure = permissionProcedure(
+  PERMISSIONS.FACILITIES_READ
+)
+  .input(searchFinancingSchema)
+  .output(z.object({ items: z.array(financingOptionSchema) }))
+  .handler(({ input }) => {
+    const term = input.search.trim().toUpperCase();
+    const items = listFinancingSchemes()
+      .filter(
+        (scheme) =>
+          scheme.code.toUpperCase().includes(term) ||
+          scheme.display_name.toUpperCase().includes(term)
       )
-      .orderBy(asc(ripsReferenceEntry.code))
-      .limit(input.limit);
+      .slice(0, input.limit)
+      .map((scheme) => ({
+        code: scheme.code,
+        financier: scheme.financier,
+        name: scheme.display_name,
+      }));
 
-    return {
-      items: rows.map((row) => ({
-        code: row.code,
-        name: row.name,
-        nit: readNit(row.extraData),
-      })),
-    };
+    return { items };
   });
-
-/** El NIT viaja en `Extra_V` («NIT-DV») dentro del `extra_data` de SISPRO. */
-function readNit(extraData: unknown): string | null {
-  if (!extraData || typeof extraData !== "object") {
-    return null;
-  }
-  const value = (extraData as Record<string, unknown>).Extra_V;
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
 
 const deletePayerProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(deleteByIdSchema)
@@ -273,7 +260,7 @@ export interface PayersRouter extends Record<string, AnyRouter> {
   delete: typeof deletePayerProcedure;
   get: typeof getPayerProcedure;
   list: typeof listPayersProcedure;
-  searchEapb: typeof searchEapbProcedure;
+  searchFinancing: typeof searchFinancingProcedure;
   update: typeof updatePayerProcedure;
 }
 
@@ -282,6 +269,6 @@ export const payersRouter: PayersRouter = {
   delete: deletePayerProcedure,
   get: getPayerProcedure,
   list: listPayersProcedure,
-  searchEapb: searchEapbProcedure,
+  searchFinancing: searchFinancingProcedure,
   update: updatePayerProcedure,
 };

@@ -83,15 +83,24 @@ function ServiceUnitsPage() {
     })
   );
 
-  const { data: servicesData, isLoading: servicesLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "Servicios",
-        limit: 20,
-        search: serviceSearch || undefined,
-      },
-    })
+  /*
+    Las UPSS de la NTS 021-MINSA, no los 157 «servicios habilitados» del REPS
+    colombiano. La figura peruana es otra y la lista es corta: cabe entera.
+  */
+  const { data: vocabularies, isLoading: servicesLoading } = useQuery(
+    orpc.masterData.listClinicalVocabularies.queryOptions({ input: {} })
   );
+  const servicesData = {
+    entries: (vocabularies?.serviceUnitKinds ?? [])
+      .filter((entry) =>
+        serviceSearch
+          ? entry.displayName
+              .toLowerCase()
+              .includes(serviceSearch.toLowerCase())
+          : true
+      )
+      .map((entry) => ({ code: entry.code, name: entry.displayName })),
+  };
 
   const createMutation = useMutation({
     ...orpc.facilities.createServiceUnit.mutationOptions(),

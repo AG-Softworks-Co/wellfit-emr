@@ -373,7 +373,7 @@ function EncounterDetailPage() {
               <strong>Encuentro documental:</strong> use este registro para
               antecedentes, actualización de datos, dolencias, medicamentos
               históricos y contexto familiar. Lo asociado aquí no alimenta
-              facturación, RIPS ni bundles IHCE/RDA.
+              facturación ni los paquetes IHCE.
             </CardContent>
           </Card>
         </div>

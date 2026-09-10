@@ -58,7 +58,10 @@ export async function runAgendarCitaScreen(): Promise<UiScenario> {
     */
     const siteBox = page.getByPlaceholder("Seleccionar sede...");
     await siteBox.click();
-    await page.locator('[role="listbox"]:visible [role="option"]').first().click();
+    await page
+      .locator('[role="listbox"]:visible [role="option"]')
+      .first()
+      .click();
 
     await pickFromSelect(page, "booking-service-unit");
     await pickFromSelect(page, "booking-specialty");
@@ -107,7 +110,7 @@ export async function runAgendarCitaScreen(): Promise<UiScenario> {
       blanco deja al mostrador sin saber si buscar otro dia o llamar a soporte.
     */
     await page.keyboard.press("Escape");
-    const slots = page.locator('button:visible', { hasText: /^\d{1,2}:\d{2}/ });
+    const slots = page.locator("button:visible", { hasText: /^\d{1,2}:\d{2}/ });
     const emptyState = page.getByText(
       /no hay|sin cupos|sin disponibilidad|seleccione/i
     );

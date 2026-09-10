@@ -116,7 +116,7 @@ export function ServiceRequestsTab({
         emptyTitle="Sin órdenes"
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
-        rowIdExtractor={(row) => `rips-service-request-${row.id}`}
+        rowIdExtractor={(row) => `service-request-${row.id}`}
       />
     </div>
   );

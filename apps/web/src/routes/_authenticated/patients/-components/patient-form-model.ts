@@ -23,7 +23,6 @@ export interface PatientFormValues {
   lastName1: string;
   lastName2: string;
   middleName: string;
-  municipalityCode: string;
   neighborhood: string;
   payerId: string;
   phone: string;
@@ -33,6 +32,7 @@ export interface PatientFormValues {
   primaryDocumentNumber: string;
   primaryDocumentType: string;
   sexAtBirth: string;
+  ubigeoCode: string;
   zoneCode: string;
 }
 
@@ -64,7 +64,7 @@ export function emptyPatientForm(): PatientFormValues {
     preferredChannel: "whatsapp",
     countryCode: LOCAL_COUNTRY_CODE,
     departmentCode: "",
-    municipalityCode: "",
+    ubigeoCode: "",
     zoneCode: "02",
     address: "",
     neighborhood: "",
@@ -328,7 +328,7 @@ export const FIELD_ORDER: ReadonlyArray<keyof PatientFormValues> = [
   "email",
   "countryCode",
   "departmentCode",
-  "municipalityCode",
+  "ubigeoCode",
   "zoneCode",
   "address",
   "guardianName",

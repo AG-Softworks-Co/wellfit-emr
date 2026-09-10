@@ -1,6 +1,12 @@
 # IBT HIS Platform — facility / site catalog (v0)
 # SSOT for seed + product naming. Does not certify RENAES/IPRESS legal status.
 #
+# UBIGEO. El distrito de cada sede sale del padron del INEI
+# (`resources/peru/ubigeo-inei-2022.csv`) y se resuelve por su nombre, no de
+# memoria: 150143 es VILLA MARIA DEL TRIUNFO en el padron. Antes la sede se
+# sembraba con un municipio **colombiano** cualquiera de la tabla `Municipio`
+# de SISPRO, que es tanto como decir que el Kaelin esta en Antioquia.
+#
 # Provenance:
 # - HGK / PKL: ibt-his-web `src/shared/domain/ibtEstablishments.ts`
 # - HBT (Barton): Conectatón IPRESS evidence (code 00018319)
@@ -30,6 +36,7 @@ facilities:
     seed_default: true
     ipress_code: "00018580"
     address: Av. Bolívar 752, Villa María del Triunfo
+    ubigeo_district: "150143"
     city: Lima
     country: PE
     organization_ref: ORG-012-KAELIN
@@ -49,6 +56,7 @@ facilities:
     seed_default: true
     ipress_code: null
     address: Jr. Los Sauces 220, Villa María del Triunfo
+    ubigeo_district: "150143"
     city: Lima
     country: PE
     organization_ref: ORG-PKL-KAELIN
@@ -69,6 +77,9 @@ facilities:
     seed_default: false
     ipress_code: "00018319"
     address: null
+    # Sin direccion conocida no se le asigna distrito: inventarlo pondria el
+    # hospital en un sitio donde no esta.
+    ubigeo_district: null
     city: null
     country: PE
     organization_ref: null

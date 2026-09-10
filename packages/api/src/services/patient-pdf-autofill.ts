@@ -1,11 +1,13 @@
 import { fireworks } from "@ai-sdk/fireworks";
-import { ripsReferenceEntry } from "@ibt-his-platform/db/schema/rips-reference";
+import { peruReferenceEntry } from "@ibt-his-platform/db/schema/peru-reference";
 import { generateText, Output, zodSchema } from "ai";
 import { and, eq, like } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../context";
+import { listResidenceZones, listSexes } from "../master-data/demographics";
+import { listDocumentTypes } from "../master-data/document-types";
 import { extractTextFromDocument } from "./patient-document-summary";
-import { RIPS_TABLE_NAMES } from "./rips-validation";
+import { PERU_CATALOG_CODES } from "./peru-catalog-validation";
 
 const MAX_PROMPT_TEXT_LENGTH = 15_000;
 const FIELD_CONFIDENCE_THRESHOLD = 0.55;
@@ -13,28 +15,67 @@ const PDF_MIME_TYPE = "application/pdf";
 const ISO_DATE_REGEX = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 const SLASH_DATE_REGEX = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/;
 const TIME_PREFIX_REGEX = /T(\d{2}):(\d{2})/;
-const DOCUMENT_TYPE_REGEX = /\b(CC|CE|PA|RC|TI|PEP|PPT|NIT)\b/i;
-const DOCUMENT_NUMBER_AFTER_TYPE_REGEX =
-  /\b(?:CC|CE|PA|RC|TI|PEP|PPT|NIT)\b\s*[:#-]?\s*([A-Z0-9][A-Z0-9 .-]{2,})/i;
+/**
+ * `DNI|CE|PAS|CPP|CNV|SIN_DOCUMENTO`, armado desde el catálogo y no a mano.
+ *
+ * Estaba escrito `CC|CE|PA|RC|TI|PEP|PPT|NIT`, que es la lista **colombiana**
+ * entera: cédula de ciudadanía, registro civil, tarjeta de identidad, permiso
+ * especial de permanencia y hasta el NIT, que ni siquiera identifica a una
+ * persona. De esos ocho, uno solo coincide con Perú —`CE`— y faltaba el más
+ * corriente de todos: el **DNI**.
+ *
+ * Al leer el PDF de un paciente peruano, este extractor no reconocía su
+ * documento y en cambio podía devolver «CC» como tipo válido.
+ */
+const DOCUMENT_TYPE_ALTERNATION = listDocumentTypes()
+  .map((type) => type.code)
+  .join("|");
+const DOCUMENT_TYPE_REGEX = new RegExp(
+  `\\b(${DOCUMENT_TYPE_ALTERNATION})\\b`,
+  "i"
+);
+const DOCUMENT_NUMBER_AFTER_TYPE_REGEX = new RegExp(
+  `\\b(?:${DOCUMENT_TYPE_ALTERNATION})\\b\\s*[:#-]?\\s*([A-Z0-9][A-Z0-9 .-]{2,})`,
+  "i"
+);
 const NUMBER_GROUP_REGEX = /\b\d[\d .-]{4,}\b/;
 const LABEL_SEPARATOR_REGEX = /[:：]/;
 const LOCATION_SEPARATOR_REGEX = /[,;()\n]/;
 const NAME_CONTEXT_REGEX =
   /(?:(?:nombre(?:\s+completo)?)\s*[:：-]\s*|(?:paciente|usuario)\s*(?:[:：-]\s*)?)([^\n\r]+)/i;
-const NAME_STOP_REGEX =
-  /\b(?:CC|CE|PA|RC|TI|PEP|PPT|NIT|DOCUMENTO|IDENTIFICACI[ÓO]N|FECHA|NACIMIENTO|SEXO|G[EÉ]NERO|DIRECCI[ÓO]N|EDAD|EPS|TEL[EÉ]FONO|CELULAR)\b/i;
+// «EPS» era la aseguradora colombiana. En Perú la figura es la IAFAS, y lo que
+// el paciente ve impreso en su documento es «SIS» o «EsSalud».
+const NAME_STOP_REGEX = new RegExp(
+  `\\b(?:${DOCUMENT_TYPE_ALTERNATION}|DOCUMENTO|IDENTIFICACI[ÓO]N|FECHA|NACIMIENTO|SEXO|G[EÉ]NERO|DIRECCI[ÓO]N|EDAD|IAFAS|SIS|ESSALUD|TEL[EÉ]FONO|CELULAR)\\b`,
+  "i"
+);
 const BIRTH_DATE_CONTEXT_REGEX =
   /(?:fecha\s+(?:de\s+)?nacimiento|nacimiento|nacid[oa](?:\s+el)?|f\.?\s*nac(?:imiento)?)\D{0,40}((?:\d{4}-\d{2}-\d{2})|(?:\d{1,2}\/\d{1,2}\/\d{4}))/i;
 const SEX_CONTEXT_REGEX =
   /(?:sexo(?:\s+al\s+nacer)?)\s*[:：-]?\s*(femenino|masculino|mujer|hombre|indeterminado|intersexual|female|male|[HMI])\b/i;
+// «municipio» es la división colombiana; la peruana es el distrito, y encima
+// del distrito van provincia y departamento. Se conserva «municipio» para poder
+// leer un documento antiguo, pero ya no es lo único que se busca.
 const LOCATION_CONTEXT_REGEX =
-  /(?:municipio|ciudad|direcci[oó]n|residencia)\s*[:：-]?\s*([^\n\r]+)/i;
+  /(?:distrito|provincia|departamento|municipio|ciudad|direcci[oó]n|residencia)\s*[:：-]?\s*([^\n\r]+)/i;
 const LOCATION_LINE_KEYWORDS_REGEX =
-  /\b(?:municipio|ciudad|direcci[oó]n|residencia|ubicaci[oó]n|domicilio|lugar)\b/i;
+  /\b(?:distrito|provincia|departamento|municipio|ciudad|direcci[oó]n|residencia|ubicaci[oó]n|domicilio|lugar)\b/i;
 const LINE_SPLIT_REGEX = /\r?\n/;
 const WORD_SPLIT_REGEX = /\s+/;
-const DEFAULT_COUNTRY_CODE = "170";
-const DEFAULT_COUNTRY_NAME = "Colombia";
+/*
+  País por defecto cuando el documento no lo dice.
+
+  Era `"170"` / `"Colombia"`. **170 es el código ISO 3166-1 de Colombia**; el de
+  Perú es 604 —los dos están en el padrón `PAIS` cargado, así que no hay que
+  suponerlo—. Un extractor que no encuentra la nacionalidad en el PDF de un
+  paciente peruano le estaba asignando la colombiana en silencio, y la
+  nacionalidad es un dato de identidad: no es una etiqueta cosmética.
+
+  Este es el residuo más caro de los que quedaban, porque no se ve en ninguna
+  pantalla hasta que alguien revisa la ficha ya guardada.
+*/
+const DEFAULT_COUNTRY_CODE = "604";
+const DEFAULT_COUNTRY_NAME = "Perú";
 
 const PATIENT_AUTOFILL_FIELD_NAMES = [
   "primaryDocumentType",
@@ -47,43 +88,61 @@ const PATIENT_AUTOFILL_FIELD_NAMES = [
   "sexAtBirth",
   "genderIdentity",
   "countryCode",
-  "municipalityCode",
+  "ubigeoCode",
   "zoneCode",
   "deceasedAt",
 ] as const;
 
-const DOCUMENT_TYPE_ALIASES: Record<string, string> = {
-  cc: "CC",
-  cedula: "CC",
-  "cedula de ciudadania": "CC",
-  "cédula de ciudadanía": "CC",
-  ce: "CE",
-  "cedula de extranjeria": "CE",
-  "cédula de extranjería": "CE",
-  pa: "PA",
-  pasaporte: "PA",
-  rc: "RC",
-  "registro civil": "RC",
-  ti: "TI",
-  "tarjeta de identidad": "TI",
-  pep: "PEP",
-  "permiso especial de permanencia": "PEP",
-  ppt: "PPT",
-  "permiso por proteccion temporal": "PPT",
-  "permiso por protección temporal": "PPT",
-  nit: "NIT",
-};
+/*
+  LOS TIPOS DE DOCUMENTO SALEN DEL CATALOGO, NO DE UNA LISTA DE AQUI.
 
-const ALLOWED_DOCUMENT_TYPE_CODES = new Set([
-  "CC",
-  "CE",
-  "PA",
-  "RC",
-  "TI",
-  "PEP",
-  "PPT",
-  "NIT",
-]);
+  Habia una lista propia y era **colombiana entera**: `CC` (cedula de
+  ciudadania), `RC` (registro civil), `TI` (tarjeta de identidad), `PEP`
+  (permiso especial de permanencia) y hasta `NIT`, que ni siquiera es un
+  documento de persona. El peruano es `DNI, CE, PAS, CPP, CNV, SIN_DOCUMENTO`.
+
+  De los ocho codigos que aceptaba, uno solo coincidia con Peru —`CE`— y el mas
+  corriente de todos, el **DNI**, no estaba. Es decir: al leer el PDF de un
+  paciente peruano, el extractor no reconocia su documento y en cambio podia
+  devolver «CC» como tipo valido.
+
+  El modulo no esta expuesto por ningun router todavia (su unico consumidor es
+  su propia prueba), asi que esto no rompio nada: lo habria roto el dia que se
+  conectara. Se corrige ahora, contra `document-types.v0.yaml`, que es el
+  catalogo que ya usa `routers/patients.ts`. Dos listas de tipos de documento en
+  el mismo sistema es como acabo la pantalla de retencion.
+*/
+function buildDocumentTypeAliases(): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const type of listDocumentTypes()) {
+    const claves = [
+      type.code,
+      type.short_name,
+      type.display_name,
+      ...type.aliases,
+    ];
+    for (const clave of claves) {
+      map[normalizeAliasKey(clave)] = type.code;
+    }
+  }
+  return map;
+}
+
+/** Minusculas y sin tildes: «Carné» y «Carne» son la misma palabra escrita a dos manos. */
+function normalizeAliasKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
+}
+
+const DOCUMENT_TYPE_ALIASES: Record<string, string> = buildDocumentTypeAliases();
+
+const ALLOWED_DOCUMENT_TYPE_CODES = new Set(
+  listDocumentTypes().map((type) => type.code)
+);
+
 const ALLOWED_GENDER_IDENTITIES = new Set([
   "masculino",
   "femenino",
@@ -144,7 +203,7 @@ const extractedPatientFieldsSchema = z
     lastName1: flexibleStringSchema,
     lastName2: flexibleStringSchema,
     middleName: flexibleStringSchema,
-    municipalityCode: flexibleStringSchema,
+    ubigeoCode: flexibleStringSchema,
     primaryDocumentNumber: flexibleStringSchema,
     primaryDocumentType: flexibleStringSchema,
     sexAtBirth: flexibleStringSchema,
@@ -163,7 +222,7 @@ const fieldConfidenceSchema = z
     lastName1: flexibleConfidenceSchema,
     lastName2: flexibleConfidenceSchema,
     middleName: flexibleConfidenceSchema,
-    municipalityCode: flexibleConfidenceSchema,
+    ubigeoCode: flexibleConfidenceSchema,
     primaryDocumentNumber: flexibleConfidenceSchema,
     primaryDocumentType: flexibleConfidenceSchema,
     sexAtBirth: flexibleConfidenceSchema,
@@ -182,7 +241,7 @@ const fieldEvidenceSchema = z
     lastName1: flexibleStringSchema,
     lastName2: flexibleStringSchema,
     middleName: flexibleStringSchema,
-    municipalityCode: flexibleStringSchema,
+    ubigeoCode: flexibleStringSchema,
     primaryDocumentNumber: flexibleStringSchema,
     primaryDocumentType: flexibleStringSchema,
     sexAtBirth: flexibleStringSchema,
@@ -200,7 +259,7 @@ const patientPdfAutofillModelSchema = z.object({
   locationHints: z
     .object({
       countryName: flexibleStringSchema,
-      municipalityName: flexibleStringSchema,
+      ubigeoDistrictName: flexibleStringSchema,
     })
     .partial()
     .default({}),
@@ -503,7 +562,7 @@ function extractDeterministicSources(
     sources.sexAtBirth = sexAtBirth;
   }
   if (location) {
-    sources.municipalityCode = location;
+    sources.ubigeoCode = location;
   }
   if (documentType) {
     sources.primaryDocumentType = documentType;
@@ -572,24 +631,6 @@ function parseFullName(value: string | null): {
   };
 }
 
-async function getPromptCatalogEntries(
-  db: Db,
-  tableName: string,
-  limit = 80
-): Promise<string[]> {
-  try {
-    const entries = await db
-      .select({ code: ripsReferenceEntry.code, name: ripsReferenceEntry.name })
-      .from(ripsReferenceEntry)
-      .where(eq(ripsReferenceEntry.tableName, tableName))
-      .limit(limit);
-
-    return entries.map((entry) => `${entry.code}: ${entry.name}`);
-  } catch {
-    return [];
-  }
-}
-
 async function resolveCatalogValue(
   db: Db,
   tableName: string,
@@ -601,14 +642,14 @@ async function resolveCatalogValue(
     if (cleanedCode) {
       const [entry] = await db
         .select({
-          code: ripsReferenceEntry.code,
-          name: ripsReferenceEntry.name,
+          code: peruReferenceEntry.code,
+          name: peruReferenceEntry.name,
         })
-        .from(ripsReferenceEntry)
+        .from(peruReferenceEntry)
         .where(
           and(
-            eq(ripsReferenceEntry.tableName, tableName),
-            eq(ripsReferenceEntry.code, cleanedCode)
+            eq(peruReferenceEntry.catalogCode, tableName),
+            eq(peruReferenceEntry.code, cleanedCode)
           )
         )
         .limit(1);
@@ -642,14 +683,14 @@ async function resolveCatalogValue(
     for (const candidate of candidates) {
       const matches = await db
         .select({
-          code: ripsReferenceEntry.code,
-          name: ripsReferenceEntry.name,
+          code: peruReferenceEntry.code,
+          name: peruReferenceEntry.name,
         })
-        .from(ripsReferenceEntry)
+        .from(peruReferenceEntry)
         .where(
           and(
-            eq(ripsReferenceEntry.tableName, tableName),
-            like(ripsReferenceEntry.name, `%${candidate}%`)
+            eq(peruReferenceEntry.catalogCode, tableName),
+            like(peruReferenceEntry.name, `%${candidate}%`)
           )
         )
         .limit(10);
@@ -754,11 +795,11 @@ async function findMunicipalityInText(
   try {
     const allMunicipalities = await db
       .select({
-        code: ripsReferenceEntry.code,
-        name: ripsReferenceEntry.name,
+        code: peruReferenceEntry.code,
+        name: peruReferenceEntry.name,
       })
-      .from(ripsReferenceEntry)
-      .where(eq(ripsReferenceEntry.tableName, RIPS_TABLE_NAMES.municipio));
+      .from(peruReferenceEntry)
+      .where(eq(peruReferenceEntry.catalogCode, PERU_CATALOG_CODES.ubigeo));
 
     if (!text || text.length < 10) {
       return null;
@@ -811,7 +852,7 @@ function normalizeModelOutput(
     lastName1: cleanString(getSource("lastName1")) ?? parsedName.lastName1,
     lastName2: cleanString(getSource("lastName2")) ?? parsedName.lastName2,
     middleName: cleanString(getSource("middleName")) ?? parsedName.middleName,
-    municipalityCode: null,
+    ubigeoCode: null,
     primaryDocumentNumber: normalizeDocumentNumber(
       getSource("primaryDocumentNumber")
     ),
@@ -876,7 +917,7 @@ Reglas críticas:
 5. Documento: primaryDocumentType debe ser uno de los códigos del catálogo «Tipos de documento» que aparece más abajo, exactamente como está escrito ahí. No uses códigos de otro país ni inventes uno; si ninguno corresponde, deja null. primaryDocumentNumber debe ser el número del paciente, sin espacios.
 6. Sexo al nacer: usa exclusivamente un código del catálogo «Sexo» de más abajo. Léelo con cuidado antes de responder: la misma letra significa cosas distintas en catálogos de países distintos, y equivocarse aquí registra a una persona con el sexo contrario. No confundas identidad de género con sexo al nacer.
 7. Identidad de género: si aparece explícitamente, usa uno de masculino, femenino, transgenero, no_binario, otro, prefiero_no_decir; si no aparece, null.
-8. Ubicación: countryCode/municipalityCode deben ser códigos oficiales solo si aparecen explícitamente en el texto o son inequívocos. Si solo aparecen nombres, deja el código null y llena locationHints.countryName/locationHints.municipalityName para que el servidor los resuelva contra sus catálogos. No supongas un país por el origen del documento.
+8. Ubicación: countryCode/ubigeoCode deben ser códigos oficiales solo si aparecen explícitamente en el texto o son inequívocos. Si solo aparecen nombres, deja el código null y llena locationHints.countryName/locationHints.ubigeoDistrictName para que el servidor los resuelva contra sus catálogos. No supongas un país por el origen del documento.
 9. Zona: usa exclusivamente un código del catálogo «Zona» de más abajo. Si el texto no permite decidir entre sus opciones, deja null.
 10. En fieldEvidence copia una frase corta del documento que justifique cada campo. En fieldConfidence usa 0 a 1 según certeza.
 11. Si no estás seguro del valor exacto o del formato de un campo, es preferible que dejes fields.{campo} como null y proporciones la evidencia en fieldEvidence con confianza alta. El sistema normalizará automáticamente desde la evidencia. No inventes valores en fields solo para que no queden null.
@@ -926,11 +967,22 @@ export async function extractPatientAutofillFromPdf(
     );
   }
 
-  const [documentTypeCatalog, sexCatalog, zoneCatalog] = await Promise.all([
-    getPromptCatalogEntries(db, RIPS_TABLE_NAMES.tipoIdPisis),
-    getPromptCatalogEntries(db, RIPS_TABLE_NAMES.sexo),
-    getPromptCatalogEntries(db, RIPS_TABLE_NAMES.zona),
-  ]);
+  /*
+    Estos tres salen de los catalogos propios y no de la base: tipo de documento,
+    sexo y zona de residencia ya estan canonizados a Peru en
+    `config/master-data/`, y pedirlos a las tablas `TipoIdPISIS`, `Sexo` y
+    `ZonaVersion2` de SISPRO era darle al modelo el vocabulario colombiano para
+    que rellenara una ficha peruana.
+  */
+  const documentTypeCatalog = listDocumentTypes().map(
+    (type) => `${type.code}: ${type.display_name}`
+  );
+  const sexCatalog = listSexes().map(
+    (sex) => `${sex.code}: ${sex.display_name}`
+  );
+  const zoneCatalog = listResidenceZones().map(
+    (zone) => `${zone.code}: ${zone.display_name}`
+  );
 
   const { output } = await generateTextFn({
     model: fireworks(PATIENT_AUTOFILL_MODEL.id),
@@ -953,16 +1005,12 @@ export async function extractPatientAutofillFromPdf(
   const result = normalizeModelOutput(output, text);
 
   const locationContext = extractLocationContextLines(text);
-  const municipalityFromText = await findMunicipalityFn(
-    db,
-    text,
-    locationContext
-  );
+  const ubigeoFromText = await findMunicipalityFn(db, text, locationContext);
 
   const [countryResolution] = await Promise.all([
     resolveCatalogValue(
       db,
-      RIPS_TABLE_NAMES.pais,
+      PERU_CATALOG_CODES.pais,
       getFieldSource(output, "countryCode") ??
         fallbackSources.countryCode ??
         null,
@@ -983,9 +1031,9 @@ export async function extractPatientAutofillFromPdf(
     result.displayLabels.countryCode = DEFAULT_COUNTRY_NAME;
   }
 
-  if (municipalityFromText) {
-    result.fields.municipalityCode = municipalityFromText.code;
-    result.displayLabels.municipalityCode = municipalityFromText.name;
+  if (ubigeoFromText) {
+    result.fields.ubigeoCode = ubigeoFromText.code;
+    result.displayLabels.ubigeoCode = ubigeoFromText.name;
   }
 
   if (pdfTotalPages != null) {

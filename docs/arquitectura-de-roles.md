@@ -152,24 +152,26 @@ Si el médico escribe la URL de admisión a mano, quien debe negarle no es el me
 
 ### 2.a Lo que hay
 
-Nueve roles: `physician`, `nurse`, `reception`, `scheduling_admin`, `billing`,
-`auditor`, `security_admin`, `patient_portal`, `support`.
+Diez roles: `physician`, `nurse`, `reception`, `scheduling_admin`, `billing`,
+`auditor`, `security_admin`, `patient_portal`, `support` y —desde el 10 de
+septiembre de 2026— **`pharmacy`**. Ver §12.
 
 ### 2.b Lo que falta
 
-Cuatro roles del encargo no existen — y lo grave es que **el trabajo que harían
-sí existe ya en la API**, sin nadie a quien asignárselo:
+Tres roles del encargo siguen sin existir — y lo grave es que **el trabajo que
+harían sí existe ya en la API**, sin nadie a quien asignárselo:
 
 | Rol que falta | Ya existe en la API | Hoy lo hace |
 |---|---|---|
 | **Laboratorio** | `serviceRequests` + `diagnosticReport` | cualquiera con permiso clínico |
 | **Imágenes** | `serviceRequests` (misma puerta) | íd. |
-| **Farmacia** | `medicationDispenses` (`dispense`, `returnDispense`, `wasteReport`) y la ruta `/desperdicio` | íd. — hoy **el médico ve la pantalla de desperdicio de farmacia** |
 | **Coordinador médico** | `dashboard.operationalSummary` | nadie con ese encargo |
+| ~~**Farmacia**~~ | `medicationDispenses`, ruta `/desperdicio` | **hecho.** Ver §12 |
 
-Un router de dispensación sin rol de farmacia significa que **la barrera de
-quién dispensa no existe**: la protege el permiso clínico general, que tienen
-médicos y enfermería.
+Un router de dispensación sin rol de farmacia significaba que **la barrera de
+quién dispensa no existía**: la guardaba el permiso clínico general, que tienen
+médicos y enfermería. Los otros tres siguen igual, y la frase se mantiene aquí
+porque describe exactamente lo que le pasa hoy al laboratorio.
 
 ### 2.c Rol que propongo añadir y no estaba en la lista
 
@@ -282,7 +284,7 @@ auditoría y parámetros**. Ninguno de los dos toca la historia clínica.
 | `facilities.read` | sirve a la vez para llenar un desplegable y para abrir la administración de sedes | `facilities.read` (catálogo, casi todos) + **`facilities.manage`** (las pantallas de administración) |
 | `clinical_records.write` | lo comparten médico y enfermería, así que enfermería podría prescribir | separar **`medication.prescribe`** (médico) de `clinical_records.write` (ambos) |
 | `scheduling.read` | da el calendario maestro de **todos** | mantener para el maestro de agenda; el médico no lo necesita: su agenda sale de su vínculo |
-| — | no hay permiso de dispensación | **`pharmacy.dispense`** |
+| — | no había permiso de dispensación | **`pharmacy.dispense`** — hecho (§12) |
 | — | no hay permiso de validación de resultados | **`diagnostics.validate`** |
 
 ### 4.b El espacio de trabajo, por rol
@@ -297,7 +299,7 @@ menú**, nunca el acceso.
 | Admisión | Agenda del día, Agendar, Pacientes, Lista de espera, Avisos | 17 | **~6** |
 | Maestro de agenda | Maestro, Disponibilidad, Bloqueos, Feriados | 12 | **~5** |
 | Laboratorio | Órdenes, Muestras, Resultados por validar | — | **~4** |
-| Farmacia | Recetas pendientes, Dispensación, Desperdicio | — | **~4** |
+| Farmacia | Recetas pendientes, Dispensación, Desperdicio | — | **4** (hecho) |
 | Caja | Por cobrar, Cobradas, Anuladas | 21 | **~5** |
 | Coordinador | Operación, Producción, Agenda de profesionales | — | **~4** |
 | Admin. sistema | Usuarios, Roles, Auditoría, Catálogos, Parámetros | 19 | **~8** |
@@ -439,7 +441,7 @@ de esto es conectar, no construir.
 | 4 | ~~**`WORKSPACES` por rol**~~ | **Hecho.** Ver §11 | — |
 | 5 | **Estados `in_progress` y `ready`** | Sin ellos no hay pantalla de atención ni medición | `startEncounter`, `APPOINTMENT_TRANSITIONS` |
 | 6 | **Avisos entre roles** (llegada, listo, orden, resultado, receta, cierre) | Es lo que hace que sea un sistema | **`staffAlerts` entero**, extensible |
-| 7 | **Roles laboratorio, imágenes, farmacia** + sus permisos | Hoy ese trabajo no tiene dueño y lo cubre el permiso clínico general | `serviceRequests`, `medicationDispenses` |
+| 7 | **Roles laboratorio e imágenes** + sus permisos. ~~Farmacia~~: **hecha** (§12) | Ese trabajo no tiene dueño y lo cubre el permiso clínico general | `serviceRequests` |
 | 8 | **Workspace del médico** (las 15 pantallas) | Es la consecuencia de 1–6, no el principio | mucho del backend |
 | 9 | Coordinador y jefe de servicio con acceso con acta | Cierra la puerta por la que se cuela el permiso administrativo | `dashboard`, auditoría |
 
@@ -528,7 +530,8 @@ quitarles la herramienta. Con varios roles se suma, no se corta.
 | Rol | Antes | Ahora |
 |---|---|---|
 | Médico | 35 rutas | **13** |
-| Enfermería | 33 | **9** |
+| Enfermería | 33 | **8** (perdió `/desperdicio`, que es de farmacia) |
+| Farmacia | — | **4** |
 | Admisión | 17 | **8** |
 | Maestro de agenda | 12 | **5** |
 
@@ -677,6 +680,99 @@ que falta del punto 8 es lo que aún no tiene el médico: **sus pendientes**
 —resultados sin ver, atenciones sin cerrar— y las alertas clínicas del paciente
 en la propia tarjeta. La jornada de hoy ya es suya; su bandeja de trabajo
 todavía no.
+
+---
+
+## 12. Punto 7, primera parte: farmacia
+
+Hecho el **9 de septiembre de 2026**. Recorrido `Farmacia · dispensar es un
+acto con responsable (R—03)`, 20 comprobaciones.
+
+### La barrera que no existía
+
+Dispensar lo guardaba `clinical_records.write`, que tienen médico y enfermería.
+Dicho sin rodeos: **quien firmaba una receta podía despacharla él mismo**, y el
+sistema lo registraba sin distinguirlo de una entrega hecha por farmacia.
+
+Ahora hay un permiso propio, **`pharmacy.dispense`**, y un rol que lo tiene. No
+lo tiene nadie más — tampoco el administrador de seguridad, que administra
+usuarios y no medicamentos.
+
+Sus concesiones son deliberadamente cortas: `patients.read`, `encounters.read`,
+`clinical_records.read`, `facilities.read` y `pharmacy.dispense`. Lee **para
+poder frenar** —la receta y las alergias del paciente— y no escribe nada
+clínico: sin `patients.write`, sin `encounters.write`, sin
+`clinical_documents.read`. La historia completa no hace falta para entregar un
+frasco.
+
+> **Un detalle que parece un aflojamiento y no lo es.** `dispense` pedía
+> `requireEncounterAccess(..., "write")`, y ahora pide `"read"`. Lo que autoriza
+> la entrega es `pharmacy.dispense`; exigir además escritura de episodio
+> obligaría a darle a farmacia permiso para corregir la atención de otro. El
+> alcance por sede, el alcance por paciente y la puerta cerrada al portal se
+> comprueban exactamente igual que antes.
+
+### Y quién dispensa
+
+`dispensedBy` y `returnedBy` **salieron del input**. Los ponía el cliente, así
+que cualquiera podía imputar una entrega a un colega: la firma de un acto era un
+desplegable. Ahora salen del vínculo usuario→profesional, como la agenda.
+
+Una cuenta sin vínculo tiene el permiso y aun así no puede dispensar, y el
+mensaje lo dice: *«una dispensación sin responsable no se puede registrar»*. La
+siembra lo comprueba al sembrar, para que el fallo salga ahí y no delante de un
+paciente.
+
+### La bandeja de farmacia no es su autoría, es la cola
+
+Aquí estuvo el hallazgo del día, y **no salió de leer código sino de entrar con
+la cuenta**: con el rol ya construido y las 343 comprobaciones en verde,
+farmacia aterrizaba en dos pantallas **vacías**.
+
+La causa es exacta. El alcance «lo mío» de la tanda anterior se acota por
+**huella de autoría** —lo que firmé, pedí, receté—, y farmacia no firma nada:
+no receta, no atiende. Aplicarle la regla del clínico le devolvía cero.
+
+Es el mismo defecto de las seis pantallas que se abrían rotas, en su versión
+peligrosa: aquella contestaba un error visible; esta contesta una lista vacía,
+que se lee como **«no hay trabajo»**.
+
+| Dónde | La pregunta | Lo que ve el clínico | Lo que ve farmacia |
+|---|---|---|---|
+| **Menú → Prescripciones** | ¿qué tengo pendiente? | las que **él** recetó | **las que nadie ha despachado** |
+| **Ficha / episodio** | ¿qué le pasa a esta persona? | todo el historial | la receta que va a entregar |
+
+`pendingDispenseCondition` en `clinical/own-clinical-work.ts`: recetas sin
+ninguna dispensación, en las sedes a las que alcanza el usuario. El alcance por
+sede no es cosmético — sin él la cola sería la de la institución entera y un
+mostrador vería el trabajo de otro.
+
+Y **la cola se vacía sola**: despachada la receta, sale sin que nadie la marque.
+Es la misma regla de `staffAlerts` —un aviso se apaga cuando el hecho deja de
+ser cierto, no cuando alguien lo lee—.
+
+> Como el resto del alcance, esto vive en **SQL** y no se puede probar con una
+> unidad. Se comprobó rompiéndolo: con la condición desactivada, la receta
+> recién despachada sigue en la cola y el recorrido **falla**. Lo mismo con el
+> permiso: concediendo `pharmacy.dispense` al médico, la comprobación «la médica
+> que prescribe no puede dispensar lo que acaba de recetar» pasa a fallar.
+
+### «Atenciones» no está en su menú, y es a propósito
+
+El permiso se la deja abrir, pero esa lista contesta «qué he atendido yo».
+Ofrecérsela en el menú la llevaría otra vez a una pantalla vacía. Su espacio de
+trabajo son cuatro entradas —Pacientes, Prescripciones, Desperdicio, y la
+seguridad de su cuenta— y su inicio es el desperdicio, que es el indicador que
+trabaja a diario. Enfermería, de paso, **pierde** `/desperdicio`: lo tenía
+porque no había nadie más a quien dárselo.
+
+### Lo que esto deja pendiente
+
+**Dentro del episodio no hay espacio de trabajo.** Farmacia llega desde una
+receta y ve pestañas que el servidor le niega —Documentos, Evolución— y un botón
+de «Eliminar» que no puede usar. No hay fuga; hay un menú que enseña puertas
+cerradas, que es el defecto ya descrito en §4.c para el portal del paciente. El
+menú se acota por rol; el episodio, todavía no.
 
 ---
 

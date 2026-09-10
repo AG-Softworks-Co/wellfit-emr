@@ -33,7 +33,7 @@ async function createDb(): Promise<Client> {
       "code_system" text NOT NULL,
       "code" text NOT NULL,
       "description" text NOT NULL,
-      "diagnosis_type" text NOT NULL,
+      "diagnosis_certainty" text NOT NULL,
       "rank" integer
     )
   `);
@@ -61,9 +61,9 @@ async function createDb(): Promise<Client> {
   `);
 
   await client.execute({
-    args: [DIAGNOSIS_ID, "enc-1", "CIE10", "J45", "Asma", "01", 1],
+    args: [DIAGNOSIS_ID, "enc-1", "CIE10", "J45", "Asma", "PRESUNTIVO", 1],
     sql: `INSERT INTO "diagnosis"
-      ("id","encounter_id","code_system","code","description","diagnosis_type","rank")
+      ("id","encounter_id","code_system","code","description","diagnosis_certainty","rank")
       VALUES (?,?,?,?,?,?,?)`,
   });
 
@@ -75,7 +75,7 @@ function snapshotOf(row: Record<string, unknown>): RecordSnapshot {
     code: row.code as string,
     codeSystem: row.code_system as string,
     description: row.description as string,
-    diagnosisType: row.diagnosis_type as string,
+    diagnosisCertainty: row.diagnosis_certainty as string,
     rank: row.rank as number | null,
   };
 }

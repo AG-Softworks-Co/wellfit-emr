@@ -12,7 +12,7 @@ const emptyFieldConfidence = {
   lastName1: null,
   lastName2: null,
   middleName: null,
-  municipalityCode: null,
+  ubigeoCode: null,
   primaryDocumentNumber: null,
   primaryDocumentType: null,
   sexAtBirth: null,
@@ -28,7 +28,7 @@ const emptyFieldEvidence = {
   lastName1: null,
   lastName2: null,
   middleName: null,
-  municipalityCode: null,
+  ubigeoCode: null,
   primaryDocumentNumber: null,
   primaryDocumentType: null,
   sexAtBirth: null,
@@ -40,7 +40,7 @@ describe("extractPatientAutofillFromPdf", () => {
     const ctx = createTestContext();
     const fakeExtract = mock(async () => ({
       pdfTotalPages: 2,
-      text: "Paciente: María Camila Pérez Gómez. CC 1 234 567. Fecha nacimiento 1991-04-23. Sexo femenino. Zona urbana.",
+      text: "Paciente: María Camila Pérez Gómez. DNI 12345678. Fecha nacimiento 1991-04-23. Sexo femenino. Zona urbana.",
     }));
     const fakeGenerateText = mock(async () => ({
       text: "fake",
@@ -56,9 +56,9 @@ describe("extractPatientAutofillFromPdf", () => {
           lastName1: "Pérez",
           lastName2: "Gómez",
           middleName: "Camila",
-          municipalityCode: null,
-          primaryDocumentNumber: "1 234 567",
-          primaryDocumentType: "Cédula de ciudadanía",
+          ubigeoCode: null,
+          primaryDocumentNumber: "12 345 678",
+          primaryDocumentType: "Documento Nacional de Identidad",
           sexAtBirth: "femenino",
           zoneCode: "urbana",
         },
@@ -77,10 +77,10 @@ describe("extractPatientAutofillFromPdf", () => {
         fieldEvidence: {
           ...emptyFieldEvidence,
           birthDate: "Fecha nacimiento 1991-04-23",
-          primaryDocumentNumber: "CC 1 234 567",
-          primaryDocumentType: "CC 1 234 567",
+          primaryDocumentNumber: "DNI 12345678",
+          primaryDocumentType: "DNI 12345678",
         },
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: [],
       },
     })) as unknown as typeof generateText;
@@ -98,8 +98,8 @@ describe("extractPatientAutofillFromPdf", () => {
       lastName1: "Pérez",
       lastName2: "Gómez",
       middleName: "Camila",
-      primaryDocumentNumber: "1234567",
-      primaryDocumentType: "CC",
+      primaryDocumentNumber: "12345678",
+      primaryDocumentType: "DNI",
       sexAtBirth: "M",
       zoneCode: "02",
     });
@@ -111,7 +111,7 @@ describe("extractPatientAutofillFromPdf", () => {
   test("accepts sparse and stringly model output", async () => {
     const ctx = createTestContext();
     const fakeExtract = mock(async () => ({
-      text: "Paciente Ana Rojas CC 99",
+      text: "Paciente Ana Rojas DNI 99",
     }));
     const fakeGenerateText = mock(async () => ({
       text: "fake",
@@ -122,7 +122,7 @@ describe("extractPatientAutofillFromPdf", () => {
           firstName: "Ana",
           lastName1: "Rojas",
           primaryDocumentNumber: 99,
-          primaryDocumentType: "CC",
+          primaryDocumentType: "DNI",
         },
         fieldConfidence: {
           firstName: "95%",
@@ -145,7 +145,7 @@ describe("extractPatientAutofillFromPdf", () => {
       firstName: "Ana",
       lastName1: "Rojas",
       primaryDocumentNumber: "99",
-      primaryDocumentType: "CC",
+      primaryDocumentType: "DNI",
     });
     expect(result.fieldConfidence.firstName).toBe(0.95);
     expect(result.warnings).toEqual(["Revisar contra documento original."]);
@@ -155,7 +155,7 @@ describe("extractPatientAutofillFromPdf", () => {
     const ctx = createTestContext();
     const fakeExtract = mock(async () => ({
       pdfTotalPages: 2,
-      text: "Sofía Isabel Medina López CC 1050000004, nacida 2019-02-14, sexo femenino, Jamundí Valle del Cauca.",
+      text: "Sofía Isabel Medina López DNI 1050000004, nacida 2019-02-14, sexo femenino, San Miguel Lima.",
     }));
     const fakeGenerateText = mock(async () => ({
       text: "fake",
@@ -171,7 +171,7 @@ describe("extractPatientAutofillFromPdf", () => {
           lastName1: null,
           lastName2: null,
           middleName: null,
-          municipalityCode: null,
+          ubigeoCode: null,
           primaryDocumentNumber: null,
           primaryDocumentType: null,
           sexAtBirth: null,
@@ -184,7 +184,7 @@ describe("extractPatientAutofillFromPdf", () => {
           deceasedAt: 0,
           firstName: 1,
           genderIdentity: 0,
-          municipalityCode: 0.95,
+          ubigeoCode: 0.95,
           primaryDocumentNumber: 1,
           primaryDocumentType: 1,
           sexAtBirth: 1,
@@ -193,14 +193,14 @@ describe("extractPatientAutofillFromPdf", () => {
           ...emptyFieldEvidence,
           birthDate: "Fecha de nacimiento: 2019-02-14",
           countryCode:
-            "Dirección: Jamundí, Valle del Cauca (Colombia implícita por contexto HCE colombiana y EPS colombiana)",
+            "Dirección: San Miguel, Lima (Perú implícito por contexto de HCE peruana e IAFAS peruana)",
           firstName: "Nombre completo: Sofía Isabel Medina López",
-          municipalityCode: "Dirección: Jamundí, Valle del Cauca",
-          primaryDocumentNumber: "Documento: CC 1050000004",
-          primaryDocumentType: "Documento: CC 1050000004",
+          ubigeoCode: "Dirección: San Miguel, Lima",
+          primaryDocumentNumber: "Documento: DNI 1050000004",
+          primaryDocumentType: "Documento: DNI 1050000004",
           sexAtBirth: "Sexo: Femenino",
         },
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: [],
       },
     })) as unknown as typeof generateText;
@@ -219,7 +219,7 @@ describe("extractPatientAutofillFromPdf", () => {
       lastName2: "López",
       middleName: "Isabel",
       primaryDocumentNumber: "1050000004",
-      primaryDocumentType: "CC",
+      primaryDocumentType: "DNI",
       sexAtBirth: "M",
     });
   });
@@ -230,10 +230,10 @@ describe("extractPatientAutofillFromPdf", () => {
       pdfTotalPages: 2,
       text: `Historia clínica
 Nombre completo: Sofía Isabel Medina López
-Documento: CC 1050000004
+Documento: DNI 1050000004
 Fecha de nacimiento: 2019-02-14
 Sexo: Femenino
-Dirección: Jamundí, Valle del Cauca`,
+Dirección: San Miguel, Lima`,
     }));
     const fakeGenerateText = mock(async () => ({
       text: "fake",
@@ -242,14 +242,14 @@ Dirección: Jamundí, Valle del Cauca`,
         summary: "",
         fields: {
           birthDate: null,
-          countryCode: "170",
+          countryCode: "604",
           deceasedAt: null,
           firstName: null,
           genderIdentity: null,
           lastName1: null,
           lastName2: null,
           middleName: null,
-          municipalityCode: null,
+          ubigeoCode: null,
           primaryDocumentNumber: null,
           primaryDocumentType: null,
           sexAtBirth: null,
@@ -258,13 +258,13 @@ Dirección: Jamundí, Valle del Cauca`,
         fieldConfidence: {
           countryCode: 0.7,
           deceasedAt: 0,
-          municipalityCode: 0,
+          ubigeoCode: 0,
         },
         fieldEvidence: {
           countryCode:
-            "Dirección: Jamundí, Valle del Cauca (Colombia implícita por contexto HCE colombiana)",
+            "Dirección: San Miguel, Lima (Perú implícito por contexto de HCE peruana)",
         },
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: [],
       },
     })) as unknown as typeof generateText;
@@ -283,7 +283,7 @@ Dirección: Jamundí, Valle del Cauca`,
       lastName2: "López",
       middleName: "Isabel",
       primaryDocumentNumber: "1050000004",
-      primaryDocumentType: "CC",
+      primaryDocumentType: "DNI",
       sexAtBirth: "M",
     });
   });
@@ -305,7 +305,7 @@ Dirección: Jamundí, Valle del Cauca`,
           lastName1: null,
           lastName2: null,
           middleName: null,
-          municipalityCode: null,
+          ubigeoCode: null,
           primaryDocumentNumber: null,
           primaryDocumentType: null,
           sexAtBirth: null,
@@ -313,7 +313,7 @@ Dirección: Jamundí, Valle del Cauca`,
         },
         fieldConfidence: { ...emptyFieldConfidence, firstName: 0.3 },
         fieldEvidence: { ...emptyFieldEvidence, firstName: "Nombre ilegible" },
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: ["El nombre es ambiguo."],
       },
     })) as unknown as typeof generateText;
@@ -329,7 +329,7 @@ Dirección: Jamundí, Valle del Cauca`,
     expect(result.warnings).toEqual(["El nombre es ambiguo."]);
   });
 
-  test("defaults country to Colombia when not detected", async () => {
+  test("defaults country to Perú when not detected", async () => {
     const ctx = createTestContext();
     const fakeExtract = mock(async () => ({ text: "Paciente Ana Rojas" }));
     const fakeGenerateText = mock(async () => ({
@@ -346,7 +346,7 @@ Dirección: Jamundí, Valle del Cauca`,
           lastName1: 0.9,
         },
         fieldEvidence: {},
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: [],
       },
     })) as unknown as typeof generateText;
@@ -358,14 +358,14 @@ Dirección: Jamundí, Valle del Cauca`,
       { extractFn: fakeExtract, generateTextFn: fakeGenerateText }
     );
 
-    expect(result.fields.countryCode).toBe("170");
-    expect(result.displayLabels.countryCode).toBe("Colombia");
+    expect(result.fields.countryCode).toBe("604");
+    expect(result.displayLabels.countryCode).toBe("Perú");
   });
 
   test("finds municipality from raw PDF text when model omits it", async () => {
     const ctx = createTestContext();
     const fakeExtract = mock(async () => ({
-      text: "Paciente: Carlos Martínez. Dirección: Jamundí, Valle del Cauca. CC 123456.",
+      text: "Paciente: Carlos Martínez. Dirección: San Miguel, Lima. DNI 12345678.",
     }));
     const fakeGenerateText = mock(async () => ({
       text: "fake",
@@ -376,7 +376,7 @@ Dirección: Jamundí, Valle del Cauca`,
           firstName: "Carlos",
           lastName1: "Martínez",
           primaryDocumentNumber: "123456",
-          primaryDocumentType: "CC",
+          primaryDocumentType: "DNI",
         },
         fieldConfidence: {
           firstName: 0.9,
@@ -385,7 +385,7 @@ Dirección: Jamundí, Valle del Cauca`,
           primaryDocumentType: 0.9,
         },
         fieldEvidence: {},
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: [],
       },
     })) as unknown as typeof generateText;
@@ -405,16 +405,16 @@ Dirección: Jamundí, Valle del Cauca`,
       }
     );
 
-    expect(result.fields.municipalityCode).toBe("76364");
-    expect(result.displayLabels.municipalityCode).toBe("JAMUNDÍ");
-    expect(result.fields.countryCode).toBe("170");
+    expect(result.fields.ubigeoCode).toBe("76364");
+    expect(result.displayLabels.ubigeoCode).toBe("JAMUNDÍ");
+    expect(result.fields.countryCode).toBe("604");
     expect(fakeFindMunicipality).toHaveBeenCalled();
   });
 
   test("overrides model municipality with text-based search when model confuses surname for city", async () => {
     const ctx = createTestContext();
     const fakeExtract = mock(async () => ({
-      text: "Nombre completo: Sofía Isabel Medina López\nDocumento: CC 1050000004\nFecha de nacimiento: 2019-02-14\nSexo: Femenino\nDirección: Jamundí, Valle del Cauca",
+      text: "Nombre completo: Sofía Isabel Medina López\nDocumento: DNI 1050000004\nFecha de nacimiento: 2019-02-14\nSexo: Femenino\nDirección: San Miguel, Lima",
     }));
     const fakeGenerateText = mock(async () => ({
       text: "fake",
@@ -423,16 +423,16 @@ Dirección: Jamundí, Valle del Cauca`,
         summary: "Historia clínica pediátrica.",
         fields: {
           birthDate: "2019-02-14",
-          countryCode: "170",
+          countryCode: "604",
           deceasedAt: null,
           firstName: "Sofía",
           genderIdentity: null,
           lastName1: "Medina",
           lastName2: "López",
           middleName: "Isabel",
-          municipalityCode: "25438",
+          ubigeoCode: "25438",
           primaryDocumentNumber: "1050000004",
-          primaryDocumentType: "CC",
+          primaryDocumentType: "DNI",
           sexAtBirth: "M",
           zoneCode: null,
         },
@@ -443,15 +443,15 @@ Dirección: Jamundí, Valle del Cauca`,
           lastName1: 0.95,
           lastName2: 0.95,
           middleName: 0.95,
-          municipalityCode: 0.95,
+          ubigeoCode: 0.95,
           primaryDocumentNumber: 0.95,
           primaryDocumentType: 0.95,
           sexAtBirth: 0.95,
         },
         fieldEvidence: {
-          municipalityCode: "Nombre completo: Sofía Isabel Medina López",
+          ubigeoCode: "Nombre completo: Sofía Isabel Medina López",
         },
-        locationHints: { countryName: null, municipalityName: null },
+        locationHints: { countryName: null, ubigeoDistrictName: null },
         warnings: [],
       },
     })) as unknown as typeof generateText;
@@ -471,8 +471,8 @@ Dirección: Jamundí, Valle del Cauca`,
       }
     );
 
-    expect(result.fields.municipalityCode).toBe("76364");
-    expect(result.displayLabels.municipalityCode).toBe("JAMUNDÍ");
+    expect(result.fields.ubigeoCode).toBe("76364");
+    expect(result.displayLabels.ubigeoCode).toBe("JAMUNDÍ");
     expect(fakeFindMunicipality).toHaveBeenCalled();
   });
 });

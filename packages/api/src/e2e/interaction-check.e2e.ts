@@ -59,7 +59,7 @@ export async function runInteractionCheckScenario(): Promise<Scenario> {
     patientId: encounter.patientId,
     prescriberId,
     quantityTotal: "30",
-    routeCode: "oral",
+    routeCode: "ORAL",
     signedAt: new Date().toISOString(),
   };
 

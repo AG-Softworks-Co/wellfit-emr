@@ -59,6 +59,32 @@ describe("cada oficio contesta su propia pregunta", () => {
     expect(routeInWorkspace("/censo", ["nurse"])).toBe(true);
     expect(routeInWorkspace("/medication-orders", ["nurse"])).toBe(false);
   });
+
+  /**
+   * El desperdicio de medicamento era del menú de enfermería porque no había
+   * nadie más a quien dárselo. Ahora lo hay.
+   */
+  test("farmacia dispensa y mide su desperdicio; enfermería ya no", () => {
+    expect(routeInWorkspace("/desperdicio", ["pharmacy"])).toBe(true);
+    expect(routeInWorkspace("/desperdicio", ["nurse"])).toBe(false);
+  });
+
+  test("farmacia ve la receta y el paciente, no la historia clínica", () => {
+    expect(routeInWorkspace("/medication-orders", ["pharmacy"])).toBe(true);
+    expect(routeInWorkspace("/patients", ["pharmacy"])).toBe(true);
+    expect(routeInWorkspace("/clinical-documents", ["pharmacy"])).toBe(false);
+    expect(routeInWorkspace("/appointments", ["pharmacy"])).toBe(false);
+    expect(routeInWorkspace("/agenda/admision", ["pharmacy"])).toBe(false);
+  });
+
+  /**
+   * «Atenciones» contesta «qué he atendido yo». Farmacia no atiende, así que
+   * esa entrada la llevaría a una lista vacía — la versión silenciosa del
+   * defecto de las seis pantallas que se abrían rotas.
+   */
+  test("y no «Atenciones», que para farmacia se abriría vacía", () => {
+    expect(routeInWorkspace("/encounters", ["pharmacy"])).toBe(false);
+  });
 });
 
 describe("cuando no hay que recortar", () => {

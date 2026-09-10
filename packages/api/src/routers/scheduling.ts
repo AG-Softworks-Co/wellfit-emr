@@ -34,6 +34,12 @@ import {
 import { z } from "zod";
 import { patientFullName } from "../clinical/patient-name";
 import type { Context } from "../context";
+import {
+  isKnownSpecialty,
+  listSpecialties,
+  listSpecialtiesForProfession,
+  specialtyNameForCode,
+} from "../master-data/specialties";
 import { enqueueNotificationSafe } from "../notifications/enqueue";
 import {
   type AgendaActor,
@@ -92,9 +98,7 @@ import {
   rangesOverlap,
   SCHEDULE_MODALITIES,
   SlotPlanError,
-  SPECIALTIES,
   slotsPerDay,
-  specialtyNameForCode,
   timeBlocksEnvelope,
 } from "../scheduling/slot-generation";
 import { suggestVisitType } from "../scheduling/visit-type";
@@ -424,12 +428,48 @@ function toPlanError(error: unknown): never {
 
 // ─── Catálogo de especialidades ─────────────────────────────────────────────
 
+/**
+ * El catalogo de especialidades, tal cual lo declara master-data.
+ *
+ * La pantalla ya consumia este endpoint —no habia array duplicado en React— y
+ * eso se conserva: lo que ha cambiado es de donde saca la lista el servidor.
+ * Antes era una constante de TypeScript; ahora es
+ * `config/master-data/specialties.v0.yaml`. Añadir una especialidad al fichero
+ * la pone en el desplegable sin tocar una linea de React ni de este router.
+ *
+ * Se devuelve tambien `profession` y `codeStatus`. El primero es lo que impide
+ * que la pantalla vuelva a ofrecer una especialidad medica para una enfermera;
+ * el segundo es honestidad: ninguna de estas denominaciones esta confirmada
+ * contra un padron oficial, y quien las pinta puede decirlo.
+ *
+ * `name` conserva el nombre del campo en el contrato. Los consumidores lo leen
+ * asi y renombrarlo no aporta nada que no cueste mas de lo que vale.
+ */
 const listSpecialtiesProcedure = permissionProcedure(
   PERMISSIONS.SCHEDULING_READ
 )
-  .input(z.object({}).optional())
-  .output(z.array(z.object({ code: z.string(), name: z.string() })))
-  .handler(() => SPECIALTIES.map((item) => ({ ...item })));
+  .input(z.object({ profession: z.string().min(1).optional() }).optional())
+  .output(
+    z.array(
+      z.object({
+        code: z.string(),
+        codeStatus: z.string(),
+        name: z.string(),
+        profession: z.string(),
+      })
+    )
+  )
+  .handler(({ input }) => {
+    const entries = input?.profession
+      ? listSpecialtiesForProfession(input.profession)
+      : listSpecialties();
+    return entries.map((entry) => ({
+      code: entry.code,
+      codeStatus: entry.code_status,
+      name: entry.display_name,
+      profession: entry.profession,
+    }));
+  });
 
 // ─── Parrillas de disponibilidad ────────────────────────────────────────────
 
@@ -628,6 +668,20 @@ const createScheduleProcedure = permissionProcedure(
         input,
         envelope
       );
+    }
+
+    /*
+      La parrilla se publica con una especialidad, y hasta ahora se aceptaba
+      cualquier cadena: `specialtyNameForCode` devolvia `null` para lo que no
+      conociera y la parrilla nacia igual, con un codigo que ninguna pantalla
+      sabia nombrar. Se comprueba contra el catalogo antes de escribir.
+    */
+    if (!isKnownSpecialty(input.specialtyCode)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Especialidad no reconocida: «${input.specialtyCode}». Las declaradas en specialties.v0.yaml son ${listSpecialties()
+          .map((entry) => entry.code)
+          .join(", ")}.`,
+      });
     }
 
     const scheduleId = crypto.randomUUID();
@@ -1610,7 +1664,7 @@ const bookSlotSchema = z.object({
   /**
    * Primera vez o control. Se deja opcional a proposito: las citas creadas
    * antes de que existiera el campo quedan en `null` y no se les inventa un
-   * valor, porque el CUPS de la factura depende de esto.
+   * valor, porque el codigo CPMS de la factura depende de esto.
    */
   visitType: z.enum(["first_time", "follow_up"]).nullable().optional(),
 });
@@ -3428,7 +3482,7 @@ const rescheduleAppointmentProcedure = permissionProcedure(
 
     // El cupo destino puede ser service-level (`practitionerId` nulo). Sin esto
     // la cita se quedaria sin profesional, saltandose las guardas de reserva y
-    // rompiendo la generacion RIPS aguas abajo.
+    // dejando la atencion sin responsable aguas abajo.
     let reschedulePractitionerId: string;
     try {
       reschedulePractitionerId = resolveReschedulePractitionerId({

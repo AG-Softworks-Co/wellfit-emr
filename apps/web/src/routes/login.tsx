@@ -29,6 +29,11 @@ const DEV_TEST_ACCOUNTS: ReadonlyArray<{ label: string; email: string }> = [
   { label: "Enfermera", email: "nurse@ibt-his.local" },
   { label: "Admisión", email: "reception@ibt-his.local" },
   { label: "Maestro de Agenda", email: "scheduling@ibt-his.local" },
+  /*
+    Farmacia esta ligada a un quimico farmaceutico real. Es la unica cuenta que
+    puede dispensar: ni la medica ni enfermeria, que es el sentido del rol.
+  */
+  { label: "Farmacia", email: "pharmacy@ibt-his.local" },
   { label: "Facturación", email: "billing@ibt-his.local" },
   { label: "Auditor", email: "auditor@ibt-his.local" },
   { label: "Seguridad", email: "security-admin@ibt-his.local" },

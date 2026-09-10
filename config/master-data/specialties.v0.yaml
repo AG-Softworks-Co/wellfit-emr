@@ -1,0 +1,180 @@
+# IBT HIS Platform — catalogo de especialidades clinicas (v0)
+#
+# POR QUE EXISTE ESTE FICHERO
+#
+# Hasta hoy la lista vivia en un array de TypeScript dentro de
+# `packages/api/src/scheduling/slot-generation.ts`: sin fuente, sin version, sin
+# estado de revision, y dentro de un modulo de agenda. Una especialidad no es un
+# detalle de la parrilla; es terminologia clinica, y la terminologia vive en
+# master-data como todo lo demas.
+#
+# QUE ES UNA ESPECIALIDAD, Y QUE NO
+#
+# Aqui solo hay **especialidades**. Los otros tres ejes con los que se confundia
+# viven en otro sitio, y confundirlos es lo que este fichero existe para evitar:
+#
+#   - PROFESION  -> `professional-types.v0.yaml` (medico, enfermera, psicologa...)
+#     Es lo que habilita a ejercer y lo que fija el colegio profesional.
+#     `ENFERM`, `PSICOL`, `NUTRIC`, `FISIOT` y `ODONTO` estaban en la lista
+#     anterior como si fueran especialidades. Son profesiones: se han retirado.
+#
+#   - ROL        -> `auth-roles.v0.yaml` / `practitioner_role.role_code`
+#     Es la funcion que alguien desempeña en la organizacion. «Enfermeria Jefe»
+#     estaba como especialidad y es un rol.
+#
+#   - UPSS       -> `clinical-vocabularies.v0.yaml`, seccion `service_units`
+#     Es la unidad productora de servicios: donde se presta. `URGENC`
+#     («Urgencias») estaba aqui y es la UPSS `EMERGENCIA` — que ademas es el
+#     termino peruano; «urgencias» es uso colombiano.
+#
+# EL CASO LIMITE, DECLARADO EN VOZ ALTA
+#
+# `MEDEME` (Medicina de Emergencias y Desastres) SI es una especialidad medica
+# y **no** es la UPSS `EMERGENCIA`. Una es la formacion del profesional; la otra
+# es el servicio donde trabaja. Un internista puede pasar guardia en Emergencia
+# sin ser emergenciologo, y un emergenciologo puede pasar consulta externa. Se
+# incluye por eso, con codigo distinto del que tenia, para que nadie vuelva a
+# leer una cosa como la otra. Lo mismo vale para `RADIOL` frente a la UPSS
+# `DIAGNOSTICO_POR_IMAGENES`, y para `PATCLI` frente a `PATOLOGIA_CLINICA`.
+#
+# ESTADO NORMATIVO
+#
+# Ninguna de estas listas es un padron oficial. El CMP publica el registro de
+# especialistas (RNE) y las denominaciones de especialidad, pero no en formato
+# maquina que se haya podido obtener y versionar aqui. Por eso el fichero entero
+# es `OPERATIONAL_INTERNAL_NOT_REGULATORY` y cada entrada
+# `PROVISIONAL_REVIEW`: son las denominaciones de uso corriente, no una cita
+# normativa. Ver GAP-ESP-001 en `docs/regulatory/peru/legal-gaps.md`.
+#
+# Cada especialidad declara a que PROFESION pertenece. Sin ese enlace, una
+# especialidad de psicologia y una de medicina vuelven a ser indistinguibles,
+# que es exactamente el problema que se esta arreglando.
+
+version: v0
+country: PE
+nature: OPERATIONAL_INTERNAL_NOT_REGULATORY
+source: Denominaciones de uso corriente en la practica asistencial peruana
+source_version: sin version publicada — no hay padron maquina del CMP/RNE
+source_retrieved_at: null
+supersedes: packages/api/src/scheduling/slot-generation.ts (const SPECIALTIES)
+
+specialties:
+  # ── Especialidades medicas (profesion: physician) ──────────────────────────
+  - code: MEDGEN
+    display_name: Medicina General
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: MEDFAM
+    display_name: Medicina Familiar y Comunitaria
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: MEDINT
+    display_name: Medicina Interna
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: PEDIAT
+    display_name: Pediatría
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: GINOBS
+    display_name: Ginecología y Obstetricia
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: CIRGEN
+    display_name: Cirugía General
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: ORTOPE
+    display_name: Ortopedia y Traumatología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: CARDIO
+    display_name: Cardiología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: DERMAT
+    display_name: Dermatología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: OFTALM
+    display_name: Oftalmología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: OTORRI
+    display_name: Otorrinolaringología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: PSIQUI
+    display_name: Psiquiatría
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: NEUMOL
+    display_name: Neumología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: ENDOCR
+    display_name: Endocrinología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: GASTRO
+    display_name: Gastroenterología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: MEDREH
+    display_name: Medicina de Rehabilitación
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    description: Antes figuraba como «Fisiatría», que es el nombre coloquial.
+    active: true
+  - code: MEDEME
+    display_name: Medicina de Emergencias y Desastres
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    description: >-
+      Especialidad del profesional. NO es la UPSS EMERGENCIA, que es el servicio
+      donde se presta. Sustituye al codigo URGENC, que mezclaba las dos y ademas
+      usaba el termino colombiano.
+    active: true
+  - code: RADIOL
+    display_name: Radiología
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    description: Especialidad medica. La UPSS es DIAGNOSTICO_POR_IMAGENES.
+    active: true
+  - code: PATCLI
+    display_name: Patología Clínica
+    profession: physician
+    code_status: PROVISIONAL_REVIEW
+    description: >-
+      Especialidad medica. La UPSS es PATOLOGIA_CLINICA. Antes figuraba como
+      «Laboratorio Clinico», que es el servicio, no la especialidad.
+    active: true
+
+  # ── Especialidades de otras profesiones ───────────────────────────────────
+  # Una especialidad no es exclusiva de la medicina. Lo que no vale es meter la
+  # profesion entera como si fuera una especialidad suya.
+  - code: PSICLI
+    display_name: Psicología Clínica
+    profession: psychologist
+    code_status: PROVISIONAL_REVIEW
+    active: true
+  - code: NUTCLI
+    display_name: Nutrición Clínica
+    profession: nutritionist
+    code_status: PROVISIONAL_REVIEW
+    active: true

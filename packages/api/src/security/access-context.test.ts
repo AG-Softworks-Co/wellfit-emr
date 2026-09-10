@@ -135,7 +135,7 @@ describe("permissionCodesForActiveRoles", () => {
       ],
       [
         { roleId: "role-physician", code: PERMISSIONS.PATIENTS_READ },
-        { roleId: "role-billing", code: PERMISSIONS.RIPS_EXPORT },
+        { roleId: "role-billing", code: PERMISSIONS.IHCE_EXPORT },
       ]
     );
 
@@ -264,7 +264,7 @@ describe("buildActorAccessContext", () => {
       ],
       rolePermissions: [
         { roleId: "role-physician", code: PERMISSIONS.PATIENTS_READ },
-        { roleId: "role-billing", code: PERMISSIONS.RIPS_EXPORT },
+        { roleId: "role-billing", code: PERMISSIONS.IHCE_EXPORT },
         { roleId: "role-physician", code: "unknown.permission" },
       ],
       organizationId: "org-1",
@@ -278,7 +278,7 @@ describe("buildActorAccessContext", () => {
 
     expect(actor.clinicalRoleCodes).toEqual(["physician"]);
     expect(actor.permissions.has(PERMISSIONS.PATIENTS_READ)).toBe(true);
-    expect(actor.permissions.has(PERMISSIONS.RIPS_EXPORT)).toBe(false);
+    expect(actor.permissions.has(PERMISSIONS.IHCE_EXPORT)).toBe(false);
     expect(actor.permissions.has("unknown.permission")).toBe(false);
     expect(actor.siteScope).toEqual({ kind: "sites", siteIds: ["site-1"] });
     expect(actor.hashedIp).toBe(hashIpAddress("198.51.100.4"));

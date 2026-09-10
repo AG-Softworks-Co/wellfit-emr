@@ -6,7 +6,9 @@ import {
 } from "./client";
 
 /**
- * Recorrido E2E de R—03: una devolución exige causa clínica tipificada.
+ * Recorrido E2E de R—03 y de quién dispensa.
+ *
+ * **R—03: una devolución exige causa clínica tipificada.**
  *
  * La regla vive en el dato —el catálogo de causas no admite ninguna
  * administrativa— y estaba fijada por pruebas de lógica pura. Aquí se comprueba
@@ -16,6 +18,18 @@ import {
  * De paso fija la distinción que sostiene el KPI del proyecto: devolver no es
  * desperdiciar. Lo que vuelve a stock no cuenta como pérdida; contarlo inflaría
  * el número y ocultaría el problema real.
+ *
+ * **Y quién dispensa.** Hasta hoy la entrega la guardaba
+ * `clinical_records.write`, que tienen médico y enfermería: el mismo que
+ * recetaba podía dispensarse lo recetado, y el registro nombraba como
+ * responsable a quien el cliente escribiera en el formulario. Ahora hay un
+ * permiso propio —`pharmacy.dispense`—, un rol que lo tiene, y quien entrega
+ * sale del vínculo usuario→profesional, no del cuerpo de la petición.
+ *
+ * Por eso el recorrido usa **dos sesiones**: la médica prescribe, la farmacia
+ * entrega. Es el flujo real, y además es lo único que puede ejercer la
+ * separación: con una sola cuenta, una barrera entre dos oficios pasa en verde
+ * sin haber sido nunca atacada.
  */
 
 /** Lo que una causa de devolución nunca debe ser: administrativa. */
@@ -37,9 +51,12 @@ interface OrderRow {
 
 export async function runMedicationDispenseScenario(): Promise<Scenario> {
   const scenario = new ScenarioImpl(
-    "R—03 · Una devolución exige causa clínica tipificada"
+    "Farmacia · dispensar es un acto con responsable (R—03)"
   );
+  /** Quien receta. */
   const session = await signIn("physician@ibt-his.local");
+  /** Quien entrega. Otra persona, a propósito: ahí está la barrera. */
+  const pharmacy = await signIn("pharmacy@ibt-his.local");
 
   const encounter = await findOpenEncounter(session);
   const { practitioners } = await session.rpc<{
@@ -47,7 +64,7 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
   }>("facilities/listPractitioners", { limit: 1, offset: 0 });
   const practitionerId = practitioners[0]?.id ?? "";
 
-  const { reasons } = await session.rpc<{ reasons: ReturnReason[] }>(
+  const { reasons } = await pharmacy.rpc<{ reasons: ReturnReason[] }>(
     "medicationDispenses/listReturnReasons"
   );
 
@@ -87,15 +104,68 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     patientId: encounter.patientId,
     prescriberId: practitionerId,
     quantityTotal: "9",
-    routeCode: "oral",
+    routeCode: "ORAL",
     signedAt: new Date().toISOString(),
   });
   created.push(order.id);
 
-  const dispense = await session.rpc<{ encounterId: string; id: string }>(
+  /*
+    La bandeja de farmacia es la cola, no su autoria: no receta nada, asi que
+    acotar por prescriptor —la regla del clinico— le dejaria la pantalla vacia.
+    Se comprueba con la receta recien creada porque un recorrido que depende de
+    lo que hubiera en la base no comprueba nada.
+
+    Vive en SQL y por eso se ataca desde aqui: la version que filtra y la que
+    dejo de filtrar devuelven listas igual de plausibles.
+  */
+  const queue = await pharmacy.rpc<{ items: { id: string }[] }>(
+    "medicationOrders/list",
+    { limit: 100, offset: 0 }
+  );
+  scenario.record(
+    "sin filtrar, farmacia ve la cola: lo recetado que nadie ha despachado",
+    queue.items.some((row) => row.id === order.id),
+    `${queue.items.length} recetas pendientes, incluida la recién emitida`
+  );
+
+  /*
+    La misma llamada, sin filtro, contesta otra cosa a quien receta: lo suyo por
+    autoria. La receta que acaba de crearse va firmada por **otro** profesional
+    —el primero del catalogo—, asi que no debe estar en su bandeja aunque si
+    este en la cola de farmacia. Ese contraste es lo unico que distingue un
+    filtro que funciona de uno que dejo de filtrar en silencio.
+  */
+  const doctorTray = await session.rpc<{
+    items: { id: string; prescriberId: string }[];
+  }>("medicationOrders/list", { limit: 100, offset: 0 });
+  const prescribers = new Set(doctorTray.items.map((row) => row.prescriberId));
+  scenario.record(
+    "y a quien receta la misma llamada le contesta lo suyo, no la cola",
+    !doctorTray.items.some((row) => row.id === order.id) &&
+      prescribers.size <= 1,
+    `${doctorTray.items.length} prescripciones, ${prescribers.size} prescriptor(es): la de otro colega no aparece`
+  );
+
+  /*
+    La comprobacion que da sentido al rol: quien firmo la receta no la puede
+    despachar. Si esto pasara a aceptacion, la separacion entre prescribir y
+    entregar habria dejado de existir sin que ninguna otra cifra lo dijera.
+  */
+  await scenario.expectRejected(
+    "la médica que prescribe no puede dispensar lo que acaba de recetar",
+    "FORBIDDEN",
+    () =>
+      session.rpc("medicationDispenses/dispense", {
+        medicationOrderId: order.id,
+        quantity: 9,
+        unit: "tableta",
+        unitCostCents: 120,
+      })
+  );
+
+  const dispense = await pharmacy.rpc<{ encounterId: string; id: string }>(
     "medicationDispenses/dispense",
     {
-      dispensedBy: practitionerId,
       medicationOrderId: order.id,
       quantity: 9,
       unit: "tableta",
@@ -114,15 +184,14 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     "una causa administrativa inventada se rechaza",
     "BAD_REQUEST",
     () =>
-      session.rpc("medicationDispenses/returnDispense", {
+      pharmacy.rpc("medicationDispenses/returnDispense", {
         dispenseId: dispense.id,
         quantity: 1,
         reasonCode: "REAGENDAMIENTO",
-        returnedBy: practitionerId,
       })
   );
 
-  const returned = await session.rpc<{
+  const returned = await pharmacy.rpc<{
     id: string;
     status: string;
     wastedCents: number;
@@ -131,7 +200,6 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     note: "Recorrido E2E: devolución con causa clínica del catálogo.",
     quantity: 3,
     reasonCode: reusable?.code ?? wasteful?.code ?? "",
-    returnedBy: practitionerId,
   });
   scenario.record(
     "una causa clínica del catálogo sí se acepta",
@@ -149,14 +217,13 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     );
   }
 
-  const wasted = await session.rpc<{ wastedCents: number }>(
+  const wasted = await pharmacy.rpc<{ wastedCents: number }>(
     "medicationDispenses/returnDispense",
     {
       dispenseId: dispense.id,
       note: "Recorrido E2E: devolución que sí destruye producto.",
       quantity: 2,
       reasonCode: wasteful?.code ?? "",
-      returnedBy: practitionerId,
     }
   );
   scenario.record(
@@ -175,12 +242,11 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     "no se puede devolver más de lo dispensado",
     "BAD_REQUEST",
     () =>
-      session.rpc("medicationDispenses/returnDispense", {
+      pharmacy.rpc("medicationDispenses/returnDispense", {
         dispenseId: dispense.id,
         note: "Recorrido E2E: cantidad deliberadamente superior a la dispensada.",
         quantity: 999,
         reasonCode: reusable?.code ?? wasteful?.code ?? "",
-        returnedBy: practitionerId,
       })
   );
 
@@ -196,7 +262,7 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     de recorrido. Lo que si se comprueba aqui es lo que **no depende del modo**,
     que es lo que de verdad hay que defender.
   */
-  const policy = await session.rpc<{
+  const policy = await pharmacy.rpc<{
     mode: string;
     modeRationale: string;
     origins: { code: string; isOfficial: boolean }[];
@@ -216,10 +282,9 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     `${policy.origins.length} orígenes seleccionables, ninguno oficial`
   );
 
-  const withoutCode = await session.rpc<{ id: string }>(
+  const withoutCode = await pharmacy.rpc<{ id: string }>(
     "medicationDispenses/dispense",
     {
-      dispensedBy: practitionerId,
       medicationOrderId: order.id,
       productName: "Paracetamol 500 mg · recorrido E2E",
       quantity: 1,
@@ -243,8 +308,7 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     "pero un origen del dato inventado sí se rechaza, en cualquier modo",
     "BAD_REQUEST",
     () =>
-      session.rpc("medicationDispenses/dispense", {
-        dispensedBy: practitionerId,
+      pharmacy.rpc("medicationDispenses/dispense", {
         medicationOrderId: order.id,
         origenDato: "PADRON_QUE_ME_INVENTO",
         quantity: 1,
@@ -255,7 +319,7 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     "Origen del dato no reconocido"
   );
 
-  const dispensed = await session.rpc<{
+  const dispensed = await pharmacy.rpc<{
     dispenses: {
       codigoSismed: string | null;
       id: string;
@@ -268,6 +332,69 @@ export async function runMedicationDispenseScenario(): Promise<Scenario> {
     "y queda escrito de dónde salió la identificación, no en blanco",
     mine?.origenDato === "CAPTURA_MANUAL" && mine?.codigoSismed === null,
     `origen ${mine?.origenDato ?? "?"} · código ${mine?.codigoSismed ?? "ninguno"}`
+  );
+
+  // ------------------- lo que farmacia ve, y lo que no
+  /*
+    Un aviso se apaga cuando el hecho deja de ser cierto, no cuando alguien lo
+    lee: despachada la receta, sale de la cola sola. Si esto fallara, la bandeja
+    crecería para siempre y dejaría de servir para decidir por dónde seguir.
+  */
+  const queueAfter = await pharmacy.rpc<{ items: { id: string }[] }>(
+    "medicationOrders/list",
+    { limit: 100, offset: 0 }
+  );
+  scenario.record(
+    "y una vez despachada, sale de la cola sin que nadie la marque",
+    !queueAfter.items.some((row) => row.id === order.id),
+    `${queueAfter.items.length} pendientes, ya sin la recién despachada`
+  );
+
+  /*
+    Farmacia ve la receta y el paciente **para poder frenar**: una entrega a
+    ciegas no se puede detener ante una alergia. Lo que no ve es la historia
+    completa — entregar un frasco no la necesita.
+  */
+  const byEncounter = await pharmacy.rpc<{ items: unknown[] }>(
+    "medicationOrders/list",
+    { encounterId: encounter.id, limit: 20, offset: 0 }
+  );
+  scenario.record(
+    "desde el episodio sí ve la receta entera, despachada o no",
+    byEncounter.items.length > 0,
+    `${byEncounter.items.length} prescripciones del episodio`
+  );
+
+  await scenario.expectRejected(
+    "pero no la historia clínica del paciente",
+    "FORBIDDEN",
+    () =>
+      pharmacy.rpc("clinicalDocuments/list", {
+        limit: 5,
+        offset: 0,
+        patientId: encounter.patientId,
+      })
+  );
+
+  await scenario.expectRejected(
+    "ni puede prescribir lo que le toca entregar",
+    "FORBIDDEN",
+    () =>
+      pharmacy.rpc("medicationOrders/create", {
+        atcCode: PARACETAMOL,
+        concentration: "500 mg",
+        dosageForm: "tableta",
+        dose: "1",
+        durationText: "3 dias",
+        encounterId: encounter.id,
+        frequencyText: "cada 8 horas",
+        genericName: "Paracetamol",
+        patientId: encounter.patientId,
+        prescriberId: practitionerId,
+        quantityTotal: "9",
+        routeCode: "ORAL",
+        signedAt: new Date().toISOString(),
+      })
   );
 
   /*

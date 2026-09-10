@@ -302,16 +302,16 @@ describe("enforceAnyPermission", () => {
     const billing = actorFromRoleMatrix(CLINICAL_ROLES.BILLING);
     const granted = enforceAnyPermission(enforceContext, billing, [
       PERMISSIONS.CLINICAL_RECORDS_READ,
-      PERMISSIONS.RIPS_READ,
+      PERMISSIONS.BILLING_READ,
     ]);
-    expect(granted).toBe(PERMISSIONS.RIPS_READ);
+    expect(granted).toBe(PERMISSIONS.BILLING_READ);
   });
 
   test("denies when none match", () => {
     const reception = actorFromRoleMatrix(CLINICAL_ROLES.RECEPTION);
     expectForbidden(() =>
       enforceAnyPermission(enforceContext, reception, [
-        PERMISSIONS.RIPS_EXPORT,
+        PERMISSIONS.IHCE_EXPORT,
         PERMISSIONS.CLINICAL_DOCUMENTS_SIGN,
       ])
     );

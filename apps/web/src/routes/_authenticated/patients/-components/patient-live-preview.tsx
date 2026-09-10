@@ -57,7 +57,7 @@ function Line({
 export function PatientLivePreview({
   documentTypeLabel,
   genderLabel,
-  municipalityLabel,
+  ubigeoLabel,
   onAddInsurance,
   payerLabel,
   sexLabel,
@@ -65,7 +65,7 @@ export function PatientLivePreview({
 }: {
   documentTypeLabel: string;
   genderLabel: string;
-  municipalityLabel: string;
+  ubigeoLabel: string;
   onAddInsurance: () => void;
   payerLabel: string | null;
   sexLabel: string;
@@ -158,7 +158,7 @@ export function PatientLivePreview({
             null
           }
         />
-        <Line value={municipalityLabel || null} />
+        <Line value={ubigeoLabel || null} />
       </PreviewBlock>
 
       <PreviewBlock

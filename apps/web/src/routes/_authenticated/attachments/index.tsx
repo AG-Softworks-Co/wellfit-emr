@@ -72,7 +72,7 @@ function getEntityOptions(
         organizations: Array<{
           id: string;
           name: string;
-          taxId: string | null;
+          ruc: string | null;
         }>;
       }
     | undefined,
@@ -119,7 +119,7 @@ function getEntityOptions(
       organizationsData?.organizations.map((o) => ({
         value: o.id,
         label: o.name,
-        description: o.taxId ?? "Sin NIT",
+        description: o.ruc ?? "Sin RUC",
       })) ?? []
     );
   }

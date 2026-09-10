@@ -59,7 +59,6 @@ export const SEVERITY_ORDER: Record<Severity, number> = {
 export const ALERT_ICONS: Record<string, LucideIcon> = {
   waiting: AlertTriangle,
   unassigned: CalendarDays,
-  rips: PieChart,
   results: Activity,
   consents: CheckCircle2,
   security: ShieldAlert,

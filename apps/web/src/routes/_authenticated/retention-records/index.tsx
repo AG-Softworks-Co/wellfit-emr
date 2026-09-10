@@ -38,24 +38,32 @@ export const Route = createFileRoute("/_authenticated/retention-records/")({
 
 const LIMIT = 50;
 
-const RETENTION_CLASS_OPTIONS = [
-  { value: "hc_paper", label: "HC papel" },
-  { value: "hc_digital", label: "HC digital" },
-  { value: "rips", label: "RIPS" },
-  { value: "interoperabilidad", label: "Interoperabilidad" },
-  { value: "imagenes", label: "Imágenes" },
-  { value: "administrativo", label: "Administrativo" },
-  { value: "legal", label: "Legal" },
-] as const;
+/*
+  La lista de clases NO vive aquí, y esto es la corrección del defecto.
 
+  Había una lista local de siete opciones —`hc_paper`, `hc_digital`, `rips`,
+  `interoperabilidad`, `imagenes`, `administrativo`, `legal`— y el servidor
+  acepta otras ocho. **No coincidía ni una.** Cada intento de crear un registro
+  moría en el `.refine()` del router con «Invalid retention class», y como
+  `retention-records` no tenía recorrido E2E, la pantalla llevaba rota sin que
+  nadie lo notara.
+
+  Una de aquellas opciones era `rips`: una clase retirada junto con el módulo
+  colombiano que la pantalla seguía ofreciendo como si existiera.
+
+  Ahora las clases se piden a `masterData.listRetentionClasses`. No es solo
+  quitar el residuo: es que una pantalla no puede tener su propia idea de lo que
+  el servidor acepta, porque cuando las dos ideas se separan gana el servidor y
+  pierde el usuario.
+*/
 const LEGAL_HOLD_OPTIONS = [
   { value: "false", label: "No" },
   { value: "true", label: "Sí" },
 ] as const;
 
-function getRetentionClassLabel(value: string): string | undefined {
-  return RETENTION_CLASS_OPTIONS.find((option) => option.value === value)
-    ?.label;
+function useRetentionCatalog() {
+  const { data } = useQuery(orpc.masterData.listRetentionClasses.queryOptions());
+  return data;
 }
 
 function getLegalHoldLabel(value: string): string | undefined {
@@ -74,6 +82,10 @@ function getLegalHoldFilterLabel(value: string): string | undefined {
 
 function RetentionRecordsPage() {
   const navigate = useNavigate();
+  const retentionCatalog = useRetentionCatalog();
+  const retentionClassOptions = retentionCatalog?.classes ?? [];
+  const retentionClassLabel = (value: string) =>
+    retentionClassOptions.find((option) => option.code === value)?.label;
   const [offset, setOffset] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -228,7 +240,7 @@ function RetentionRecordsPage() {
     {
       header: "Clase",
       accessor: (row: { retentionClass: string }) =>
-        getRetentionClassLabel(row.retentionClass) ?? row.retentionClass,
+        retentionClassLabel(row.retentionClass) ?? row.retentionClass,
     },
     {
       header: "Fecha disparador",
@@ -478,13 +490,16 @@ function RetentionRecordsPage() {
                 >
                   <SelectTrigger id="rr-retention-class">
                     <SelectValue placeholder="Seleccionar...">
-                      {getRetentionClassLabel(retentionClass)}
+                      {retentionClassLabel(retentionClass)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    {RETENTION_CLASS_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
+                    {retentionClassOptions.map((option) => (
+                      <SelectItem key={option.code} value={option.code}>
                         {option.label}
+                        {option.durationYears === null
+                          ? ""
+                          : ` · ${option.durationYears} años`}
                       </SelectItem>
                     ))}
                   </SelectContent>

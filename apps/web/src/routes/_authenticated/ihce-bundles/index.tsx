@@ -322,7 +322,7 @@ function IhceBundlesListPage() {
             {showForm ? "Cancelar" : "Nuevo bundle"}
           </Button>
         }
-        description="Bundles FHIR/RDA para interoperabilidad IHCE"
+        description="Paquetes de historia clínica con formato propio. Todavía no son FHIR."
         icon={Share2}
         iconBgClass="bg-indigo-100 text-indigo-600"
         title="Bundles IHCE"

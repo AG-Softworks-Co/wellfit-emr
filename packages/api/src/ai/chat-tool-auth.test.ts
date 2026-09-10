@@ -428,15 +428,20 @@ describe("assertChatToolAuthorized — billing", () => {
     trackListScopeSpy(mockPatientCareSiteLinks([]));
   });
 
-  test("allows RIPS catalog search", async () => {
+  /**
+   * Consultar el CIE-10 del MINSA es leer un código público, pero pedirlo
+   * exige el permiso clínico: quien factura no documenta, y darle el buscador
+   * de diagnósticos le pondría a mano un vocabulario que no le toca escribir.
+   */
+  test("denies Peru catalog search", async () => {
     const context = createChatContext(billing, createPatientLookupDb(true));
     const result = await assertChatToolAuthorized(
       context,
-      "search_rips_reference",
+      "search_peru_catalog",
       { search: "J18" },
       patientId
     );
-    expect(result).toEqual({ ok: true });
+    expect(result).not.toEqual({ ok: true });
   });
 
   test("denies clinical allergies read", async () => {

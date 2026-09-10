@@ -1,73 +1,81 @@
 # IBT HIS Platform — catalogo geografico canonico (UBIGEO, v0)
 #
-# Reemplaza la geografia colombiana: DIVIPOLA del DANE
-# (`packages/api/src/patients/colombia-departments.ts`) y la tabla `Municipio`
-# de SISPRO, con 1.124 municipios que no existen en Peru.
+# ESTE FICHERO YA NO CONTIENE EL PADRON. Lo contiene
+# `resources/peru/ubigeo-inei-2022.csv`, que es el fichero del INEI con sus
+# 1.891 distritos, y su procedencia esta en `resources/peru/PROCEDENCIA.md`.
+#
+# Lo que queda aqui son las dos cosas que el padron no trae y que si son
+# nuestras: la declaracion de que autoridad manda, y los nombres con tilde
+# para pantalla.
 #
 # ESTRUCTURA. El UBIGEO peruano tiene tres niveles y seis digitos:
 #   DD      departamento   (2 digitos)
 #   DDPP    provincia      (4 digitos)
 #   DDPPDD  distrito       (6 digitos)
-# Colombia tiene dos niveles, asi que no es un renombrado: es otra jerarquia.
-#
-# REGLA DE PROCEDENCIA. Los 25 departamentos y la Provincia Constitucional del
-# Callao son division politica estable y sus codigos UBIGEO son de uso corriente.
-# Las ~196 provincias y ~1.874 distritos NO se transcriben aqui de memoria: se
-# ingieren del padron oficial del INEI. Ver GAP-GEO-001 en
-# docs/regulatory/peru/legal-gaps.md.
+# Colombia tiene dos niveles, asi que no fue un renombrado: es otra jerarquia.
 
 version: v0
 country: PE
 authority: INEI
 code_format: "DD | DDPP | DDPPDD"
-legal_validity_note: REVIEW_REQUIRED_FOR_FULL_UBIGEO_INGESTION
+legal_validity_note: INGESTED_FROM_INEI_OPEN_DATA_2022
 supersedes:
   catalog: Municipio + COLOMBIA_DEPARTMENTS
   authority: SISPRO / DANE DIVIPOLA (Colombia)
 
-# Estado de la ingesta por nivel. El producto no debe afirmar cobertura que no
-# tiene: un selector de distrito vacio es honesto; uno con distritos inventados
-# manda un paciente a un lugar que no existe.
+source:
+  file: resources/peru/ubigeo-inei-2022.csv
+  publisher: Instituto Nacional de Estadistica e Informatica
+  licence: Open Data Commons Open Database License (ODbL)
+  ingested_on: 2026-09-09
+
+# Los tres niveles vienen del mismo fichero, asi que o estan los tres o no esta
+# ninguno. GAP-GEO-001 se cierra con esta ingesta.
 levels:
   department:
     status: COMPLETE
-    source: Division politica del Peru; codigos UBIGEO de departamento en orden alfabetico INEI.
+    source: Padron INEI 2022, nivel departamento.
   province:
-    status: PENDING_INEI_INGESTION
-    gap: GAP-GEO-001
+    status: COMPLETE
+    source: Padron INEI 2022, nivel provincia.
   district:
-    status: PENDING_INEI_INGESTION
-    gap: GAP-GEO-001
+    status: COMPLETE
+    source: Padron INEI 2022, nivel distrito.
 
-departments:
-  - { code: "01", name: Amazonas }
-  - { code: "02", name: Áncash }
-  - { code: "03", name: Apurímac }
-  - { code: "04", name: Arequipa }
-  - { code: "05", name: Ayacucho }
-  - { code: "06", name: Cajamarca }
-  - { code: "07", name: Callao, note: Provincia Constitucional del Callao }
-  - { code: "08", name: Cusco }
-  - { code: "09", name: Huancavelica }
-  - { code: "10", name: Huánuco }
-  - { code: "11", name: Ica }
-  - { code: "12", name: Junín }
-  - { code: "13", name: La Libertad }
-  - { code: "14", name: Lambayeque }
-  - { code: "15", name: Lima }
-  - { code: "16", name: Loreto }
-  - { code: "17", name: Madre de Dios }
-  - { code: "18", name: Moquegua }
-  - { code: "19", name: Pasco }
-  - { code: "20", name: Piura }
-  - { code: "21", name: Puno }
-  - { code: "22", name: San Martín }
-  - { code: "23", name: Tacna }
-  - { code: "24", name: Tumbes }
-  - { code: "25", name: Ucayali }
-
-# Se ingieren del padron INEI. Vacio a proposito: ver `levels.province`.
-provinces: []
-
-# Se ingieren del padron INEI. Vacio a proposito: ver `levels.district`.
-districts: []
+# Nombres para pantalla, y **solo** para pantalla.
+#
+# El INEI publica todo en mayusculas y sin tildes: «ANCASH», «JUNIN». Eso es lo
+# que dice el padron y es lo que se guarda; ponerle tildes al dato oficial seria
+# empezar a editarlo. Pero un producto peruano que escribe «Ancash» en la ficha
+# de un paciente esta mal escrito, asi que la capa de presentacion se declara
+# aparte y se ve de un vistazo que es editorial.
+#
+# Solo los 25 departamentos: son pocos, estables y salen en todas las pantallas.
+# Provincias y distritos se muestran con la capitalizacion automatica del padron,
+# que es lo mismo que hacen los sistemas del propio Estado.
+display_names:
+  "01": Amazonas
+  "02": Áncash
+  "03": Apurímac
+  "04": Arequipa
+  "05": Ayacucho
+  "06": Cajamarca
+  "07": Callao
+  "08": Cusco
+  "09": Huancavelica
+  "10": Huánuco
+  "11": Ica
+  "12": Junín
+  "13": La Libertad
+  "14": Lambayeque
+  "15": Lima
+  "16": Loreto
+  "17": Madre de Dios
+  "18": Moquegua
+  "19": Pasco
+  "20": Piura
+  "21": Puno
+  "22": San Martín
+  "23": Tacna
+  "24": Tumbes
+  "25": Ucayali

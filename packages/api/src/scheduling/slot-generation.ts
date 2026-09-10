@@ -274,34 +274,22 @@ export function rangesOverlap(
   return aStart.getTime() < bEnd.getTime() && aEnd.getTime() > bStart.getTime();
 }
 
-/** Especialidades habilitadas para la parrilla (catálogo operativo interno). */
-export const SPECIALTIES: readonly { code: string; name: string }[] = [
-  { code: "MEDGEN", name: "Medicina General" },
-  { code: "MEDFAM", name: "Medicina Familiar" },
-  { code: "MEDINT", name: "Medicina Interna" },
-  { code: "PEDIAT", name: "Pediatría" },
-  { code: "GINOBS", name: "Ginecología y Obstetricia" },
-  { code: "CIRGEN", name: "Cirugía General" },
-  { code: "ORTOPE", name: "Ortopedia y Traumatología" },
-  { code: "CARDIO", name: "Cardiología" },
-  { code: "DERMAT", name: "Dermatología" },
-  { code: "OFTALM", name: "Oftalmología" },
-  { code: "OTORRI", name: "Otorrinolaringología" },
-  { code: "PSIQUI", name: "Psiquiatría" },
-  { code: "PSICOL", name: "Psicología" },
-  { code: "NUTRIC", name: "Nutrición y Dietética" },
-  { code: "FISIOT", name: "Fisioterapia" },
-  { code: "ODONTO", name: "Odontología General" },
-  { code: "ENFERM", name: "Enfermería" },
-  { code: "URGENC", name: "Urgencias" },
-];
+/*
+  Las especialidades ya no viven aqui.
 
-export function specialtyNameForCode(code: string | null): string | null {
-  if (!code) {
-    return null;
-  }
-  return SPECIALTIES.find((item) => item.code === code)?.name ?? null;
-}
+  Estaban en este fichero como un array de dieciocho entradas, dentro de un
+  modulo de agenda, y mezclaban tres ejes: especialidades de verdad (`CARDIO`),
+  profesiones (`ENFERM`, `PSICOL`, `NUTRIC`, `FISIOT`, `ODONTO`) y una UPSS
+  (`URGENC`). Ahora estan en `config/master-data/specialties.v0.yaml`, con
+  fuente, version y estado de revision como el resto de la terminologia, y cada
+  una declarando a que profesion pertenece.
+
+  No se reexportan desde aqui a proposito. Este modulo es puro y se importa
+  desde el navegador; el catalogo lee del disco con `node:fs`, y un reexport
+  arrastraria ese modulo al bundle del cliente —que es exactamente lo que paso
+  al intentarlo—. Quien necesite especialidades importa
+  `../master-data/specialties`.
+*/
 
 export const SCHEDULE_MODALITIES = [
   "presencial",

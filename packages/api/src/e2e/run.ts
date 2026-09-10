@@ -22,7 +22,12 @@ import { runMedicationDispenseScenario } from "./medication-dispense.e2e";
 import { runOwnWorkScopeScenario } from "./own-work-scope.e2e";
 import { runPatientPortalScenario } from "./patient-portal.e2e";
 import { runPatientRegistrationScenario } from "./patient-registration.e2e";
-import { runRipsExportScenario } from "./rips-export.e2e";
+import { runPeruCatalogsScenario } from "./peru-catalogs.e2e";
+import { runFlujosSecundariosScenario } from "./flujos-secundarios.e2e";
+import { runObservacionesScenario } from "./observaciones.e2e";
+import { runRetentionScenario } from "./retention.e2e";
+import { runRolesClinicosScenario } from "./roles-clinicos.e2e";
+import { runTerminologyAxesScenario } from "./terminology-axes.e2e";
 
 /**
  * Ejecuta los recorridos E2E contra la pila local levantada.
@@ -63,7 +68,14 @@ const scenarios: (() => Promise<Scenario>)[] = [
   // Los limites de acceso van al final: no dependen de nada y ensucian menos.
   runAccessBoundariesScenario,
   runPatientPortalScenario,
-  runRipsExportScenario,
+  // Los padrones peruanos: que existan, que sean los oficiales, y que no se
+  // pueda escribir un codigo de otro pais.
+  runPeruCatalogsScenario,
+  runFlujosSecundariosScenario,
+  runObservacionesScenario,
+  runRetentionScenario,
+  runRolesClinicosScenario,
+  runTerminologyAxesScenario,
 ];
 
 let failures = 0;

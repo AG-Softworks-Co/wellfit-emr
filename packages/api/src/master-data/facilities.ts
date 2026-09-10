@@ -19,6 +19,17 @@ export const canonicalFacilitySchema = z.object({
   address: nonEmpty.nullish(),
   aliases: z.array(nonEmpty).default([]),
   city: nonEmpty.nullish(),
+  /**
+   * Distrito UBIGEO de la sede, resuelto contra el padron del INEI.
+   *
+   * Seis digitos o nada. Antes la sede se sembraba con un municipio colombiano
+   * cualquiera; una sede sin distrito es un hueco, una con el distrito de otro
+   * pais es un dato falso.
+   */
+  ubigeo_district: z
+    .string()
+    .regex(/^\d{6}$/, "El distrito UBIGEO tiene seis digitos")
+    .nullish(),
   complex_id: nonEmpty.nullish(),
   complex_name: nonEmpty.nullish(),
   country: nonEmpty.nullish(),

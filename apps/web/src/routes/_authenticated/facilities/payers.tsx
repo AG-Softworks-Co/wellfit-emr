@@ -49,14 +49,19 @@ function PayersPage() {
   const [eapbSearch, setEapbSearch] = useState("");
 
   /**
-   * Solo las entidades del sistema de salud tienen código EAPB. Para una IPS,
-   * un particular o una póliza el código es interno y se escribe a mano; el
-   * servidor aplica exactamente el mismo criterio antes de guardar.
+   * Solo los financiadores del sistema de salud peruano se eligen de la lista;
+   * un particular o una póliza internacional llevan código interno escrito a
+   * mano, y el servidor aplica exactamente el mismo criterio antes de guardar.
+   *
+   * La lista son **esquemas** —SIS, EsSalud, EPS— y no aseguradoras una por
+   * una: el padrón de IAFAS de SUSALUD, que las enumeraría con su código, no
+   * está disponible (GAP-FIN-001). Antes se cotejaba contra EAPB de SISPRO, o
+   * sea contra el registro colombiano de aseguradoras.
    */
   const requiresEapb = payerType === "EPS" || payerType === "arl";
 
   const eapbQuery = useQuery({
-    ...orpc.payers.searchEapb.queryOptions({
+    ...orpc.payers.searchFinancing.queryOptions({
       input: { search: eapbSearch.trim() },
     }),
     enabled: requiresEapb && eapbSearch.trim().length >= 2,
@@ -64,7 +69,7 @@ function PayersPage() {
   });
 
   const eapbOptions = (eapbQuery.data?.items ?? []).map((entity) => ({
-    description: entity.nit ? `NIT ${entity.nit}` : undefined,
+    description: entity.financier,
     label: `${entity.code} · ${entity.name}`,
     value: entity.code,
   }));
@@ -365,7 +370,7 @@ function PayersPage() {
                 {requiresEapb ? (
                   <>
                     <SearchSelect
-                      emptyMessage="Sin coincidencias en el catálogo EAPB"
+                      emptyMessage="Sin coincidencias en los esquemas de financiamiento"
                       loading={eapbQuery.isFetching}
                       onChange={(value) => {
                         setCode(value);

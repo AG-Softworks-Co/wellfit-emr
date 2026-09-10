@@ -40,15 +40,15 @@ import { z } from "zod";
 
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
+import { useMyAccess } from "@/hooks/use-my-access";
 import { type ClinicalCheck, clinicalConflictOf } from "@/lib/orpc-errors";
+import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import {
   orpc,
   queryClient,
   withSuppressedAccessDeniedToast,
 } from "@/utils/orpc";
-
-const TRAILING_ZERO_DECIMALS_REGEX = /\.?0+$/;
 
 const searchSchema = z.object({
   encounterId: z.string().optional(),
@@ -136,9 +136,9 @@ function CreateMedicationOrderForm({
   );
 
   const { data: cumData, isLoading: cumLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
+    orpc.peruReference.listEntries.queryOptions({
       input: {
-        tableName: "CatalogoCUMs",
+        catalogCode: "ATC",
         limit: 20,
         search: cumSearch || undefined,
       },
@@ -146,31 +146,41 @@ function CreateMedicationOrderForm({
   );
 
   const { data: selectedCumData } = useQuery({
-    ...orpc.ripsReference.getEntry.queryOptions({
-      input: { tableName: "CatalogoCUMs", code: selectedCumCode },
+    ...orpc.peruReference.getEntry.queryOptions({
+      input: { catalogCode: "ATC", code: selectedCumCode },
     }),
     enabled: !!selectedCumCode,
   });
 
-  const { data: ffmData, isLoading: ffmLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "FFM",
-        limit: 20,
-        search: ffmSearch || undefined,
-      },
-    })
+  /*
+    Forma farmaceutica y unidad de dosis salen del vocabulario propio. `FFM`
+    traia codigos del NCI Thesaurus servidos por un feed colombiano y `UMM`
+    274 unidades, la mayoria irrelevantes para una receta ambulatoria: buscar
+    «mg» entre 274 filas es peor que elegir entre diez.
+  */
+  const { data: vocabularies } = useQuery(
+    orpc.masterData.listClinicalVocabularies.queryOptions({ input: {} })
   );
-
-  const { data: ummData, isLoading: ummLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "UMM",
-        limit: 20,
-        search: ummSearch || undefined,
-      },
-    })
-  );
+  const ffmLoading = false;
+  const ummLoading = false;
+  const ffmData = {
+    entries: (vocabularies?.pharmaceuticalForms ?? [])
+      .filter((entry) =>
+        ffmSearch
+          ? entry.displayName.toLowerCase().includes(ffmSearch.toLowerCase())
+          : true
+      )
+      .map((entry) => ({ code: entry.code, name: entry.displayName })),
+  };
+  const ummData = {
+    entries: (vocabularies?.doseUnits ?? [])
+      .filter((entry) =>
+        ummSearch
+          ? entry.displayName.toLowerCase().includes(ummSearch.toLowerCase())
+          : true
+      )
+      .map((entry) => ({ code: entry.code, name: entry.displayName })),
+  };
 
   /**
    * El aviso clínico no se da por toast.
@@ -284,22 +294,21 @@ function CreateMedicationOrderForm({
     },
   });
 
+  /*
+    Elegir el principio activo rellena el nombre y el ATC, y **ya no rellena la
+    concentracion ni la via**.
+
+    Antes se elegia una presentacion comercial del catalogo colombiano y de ahi
+    salian «400 mg» y «ORAL» ya escritos. Eso era comodo y era falso: la
+    concentracion y la via son de la presentacion concreta, no del principio
+    activo, y darlas por sabidas ponia en la receta una dosis que nadie habia
+    decidido. Se prescribe por DCI —como manda la norma peruana— y esos dos
+    campos los escribe quien receta.
+  */
   useEffect(() => {
-    if (selectedCumData?.extraData) {
-      const extra = selectedCumData.extraData;
-      const concentrationRaw = extra.Extra_VI
-        ? String(extra.Extra_VI).replace(TRAILING_ZERO_DECIMALS_REGEX, "")
-        : "";
-      form.setFieldValue(
-        "genericName",
-        extra.Extra_III || selectedCumData.name
-      );
-      form.setFieldValue(
-        "concentration",
-        concentrationRaw ? `${concentrationRaw} mg` : ""
-      );
-      form.setFieldValue("routeCode", extra.Extra_VIII || "");
-      form.setFieldValue("atcCode", extra.Extra_II || null);
+    if (selectedCumData) {
+      form.setFieldValue("genericName", selectedCumData.name);
+      form.setFieldValue("atcCode", selectedCumData.code);
       // Cambiar de medicamento invalida el aviso y la justificación escrita
       // para el anterior: si se arrastrara, quedaría en la historia un motivo
       // que habla de otro fármaco.
@@ -701,12 +710,19 @@ function CreateMedicationOrderForm({
                       <SelectTrigger className="h-9 w-28" id={field.name}>
                         <SelectValue />
                       </SelectTrigger>
+                      {/*
+                        Las unidades salen del catálogo, no de una lista escrita
+                        aquí. Había cinco a mano —mg, g, mcg, UI, mL— mientras
+                        el vocabulario declara diez: las otras cinco existían en
+                        el servidor y no había forma de elegirlas. Añadir una al
+                        YAML la pone aquí sin tocar este fichero.
+                      */}
                       <SelectContent>
-                        <SelectItem value="mg">mg</SelectItem>
-                        <SelectItem value="g">g</SelectItem>
-                        <SelectItem value="mcg">mcg</SelectItem>
-                        <SelectItem value="UI">UI</SelectItem>
-                        <SelectItem value="mL">mL</SelectItem>
+                        {ummData.entries.map((entry) => (
+                          <SelectItem key={entry.code} value={entry.code}>
+                            {entry.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1355,8 +1371,40 @@ function MedicationAdministrationModal({
   );
 }
 
+/** Qué contesta esta lista cuando nadie la ha filtrado. */
+function describeScope(isPharmacy: boolean, unfiltered: boolean): string {
+  if (!unfiltered) {
+    return "Órdenes de medicamentos con denominación común internacional";
+  }
+  return isPharmacy
+    ? "Las recetas que están esperando ser dispensadas, y de qué paciente"
+    : "Las prescripciones que usted ha emitido, y a qué paciente";
+}
+
+function emptyScopeTitle(isPharmacy: boolean, unfiltered: boolean): string {
+  if (!unfiltered) {
+    return "Sin resultados";
+  }
+  return isPharmacy
+    ? "Nada pendiente de dispensar"
+    : "Sin prescripciones suyas";
+}
+
+function emptyScopeDescription(
+  isPharmacy: boolean,
+  unfiltered: boolean
+): string {
+  if (!unfiltered) {
+    return "Ninguna prescripción coincide con los filtros aplicados.";
+  }
+  return isPharmacy
+    ? "Todo lo recetado en sus sedes ya se despachó. Esta lista se vacía sola cuando el trabajo está hecho."
+    : "Todavía no ha prescrito nada. Sin filtro, esta lista muestra sus propias prescripciones.";
+}
+
 function MedicationOrdersListPage() {
   const navigate = useNavigate();
+  const { hasPermission } = useMyAccess();
   const { encounterId: defaultEncounterId, patientId: defaultPatientId } =
     useSearch({
       from: "/_authenticated/medication-orders/",
@@ -1525,20 +1573,29 @@ function MedicationOrdersListPage() {
     },
   ];
 
+  /*
+    La misma pantalla contesta dos preguntas distintas segun quien la abra.
+    Para quien receta, «lo mio» es lo que ha emitido; para farmacia es la cola
+    de lo que nadie ha despachado. Decirlo mal es peor que no decirlo: una lista
+    vacia bajo el rotulo equivocado se lee como «no hay trabajo».
+  */
+  const isPharmacy = hasPermission(PERMISSIONS.PHARMACY_DISPENSE);
+  const unfiltered = !(encounterId || patientId);
+
   return (
     <div className="space-y-4">
       <PageHeader
         actions={
-          <Button onClick={() => setShowForm((s) => !s)} size="sm">
-            <Plus size={14} />
-            {showForm ? "Cancelar" : "Nueva prescripción"}
-          </Button>
+          /* Farmacia no prescribe: el servidor se lo niega, asi que ofrecer el
+             boton seria un control que solo puede acabar en un error. */
+          isPharmacy ? null : (
+            <Button onClick={() => setShowForm((s) => !s)} size="sm">
+              <Plus size={14} />
+              {showForm ? "Cancelar" : "Nueva prescripción"}
+            </Button>
+          )
         }
-        description={
-          encounterId || patientId
-            ? "Órdenes de medicamentos con denominación común internacional"
-            : "Las prescripciones que usted ha emitido, y a qué paciente"
-        }
+        description={describeScope(isPharmacy, unfiltered)}
         icon={Pill}
         iconBgClass="bg-teal-50 text-teal-600"
         title="Prescripciones"
@@ -1625,16 +1682,8 @@ function MedicationOrdersListPage() {
         <DataTable
           columns={columns}
           data={data?.items ?? []}
-          emptyDescription={
-            encounterId || patientId
-              ? "Ninguna prescripción coincide con los filtros aplicados."
-              : "Todavía no ha prescrito nada. Sin filtro, esta lista muestra sus propias prescripciones."
-          }
-          emptyTitle={
-            encounterId || patientId
-              ? "Sin resultados"
-              : "Sin prescripciones suyas"
-          }
+          emptyDescription={emptyScopeDescription(isPharmacy, unfiltered)}
+          emptyTitle={emptyScopeTitle(isPharmacy, unfiltered)}
           isLoading={isLoading}
           keyExtractor={(row) => row.id}
           onRowClick={(row) => {

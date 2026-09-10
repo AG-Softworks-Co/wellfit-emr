@@ -51,7 +51,7 @@ const patientRecord = {
   lastName1: "Lovelace",
   lastName2: null,
   middleName: null,
-  municipalityCode: null,
+  ubigeoCode: null,
   primaryDocumentNumber: "70123456",
   primaryDocumentType: "DNI",
   sexAtBirth: "F",

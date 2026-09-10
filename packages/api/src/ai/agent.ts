@@ -23,9 +23,9 @@ import {
   serviceRequest,
 } from "@ibt-his-platform/db/schema/clinical";
 import {
-  ripsReferenceEntry,
-  ripsReferenceTable,
-} from "@ibt-his-platform/db/schema/rips-reference";
+  peruReferenceCatalog,
+  peruReferenceEntry,
+} from "@ibt-his-platform/db/schema/peru-reference";
 import { stepCountIs, ToolLoopAgent, type ToolSet, tool } from "ai";
 import { and, asc, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
@@ -47,6 +47,7 @@ import {
   requiresJustification as maxDoseRequiresJustification,
 } from "../clinical/max-dose-check";
 import type { Context, Db } from "../context";
+import { isKnownDiagnosisCertainty } from "../master-data/clinical-vocabularies";
 import {
   type AuditResultCode,
   recordAuditEvent as persistAuditEvent,
@@ -56,9 +57,9 @@ import { requirePatientListScope } from "../security/authorize";
 import { patientInListScopeCondition } from "../security/patient-horizontal-scope";
 import { PERMISSIONS } from "../security/permissions";
 import {
-  RIPS_TABLE_NAMES,
-  validateRipsCode,
-} from "../services/rips-validation";
+  PERU_CATALOG_CODES,
+  validatePeruCode,
+} from "../services/peru-catalog-validation";
 import {
   assertChatToolAuthorized,
   CHAT_ACCESS_DENIED_MESSAGE,
@@ -174,7 +175,7 @@ Tu rol es asistir a médicos y profesionales de salud en:
 - Registrar diagnósticos, signos vitales/observaciones, procedimientos, órdenes de servicio, interconsultas e incapacidades cuando el usuario lo solicite explícitamente
 - Preparar borradores de documentos clínicos para revisión y firma manual
 - Generar resúmenes clínicos
-- Consultar catálogos RIPS/SISPRO (CIE-10, CUPS, etc.)
+- Consultar los padrones oficiales peruanos (CIE-10 y CPMS del MINSA, UBIGEO del INEI)
 - Responder preguntas sobre normatividad colombiana en salud
 
 REGLAS IMPORTANTES:
@@ -184,7 +185,7 @@ REGLAS IMPORTANTES:
 4. Para cualquier escritura clínica (diagnósticos, observaciones, procedimientos, órdenes, interconsultas, incapacidades o documentos), confirma que el usuario pidió registrar/crear explícitamente y valida paciente, atención y profesional cuando aplique.
 5. Nunca firmes documentos clínicos desde el chat; solo puedes crear borradores para revisión y firma manual.
 6. Indica claramente cuando algo es una sugerencia vs un dato del sistema.
-7. Usa terminología médica colombiana (CIE-10 para diagnósticos, CUPS para procedimientos).
+7. Usa la terminología peruana: CIE-10 del MINSA para diagnósticos y CPMS (RM 550-2023) para procedimientos. CUPS es colombiano y no rige aquí.
 8. Responde en español por defecto.
 9. Si no tienes un paciente seleccionado, pide al usuario que seleccione uno primero.
 10. No entregues diagnósticos definitivos ni sustituyas el criterio clínico del médico; prioriza resúmenes, verificación de datos, alertas de seguridad y borradores accionables.
@@ -625,15 +626,15 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
   };
 
   const tools = {
-    search_rips_reference: tool({
+    search_peru_catalog: tool({
       description:
-        "Buscar códigos oficiales en catálogos RIPS/SISPRO por tabla, código o nombre. Útil para CIE-10, CUPS, tipos de diagnóstico, vías y otros catálogos regulatorios.",
+        "Buscar códigos en los padrones oficiales peruanos por padrón, código o nombre: CIE-10 y CPMS del MINSA, UBIGEO del INEI, países y principios activos.",
       inputSchema: z.object({
-        tableName: z
+        catalogCode: z
           .string()
           .nullable()
           .describe(
-            "Nombre exacto de la tabla RIPS/SISPRO. Si no se conoce, enviar null para buscar en tablas comunes."
+            "Código del padrón: UBIGEO, CPMS, CIE10, PAIS o ATC. Enviar null para buscar en los clínicos."
           ),
         search: z.string().describe("Texto, código o nombre a buscar"),
         limit: z
@@ -644,83 +645,83 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .default(10)
           .describe("Número máximo de resultados"),
       }),
-      execute: async ({ tableName, search, limit }) => {
+      execute: async ({ catalogCode, search, limit }) => {
         const searchTerm = `%${search}%`;
-        const commonTables = [
-          RIPS_TABLE_NAMES.cie10,
-          RIPS_TABLE_NAMES.cups,
-          RIPS_TABLE_NAMES.tipoDiagnosticoPrincipal,
-          RIPS_TABLE_NAMES.finalidadConsulta,
-          RIPS_TABLE_NAMES.causaExterna,
-          RIPS_TABLE_NAMES.modalidadAtencion,
-          RIPS_TABLE_NAMES.viaIngreso,
+        // Sin padron indicado se busca en los dos clinicos: son los que el
+        // medico necesita al dictar, y mezclar UBIGEO ahi devolveria distritos
+        // entre diagnosticos.
+        const clinicalCatalogs = [
+          PERU_CATALOG_CODES.cie10,
+          PERU_CATALOG_CODES.cpms,
         ];
 
         const filters = [
-          eq(ripsReferenceEntry.enabled, true),
-          tableName
-            ? eq(ripsReferenceEntry.tableName, tableName)
+          eq(peruReferenceEntry.enabled, true),
+          catalogCode
+            ? eq(peruReferenceEntry.catalogCode, catalogCode)
             : or(
-                ...commonTables.map((name) =>
-                  eq(ripsReferenceEntry.tableName, name)
+                ...clinicalCatalogs.map((code) =>
+                  eq(peruReferenceEntry.catalogCode, code)
                 )
               ),
           or(
-            like(ripsReferenceEntry.code, searchTerm),
-            like(ripsReferenceEntry.name, searchTerm)
+            like(peruReferenceEntry.code, searchTerm),
+            like(peruReferenceEntry.name, searchTerm)
           ),
         ];
 
-        const results = await db
+        return await db
           .select({
-            code: ripsReferenceEntry.code,
-            description: ripsReferenceEntry.description,
-            name: ripsReferenceEntry.name,
-            tableName: ripsReferenceEntry.tableName,
+            catalogCode: peruReferenceEntry.catalogCode,
+            code: peruReferenceEntry.code,
+            level: peruReferenceEntry.level,
+            name: peruReferenceEntry.name,
           })
-          .from(ripsReferenceEntry)
+          .from(peruReferenceEntry)
           .where(and(...filters))
           .orderBy(
-            asc(ripsReferenceEntry.tableName),
-            asc(ripsReferenceEntry.code)
+            asc(peruReferenceEntry.catalogCode),
+            asc(peruReferenceEntry.code)
           )
           .limit(limit);
-
-        return results;
       },
     }),
 
-    list_rips_tables: tool({
+    list_peru_catalogs: tool({
       description:
-        "Listar catálogos RIPS/SISPRO disponibles para saber qué tableName usar en search_rips_reference.",
+        "Listar los padrones oficiales peruanos disponibles, con su autoridad y la norma que los aprueba.",
       inputSchema: z.object({
         search: z
           .string()
           .nullable()
-          .describe("Filtro opcional por nombre de tabla"),
+          .describe("Filtro opcional por nombre del padrón"),
         limit: z.number().int().min(1).max(50).default(25),
       }),
       execute: async ({ search, limit }) => {
         const filters = [
-          eq(ripsReferenceTable.isActive, true),
-          search ? like(ripsReferenceTable.name, `%${search}%`) : undefined,
+          eq(peruReferenceCatalog.isActive, true),
+          search ? like(peruReferenceCatalog.name, `%${search}%`) : undefined,
         ].filter((filter) => filter !== undefined);
 
-        const tables = await db
+        const catalogs = await db
           .select({
-            description: ripsReferenceTable.description,
-            entryCount: ripsReferenceTable.entryCount,
-            lastSyncedAt: ripsReferenceTable.lastSyncedAt,
-            name: ripsReferenceTable.name,
+            authority: peruReferenceCatalog.authority,
+            code: peruReferenceCatalog.code,
+            description: peruReferenceCatalog.description,
+            entryCount: peruReferenceCatalog.entryCount,
+            lastLoadedAt: peruReferenceCatalog.lastLoadedAt,
+            legalBasis: peruReferenceCatalog.legalBasis,
+            name: peruReferenceCatalog.name,
+            status: peruReferenceCatalog.status,
           })
-          .from(ripsReferenceTable)
+          .from(peruReferenceCatalog)
           .where(filters.length > 0 ? and(...filters) : undefined)
-          .orderBy(asc(ripsReferenceTable.name))
+          .orderBy(asc(peruReferenceCatalog.code))
           .limit(limit);
 
-        return tables.map((table) => ({
-          ...table,
-          lastSyncedAt: formatDate(table.lastSyncedAt),
+        return catalogs.map((catalog) => ({
+          ...catalog,
+          lastLoadedAt: formatDate(catalog.lastLoadedAt),
         }));
       },
     }),
@@ -832,7 +833,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           sexAtBirth: found.sexAtBirth,
           genderIdentity: found.genderIdentity,
           countryCode: found.countryCode,
-          municipalityCode: found.municipalityCode,
+          ubigeoCode: found.ubigeoCode,
         };
       },
     }),
@@ -944,10 +945,9 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
             substanceCode: item.substanceCode,
           })),
           diagnoses: diagnoses.map((item) => ({
-            certainty: item.certainty,
             code: item.code,
             description: item.description,
-            diagnosisType: item.diagnosisType,
+            diagnosisCertainty: item.diagnosisCertainty,
             encounterId: item.encounterId,
             rank: item.rank,
           })),
@@ -991,7 +991,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
             status: item.status,
           })),
           procedures: procedures.map((item) => ({
-            cupsCode: item.cupsCode,
+            procedureCode: item.procedureCode,
             description: item.description,
             encounterId: item.encounterId,
             performedAt: formatDate(item.performedAt),
@@ -1164,8 +1164,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
         return diagnoses.map((d) => ({
           code: d.code,
           description: d.description,
-          diagnosisType: d.diagnosisType,
-          certainty: d.certainty,
+          diagnosisCertainty: d.diagnosisCertainty,
           rank: d.rank,
         }));
       },
@@ -1262,7 +1261,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
     }),
 
     get_patient_procedures: tool({
-      description: "Obtener los procedimientos CUPS de una atención clínica.",
+      description: "Obtener los procedimientos (CPMS) de una atención clínica.",
       inputSchema: z.object({
         encounterId: z.string().describe("ID de la atención clínica"),
       }),
@@ -1279,7 +1278,7 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           .where(eq(procedureRecord.encounterId, encounterId));
 
         return procedures.map((p) => ({
-          cupsCode: p.cupsCode,
+          procedureCode: p.procedureCode,
           description: p.description,
           status: p.status,
           performedAt: p.performedAt
@@ -1293,10 +1292,13 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
       description:
         "Crear un diagnóstico CIE-10 en una atención. Solo usar cuando el usuario pida explícitamente registrar/crear el diagnóstico.",
       inputSchema: z.object({
-        certainty: z.string().nullable().describe("Certeza diagnóstica"),
         code: z.string().describe("Código CIE-10"),
         description: z.string().describe("Descripción del diagnóstico"),
-        diagnosisType: z.string().describe("Código RIPS de tipo diagnóstico"),
+        diagnosisCertainty: z
+          .string()
+          .describe(
+            "Certeza del diagnóstico: PRESUNTIVO, DEFINITIVO o REPETIDO"
+          ),
         encounterId: z.string().describe("ID de la atención"),
         onsetAt: z
           .string()
@@ -1328,32 +1330,31 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           return { success: false, error: "Atención no encontrada." };
         }
 
-        const cieEntry = await validateRipsCode(
+        const cieEntry = await validatePeruCode(
           db,
-          RIPS_TABLE_NAMES.cie10,
+          PERU_CATALOG_CODES.cie10,
           input.code,
           { requireEnabled: true }
         );
-        await validateRipsCode(
-          db,
-          RIPS_TABLE_NAMES.tipoDiagnosticoPrincipal,
-          input.diagnosisType,
-          { requireEnabled: true }
-        );
+        if (!isKnownDiagnosisCertainty(input.diagnosisCertainty)) {
+          return {
+            success: false,
+            error: `Certeza diagnóstica inválida: «${input.diagnosisCertainty}».`,
+          };
+        }
 
         const [created] = await db
           .insert(diagnosis)
           .values({
-            certainty: input.certainty,
             code: input.code,
             codeSystem: "CIE10",
             description: input.description,
-            diagnosisType: input.diagnosisType,
+            diagnosisCertainty: input.diagnosisCertainty,
             encounterId: input.encounterId,
             id: crypto.randomUUID(),
             onsetAt: parseOptionalToolDate(input.onsetAt),
             rank: input.rank,
-            ripsReferenceName: cieEntry.name,
+            catalogReferenceName: cieEntry.name,
           })
           .returning();
 
@@ -1448,9 +1449,9 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
 
     create_procedure: tool({
       description:
-        "Registrar un procedimiento CUPS en una atención. Solo usar cuando el usuario pida explícitamente registrar el procedimiento.",
+        "Registrar un procedimiento CPMS en una atención. Solo usar cuando el usuario pida explícitamente registrar el procedimiento.",
       inputSchema: z.object({
-        cupsCode: z.string().describe("Código CUPS"),
+        procedureCode: z.string().describe("Código CPMS del MINSA"),
         description: z.string().describe("Descripción del procedimiento"),
         encounterId: z.string().describe("ID de la atención"),
         patientId: z.string().describe("ID del paciente"),
@@ -1486,24 +1487,24 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           }
         }
 
-        const cupsEntry = await validateRipsCode(
+        const cpmsEntry = await validatePeruCode(
           db,
-          RIPS_TABLE_NAMES.cups,
-          input.cupsCode,
+          PERU_CATALOG_CODES.cpms,
+          input.procedureCode,
           { requireEnabled: true }
         );
 
         const [created] = await db
           .insert(procedureRecord)
           .values({
-            cupsCode: input.cupsCode,
+            procedureCode: input.procedureCode,
             description: input.description,
             encounterId: input.encounterId,
             id: crypto.randomUUID(),
             patientId: input.patientId,
             performedAt: parseOptionalToolDate(input.performedAt),
             performerId: input.performerId,
-            ripsReferenceName: cupsEntry.name,
+            catalogReferenceName: cpmsEntry.name,
             status: input.status,
           })
           .returning();
@@ -2113,10 +2114,12 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
         requestCode: z.string(),
         requestType: z.string(),
         requestedBy: z.string(),
-        ripsTableName: z
+        catalogCode: z
           .string()
           .nullable()
-          .describe("Tabla RIPS para validar requestCode, usualmente CUPSRips"),
+          .describe(
+            "Padrón contra el que validar requestCode; normalmente CPMS"
+          ),
       }),
       execute: async (input) => {
         const encounterCheck = await assertPatientEncounter(
@@ -2141,8 +2144,8 @@ export function createMedicalTools(db: Db, options: MedicalToolOptions = {}) {
           return { success: false, error: practitionerCheck.error };
         }
 
-        if (input.ripsTableName) {
-          await validateRipsCode(db, input.ripsTableName, input.requestCode, {
+        if (input.catalogCode) {
+          await validatePeruCode(db, input.catalogCode, input.requestCode, {
             requireEnabled: true,
           });
         }

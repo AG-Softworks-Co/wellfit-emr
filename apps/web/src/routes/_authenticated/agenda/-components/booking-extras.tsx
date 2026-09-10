@@ -105,7 +105,7 @@ export function VisitTypeField({
       )}
 
       <p className="text-[11px] text-muted-foreground/80">
-        Primera vez y control se facturan con CUPS distintos.
+        Primera vez y control se facturan con códigos CPMS distintos.
       </p>
     </div>
   );

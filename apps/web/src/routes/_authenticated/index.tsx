@@ -50,7 +50,17 @@ export const Route = createFileRoute("/_authenticated/")({
  *
  * Por eso el clínico aterriza en su jornada. No se le niega el panel —esto no
  * es un permiso— sino que se le da primero lo que vino a hacer.
+ *
+ * Lo mismo vale para farmacia, y por la misma razón: el panel cuenta citas y
+ * ocupación, y quien despacha medicamento no decide nada con eso. Su inicio es
+ * el desperdicio, que es el indicador que trabaja a diario.
  */
+const HOME_BY_ROLE: Record<string, string> = {
+  nurse: "/mi-jornada",
+  pharmacy: "/desperdicio",
+  physician: "/mi-jornada",
+};
+
 function DashboardByRole() {
   const { clinicalRoleCodes, isLoading } = useMyAccess();
 
@@ -58,12 +68,18 @@ function DashboardByRole() {
     return <DashboardSkeleton />;
   }
 
-  const clinicalOnly =
-    clinicalRoleCodes.length > 0 &&
-    clinicalRoleCodes.every((code) => code === "physician" || code === "nurse");
+  /*
+    Solo si **todos** sus roles tienen inicio propio y coinciden en cual. Quien
+    ademas coordina necesita el panel, y llevarselo a una pantalla de oficio le
+    escondería la herramienta por la que entró.
+  */
+  const homes = new Set(
+    clinicalRoleCodes.map((code) => HOME_BY_ROLE[code] ?? "")
+  );
+  const [home] = [...homes];
 
-  if (clinicalOnly) {
-    return <Navigate replace to="/mi-jornada" />;
+  if (clinicalRoleCodes.length > 0 && homes.size === 1 && home) {
+    return <Navigate replace to={home} />;
   }
 
   return <OperationalDashboard />;

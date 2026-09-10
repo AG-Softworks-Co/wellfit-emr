@@ -146,11 +146,22 @@ export async function runAdmissionAndPractitionerScenario(): Promise<Scenario> {
   }
 
   // ---------- R—05 ----------
+  /*
+    Se buscan cupos a partir de **pasado manana**, no dentro de una hora.
+
+    La ultima comprobacion de este recorrido dice que cancelar devuelve el cupo
+    a la agenda, y esa es la decision de `decideSlotRelease`: republica el cupo
+    salvo que su hora este demasiado proxima, en cuyo caso lo retira a
+    proposito. Cogiendo el primer cupo libre de dentro de una hora, el recorrido
+    caia justo en esa excepcion —dependiendo de a que hora del dia se ejecutara—
+    y afirmaba lo contrario de lo que la regla decide. No era un defecto del
+    codigo: era el recorrido pidiendole al sistema que se contradijera.
+  */
   const now = Date.now();
   const { slots } = await reception.rpc<{ slots: Slot[] }>(
     "scheduling/listSlots",
     {
-      fromDate: new Date(now + 3_600_000).toISOString(),
+      fromDate: new Date(now + 2 * 86_400_000).toISOString(),
       limit: 2000,
       siteId: encounter.siteId,
       status: "available",
@@ -238,22 +249,32 @@ export async function runAdmissionAndPractitionerScenario(): Promise<Scenario> {
       );
     });
 
-  // El cupo tiene que volver a estar libre: si la cancelacion no lo liberara,
-  // cada ejecucion consumiria agenda real y la siguiente encontraria menos.
+  /*
+    El cupo tiene que volver a estar libre: si la cancelacion no lo liberara,
+    cada ejecucion consumiria agenda real y la siguiente encontraria menos.
+
+    Se pregunta por **el minuto del cupo**, no por una pagina de la agenda. Antes
+    se pedian los 2.000 primeros cupos libres del mes y se buscaba el suyo
+    dentro: en cuanto la siembra publico mas de 2.000, el cupo liberado quedo
+    fuera de la pagina y la comprobacion empezo a fallar sin que nada estuviera
+    roto. Un recorrido que depende de cuantas filas quepan en una pagina es un
+    recorrido roto.
+  */
+  const slotStart = new Date(serviceLevel.startAt).getTime();
   const { slots: afterSlots } = await reception.rpc<{ slots: Slot[] }>(
     "scheduling/listSlots",
     {
-      fromDate: new Date(now + 3_600_000).toISOString(),
-      limit: 2000,
+      fromDate: new Date(slotStart - 60_000).toISOString(),
+      limit: 50,
       siteId: encounter.siteId,
       status: "available",
-      toDate: new Date(now + 30 * 86_400_000).toISOString(),
+      toDate: new Date(slotStart + 60_000).toISOString(),
     }
   );
   scenario.record(
     "cancelar devuelve el cupo a la agenda",
     afterSlots.some((slot) => slot.id === serviceLevel.id),
-    `${afterSlots.length} cupo(s) libres, incluido el que se usó`
+    `cupo ${serviceLevel.id} de las ${new Date(serviceLevel.startAt).toISOString()}`
   );
 
   return scenario;

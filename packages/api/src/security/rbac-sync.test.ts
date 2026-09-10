@@ -49,8 +49,8 @@ describe("rbac-sync catalog helpers", () => {
       "rbac-perm:patients.read"
     );
     expect(
-      rolePermissionId(CLINICAL_ROLES.BILLING, PERMISSIONS.RIPS_EXPORT)
-    ).toBe("rbac-rp:billing:rips.export");
+      rolePermissionId(CLINICAL_ROLES.BILLING, PERMISSIONS.IHCE_EXPORT)
+    ).toBe("rbac-rp:billing:ihce.export");
     expect(permissionDisplayName(PERMISSIONS.PATIENTS_READ)).toBe(
       "Pacientes — lectura"
     );

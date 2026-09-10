@@ -28,15 +28,18 @@ describe("mfa-policy", () => {
   });
 
   test("isMfaGatedPermission recognizes gated permissions", () => {
-    expect(isMfaGatedPermission(PERMISSIONS.RIPS_EXPORT)).toBe(true);
     expect(isMfaGatedPermission(PERMISSIONS.IHCE_EXPORT)).toBe(true);
+    expect(isMfaGatedPermission(PERMISSIONS.SUPPORT_IMPERSONATE)).toBe(true);
     expect(isMfaGatedPermission(PERMISSIONS.PATIENTS_READ)).toBe(false);
   });
 
-  test("isPrivilegedPermissionRequiringMfa covers rips and impersonate only", () => {
-    expect(isPrivilegedPermissionRequiringMfa(PERMISSIONS.RIPS_EXPORT)).toBe(
-      true
-    );
+  /**
+   * Aquí estaba `rips.export`, y se fue con el módulo. **No lo sustituye
+   * `ihce.export`**: ese lo tiene el médico tratante, y exigirle segundo factor
+   * para entregarle a un paciente su propia historia convertiría un derecho del
+   * paciente en un trámite. Sigue siendo condicional, por rol.
+   */
+  test("solo la impersonación exige segundo factor a cualquiera", () => {
     expect(
       isPrivilegedPermissionRequiringMfa(PERMISSIONS.SUPPORT_IMPERSONATE)
     ).toBe(true);
@@ -88,14 +91,14 @@ describe("mfa-policy", () => {
     await expect(userRequiresMfa(context)).resolves.toBe(false);
   });
 
-  test("privilegedActionRequiresMfa is true for billing rips.export without role MFA", async () => {
+  test("privilegedActionRequiresMfa is true for auditor ihce.export", async () => {
     const context = createContextWithUser({ role: "user" });
     spyOn(accessContext, "getActorAccessContext").mockResolvedValue({
-      clinicalRoleCodes: [CLINICAL_ROLES.BILLING],
+      clinicalRoleCodes: [CLINICAL_ROLES.AUDITOR],
     } as never);
 
     await expect(
-      privilegedActionRequiresMfa(context, PERMISSIONS.RIPS_EXPORT)
+      privilegedActionRequiresMfa(context, PERMISSIONS.IHCE_EXPORT)
     ).resolves.toBe(true);
   });
 
@@ -110,13 +113,13 @@ describe("mfa-policy", () => {
     ).resolves.toBe(false);
   });
 
-  test("requireMfaForPrivilegedAction denies billing without 2FA on rips.export", async () => {
+  test("requireMfaForPrivilegedAction denies auditor without 2FA on ihce.export", async () => {
     const context = createContextWithUser({
       role: "user",
       twoFactorEnabled: false,
     });
     spyOn(accessContext, "getActorAccessContext").mockResolvedValue({
-      clinicalRoleCodes: [CLINICAL_ROLES.BILLING],
+      clinicalRoleCodes: [CLINICAL_ROLES.AUDITOR],
     } as never);
     const auditSpy = spyOn(
       audit,
@@ -125,7 +128,7 @@ describe("mfa-policy", () => {
 
     await expect(
       requireMfaForPrivilegedAction(context, {
-        permission: PERMISSIONS.RIPS_EXPORT,
+        permission: PERMISSIONS.IHCE_EXPORT,
       })
     ).rejects.toMatchObject({
       code: "FORBIDDEN",
@@ -134,7 +137,7 @@ describe("mfa-policy", () => {
 
     expect(auditSpy).toHaveBeenCalledWith(
       context,
-      PERMISSIONS.RIPS_EXPORT,
+      PERMISSIONS.IHCE_EXPORT,
       expect.objectContaining({ reasonCode: "mfa_required" })
     );
     auditSpy.mockRestore();

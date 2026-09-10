@@ -20,6 +20,7 @@ import { type Scenario, Scenario as ScenarioImpl, signIn } from "./client";
 /** El rechazo tiene que hablar del acto, no de la forma del input. */
 const ABOUT_THE_ACT = /acto/i;
 const ABOUT_THE_ACT_OR_CODE = /acto|codigo|código/i;
+const CPMS_DESCONOCIDO = /no existe en CPMS/;
 
 interface EncounterRow {
   id: string;
@@ -84,7 +85,8 @@ async function findEncounterWithUnbilledAct(
         en vez de tomar prestada la del seed.
       */
       await physician.rpc("clinicalRecords/createProcedure", {
-        cupsCode: "890201",
+        // 99202: consulta ambulatoria para paciente nuevo, II nivel (CPMS RM 550-2023).
+        procedureCode: "99202",
         description: "Acto del recorrido E2E de facturación",
         encounterId: candidate.id,
         patientId: patient.id,
@@ -194,6 +196,68 @@ export async function runBillingLinkScenario(): Promise<Scenario> {
     ABOUT_THE_ACT_OR_CODE
   );
 
+  /*
+    El código de un procedimiento facturado tiene que existir en el CPMS.
+
+    `000000` estaba en veinte líneas de la base y no existe en el catálogo del
+    MINSA: entraba como si fuera un acto facturable porque nadie lo comprobaba
+    contra el padrón. La barrera se acota a los tipos que de verdad llevan
+    código CPMS —`procedimiento` y `consulta`—; `medicamento` y `otro_servicio`
+    quedan fuera a propósito y declarados en GAP-BILL-001, porque un fármaco no
+    se codifica con el código de un acto.
+  */
+  await scenario.expectRejected(
+    "un procedimiento facturado con un código que no existe en el CPMS se rechaza",
+    "BAD_REQUEST",
+    () =>
+      biller.rpc("billingItems/create", {
+        encounterId: encounter.id,
+        payerId,
+        quantity: 1,
+        serviceCode: "000000",
+        serviceType: "procedimiento",
+        totalValue: "5000.00",
+        unitValue: "5000.00",
+      }),
+    CPMS_DESCONOCIDO
+  );
+
+  await scenario.expectRejected(
+    "tampoco vale un código con forma de CPMS que nadie publicó",
+    "BAD_REQUEST",
+    () =>
+      biller.rpc("billingItems/create", {
+        encounterId: encounter.id,
+        payerId,
+        quantity: 1,
+        serviceCode: "99999",
+        serviceType: "procedimiento",
+        totalValue: "5000.00",
+        unitValue: "5000.00",
+      }),
+    CPMS_DESCONOCIDO
+  );
+
+  const lineaCpms = await biller.rpc<{ id: string; serviceCode: string }>(
+    "billingItems/create",
+    {
+      encounterId: encounter.id,
+      description: "Recorrido E2E: procedimiento con código CPMS real.",
+      payerId,
+      quantity: 1,
+      serviceCode: act.code,
+      serviceType: "procedimiento",
+      totalValue: "5000.00",
+      unitValue: "5000.00",
+    }
+  );
+  scenario.record(
+    "un procedimiento con código CPMS real sí se factura",
+    lineaCpms.serviceCode === act.code,
+    `código ${lineaCpms.serviceCode}, del CPMS del MINSA`
+  );
+  await biller.rpc("billingItems/delete", { id: lineaCpms.id });
+
   const item = await biller.rpc<{ id: string; serviceId: string | null }>(
     "billingItems/create",
     {
@@ -237,7 +301,8 @@ export async function runBillingLinkScenario(): Promise<Scenario> {
     "FORBIDDEN",
     () =>
       biller.rpc("clinicalRecords/createProcedure", {
-        cupsCode: "890201",
+        // 99202: consulta ambulatoria para paciente nuevo, II nivel (CPMS RM 550-2023).
+        procedureCode: "99202",
         description: "Intento del facturador — recorrido E2E",
         encounterId: encounter.id,
         patientId: encounter.patientId,

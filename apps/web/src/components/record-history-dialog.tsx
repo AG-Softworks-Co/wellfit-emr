@@ -16,14 +16,22 @@ type RecordEntityType =
   | "allergy_intolerance"
   | "interconsultation";
 
+/*
+  Tres claves para dos campos, igual que en `record-revision.ts` del servidor y
+  por lo mismo: las revisiones anteriores a la 0033 llevan `diagnosisType` y
+  `certainty` dentro de su payload, van encadenadas por hash y no se reescriben.
+  Si se quitan de aqui, esas revisiones se muestran con el nombre crudo del
+  campo.
+*/
 const FIELD_LABELS: Record<string, string> = {
-  certainty: "Certeza",
+  certainty: "Certeza (retirado)",
   code: "Código",
   codeSystem: "Sistema",
   criticality: "Criticidad",
-  cupsCode: "Código de procedimiento",
+  procedureCode: "Código de procedimiento",
   description: "Descripción",
-  diagnosisType: "Tipo",
+  diagnosisCertainty: "Certeza diagnóstica",
+  diagnosisType: "Certeza diagnóstica (nombre anterior)",
   observationType: "Tipo",
   onsetAt: "Inicio",
   performedAt: "Realizado",

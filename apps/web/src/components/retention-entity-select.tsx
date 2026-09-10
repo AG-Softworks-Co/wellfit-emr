@@ -9,7 +9,6 @@ export const RETENTION_ENTITY_TYPE_OPTIONS = [
   { value: "encounter", label: "Atención" },
   { value: "clinical_document", label: "Documento clínico" },
   { value: "attachment", label: "Anexo" },
-  { value: "rips_export", label: "RIPS" },
   { value: "ihce_bundle", label: "IHCE" },
 ] as const;
 
@@ -163,19 +162,6 @@ export function RetentionEntitySelect({
     enabled: entityType === "attachment" && Boolean(scopePatientId),
   });
 
-  const { data: ripsData, isLoading: ripsLoading } = useQuery({
-    ...withSuppressedAccessDeniedToast(
-      orpc.ripsExports.list.queryOptions({
-        input: {
-          limit: 50,
-          offset: 0,
-          sortDirection: "desc",
-        },
-      })
-    ),
-    enabled: entityType === "rips_export",
-  });
-
   const { data: ihceData, isLoading: ihceLoading } = useQuery({
     ...withSuppressedAccessDeniedToast(
       orpc.ihceBundles.list.queryOptions({
@@ -207,11 +193,6 @@ export function RetentionEntitySelect({
   const { data: selectedAttachment } = useQuery({
     ...orpc.patientDocuments.get.queryOptions({ input: { id: value } }),
     enabled: entityType === "attachment" && Boolean(value),
-  });
-
-  const { data: selectedRipsExport } = useQuery({
-    ...orpc.ripsExports.get.queryOptions({ input: { id: value } }),
-    enabled: entityType === "rips_export" && Boolean(value),
   });
 
   const { data: selectedIhceBundle } = useQuery({
@@ -390,45 +371,6 @@ export function RetentionEntitySelect({
       return options;
     }
 
-    if (entityType === "rips_export") {
-      const query = entitySearch.trim().toLowerCase();
-      const options =
-        ripsData?.items
-          .filter((item) => {
-            if (!query) {
-              return true;
-            }
-            return (
-              item.operationType.toLowerCase().includes(query) ||
-              item.status.toLowerCase().includes(query) ||
-              (item.invoiceNumber?.toLowerCase().includes(query) ?? false) ||
-              item.id.toLowerCase().includes(query)
-            );
-          })
-          .map((item) => ({
-            value: item.id,
-            label: item.invoiceNumber
-              ? `${item.operationType} · ${item.invoiceNumber}`
-              : item.operationType,
-            description: `${item.status} · ${formatDateEs(item.periodFrom)} – ${formatDateEs(item.periodTo)}`,
-          })) ?? [];
-
-      if (
-        selectedRipsExport &&
-        !options.some((option) => option.value === selectedRipsExport.id)
-      ) {
-        options.unshift({
-          value: selectedRipsExport.id,
-          label: selectedRipsExport.invoiceNumber
-            ? `${selectedRipsExport.operationType} · ${selectedRipsExport.invoiceNumber}`
-            : selectedRipsExport.operationType,
-          description: `${selectedRipsExport.status} · ${formatDateEs(selectedRipsExport.periodFrom)} – ${formatDateEs(selectedRipsExport.periodTo)}`,
-        });
-      }
-
-      return options;
-    }
-
     if (entityType === "ihce_bundle") {
       const query = entitySearch.trim().toLowerCase();
       const options =
@@ -473,8 +415,6 @@ export function RetentionEntitySelect({
     selectedDocument,
     attachmentsData?.items,
     selectedAttachment,
-    ripsData?.items,
-    selectedRipsExport,
     ihceData?.items,
     selectedIhceBundle,
     entitySearch,
@@ -489,11 +429,9 @@ export function RetentionEntitySelect({
           ? documentsLoading
           : entityType === "attachment"
             ? attachmentsLoading
-            : entityType === "rips_export"
-              ? ripsLoading
-              : entityType === "ihce_bundle"
-                ? ihceLoading
-                : false;
+            : entityType === "ihce_bundle"
+              ? ihceLoading
+              : false;
 
   const entityDisabled =
     disabled ||
@@ -522,9 +460,6 @@ export function RetentionEntitySelect({
     }
     if (entityType === "attachment") {
       return scopePatientId ? "Buscar anexo..." : "Seleccione paciente primero";
-    }
-    if (entityType === "rips_export") {
-      return "Buscar exportación RIPS...";
     }
     if (entityType === "ihce_bundle") {
       return scopeEncounterId

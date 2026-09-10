@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   ArrowUpRight,
   FileCheck,
-  FileOutput,
   FileText,
   FlaskConical,
   Gavel,
@@ -39,14 +38,6 @@ export const Route = createFileRoute("/_authenticated/regulatory-tasks/")({
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
-
-function formatEsCO(date: Date | string): string {
-  return new Date(date).toLocaleDateString("es-PE", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
 
 function formatEsCODatetime(date: Date | string): string {
   return new Date(date).toLocaleString("es-PE", {
@@ -187,12 +178,10 @@ function StatusBadge({
 
 function ComplianceAlertStrip({
   draftDocs,
-  draftRips,
   draftIhce,
   statOrders,
 }: {
   draftDocs: { createdAt: Date }[];
-  draftRips: { generatedAt: Date }[];
   draftIhce: { generatedAt: Date }[];
   statOrders: { requestedAt: Date }[];
 }) {
@@ -206,15 +195,6 @@ function ComplianceAlertStrip({
   if (oldDraftDocs.length > 0) {
     alerts.push(
       `${oldDraftDocs.length} documento${oldDraftDocs.length > 1 ? "s" : ""} sin firmar con más de 24 h`
-    );
-  }
-
-  const oldRips = draftRips.filter(
-    (r) => now - new Date(r.generatedAt).getTime() > SEVEN_DAYS_MS
-  );
-  if (oldRips.length > 0) {
-    alerts.push(
-      `${oldRips.length} exportación${oldRips.length > 1 ? "es" : ""} RIPS en borrador con más de 7 d`
     );
   }
 
@@ -273,7 +253,6 @@ function RegulatoryTasksPage() {
   const canReadClinicalDocuments = hasPermission(
     PERMISSIONS.CLINICAL_DOCUMENTS_READ
   );
-  const canReadRips = hasPermission(PERMISSIONS.RIPS_READ);
   const canReadIhce = hasPermission(PERMISSIONS.IHCE_READ);
   const canReadClinicalRecords = hasPermission(
     PERMISSIONS.CLINICAL_RECORDS_READ
@@ -281,7 +260,6 @@ function RegulatoryTasksPage() {
   const canSeeAnySection =
     accessLoading ||
     canReadClinicalDocuments ||
-    canReadRips ||
     canReadIhce ||
     canReadClinicalRecords;
 
@@ -290,13 +268,6 @@ function RegulatoryTasksPage() {
       input: { limit: 10, offset: 0, status: "draft", sortDirection: "desc" },
     }),
     enabled: !accessLoading && canReadClinicalDocuments,
-  });
-
-  const ripsQuery = useQuery({
-    ...orpc.ripsExports.list.queryOptions({
-      input: { limit: 10, offset: 0, sortDirection: "desc" },
-    }),
-    enabled: !accessLoading && canReadRips,
   });
 
   const ihceQuery = useQuery({
@@ -333,10 +304,6 @@ function RegulatoryTasksPage() {
   const draftDocs = docsQuery.data?.documents ?? [];
   const draftDocsTotal = docsQuery.data?.total ?? 0;
 
-  const ripsItems = ripsQuery.data?.items ?? [];
-  const ripsTotal = ripsQuery.data?.total ?? 0;
-  const ripsPending = ripsItems.filter((r) => r.status !== "validated").length;
-
   const ihceItems = ihceQuery.data?.items ?? [];
   const ihceTotal = ihceQuery.data?.total ?? 0;
   const ihcePending = ihceItems.filter(
@@ -353,7 +320,6 @@ function RegulatoryTasksPage() {
 
   const isLoadingAny =
     docsQuery.isLoading ||
-    ripsQuery.isLoading ||
     ihceQuery.isLoading ||
     interQuery.isLoading ||
     ordersQuery.isLoading;
@@ -361,11 +327,6 @@ function RegulatoryTasksPage() {
   function retryDocs() {
     queryClient.invalidateQueries({
       queryKey: orpc.clinicalDocuments.list.key({ type: "query" }),
-    });
-  }
-  function retryRips() {
-    queryClient.invalidateQueries({
-      queryKey: orpc.ripsExports.list.key({ type: "query" }),
     });
   }
   function retryIhce() {
@@ -398,7 +359,6 @@ function RegulatoryTasksPage() {
         <ComplianceAlertStrip
           draftDocs={draftDocs}
           draftIhce={ihceItems.filter((b) => b.status === "generated")}
-          draftRips={ripsItems.filter((r) => r.status === "draft")}
           statOrders={statOrders}
         />
       )}
@@ -412,15 +372,6 @@ function RegulatoryTasksPage() {
             label="Firmas pendientes"
             loading={docsQuery.isLoading}
             value={draftDocsTotal}
-          />
-        )}
-        {(accessLoading || canReadRips) && (
-          <MetricCard
-            color="bg-blue-50 text-blue-700"
-            icon={FileOutput}
-            label="RIPS pendientes"
-            loading={ripsQuery.isLoading}
-            value={ripsPending}
           />
         )}
         {(accessLoading || canReadIhce) && (
@@ -506,91 +457,6 @@ function RegulatoryTasksPage() {
                       <p className="text-[10px] text-muted-foreground">
                         {doc.patientId.slice(0, 8)}… ·{" "}
                         {formatEsCODatetime(doc.createdAt)}
-                      </p>
-                    </div>
-                    <ArrowUpRight
-                      className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                      size={12}
-                    />
-                  </Link>
-                ))}
-              </div>
-            )}
-          </SectionCard>
-        )}
-
-        {/* RIPS */}
-        {(accessLoading || canReadRips) && (
-          <SectionCard
-            badge={
-              ripsTotal > 0 ? (
-                <div className="flex gap-1">
-                  {ripsItems.filter((r) => r.status === "draft").length > 0 && (
-                    <StatusBadge text="Borrador" variant="amber" />
-                  )}
-                  {ripsItems.filter((r) => r.status === "sent").length > 0 && (
-                    <StatusBadge text="Enviado" variant="blue" />
-                  )}
-                  {ripsItems.filter((r) => r.status === "validated").length >
-                    0 && <StatusBadge text="Validado" variant="emerald" />}
-                </div>
-              ) : null
-            }
-            cta={
-              <Link to="/rips-exports">
-                <Button size="xs" variant="outline">
-                  <Plus size={12} />
-                  Nueva exportación
-                </Button>
-              </Link>
-            }
-            errorMessage={ripsQuery.error?.message}
-            isError={ripsQuery.isError}
-            isLoading={ripsQuery.isLoading}
-            retry={retryRips}
-            title="Exportaciones RIPS"
-          >
-            {ripsItems.length === 0 ? (
-              <EmptyState
-                description="No se encontraron exportaciones regulatorias."
-                title="Sin exportaciones RIPS"
-              />
-            ) : (
-              <div className="space-y-2">
-                {ripsItems.slice(0, 10).map((item) => (
-                  <Link
-                    className="group flex items-center justify-between rounded-sm border p-2.5 transition-colors hover:bg-muted/60"
-                    key={item.id}
-                    params={{ exportId: item.id }}
-                    to="/rips-exports/$exportId"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <FileOutput size={12} />
-                        <span className="font-medium text-xs">
-                          {item.payerId.slice(0, 8)}…
-                        </span>
-                        <StatusBadge
-                          text={
-                            item.status === "draft"
-                              ? "Borrador"
-                              : item.status === "sent"
-                                ? "Enviado"
-                                : "Validado"
-                          }
-                          variant={
-                            item.status === "draft"
-                              ? "amber"
-                              : item.status === "sent"
-                                ? "blue"
-                                : "emerald"
-                          }
-                        />
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">
-                        {formatEsCO(item.periodFrom)} -{" "}
-                        {formatEsCO(item.periodTo)} ·{" "}
-                        {formatEsCODatetime(item.generatedAt)}
                       </p>
                     </div>
                     <ArrowUpRight

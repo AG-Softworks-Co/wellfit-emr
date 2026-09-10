@@ -19,11 +19,16 @@ const MFA_REQUIRED_CLINICAL_ROLES = new Set<string>([
 ]);
 
 /**
- * Privileged actions that always require MFA for any actor holding the permission
- * (e.g. billing + `rips.export`, support + `support.impersonate`).
+ * Acciones que exigen segundo factor a cualquiera que tenga el permiso.
+ *
+ * Aqui estaba `rips.export`, y se fue con el modulo. **No se sustituye por
+ * `ihce.export`**: ese lo tiene el medico tratante, y exigirle 2FA para
+ * entregarle a un paciente su propia historia convertiria un derecho del
+ * paciente en un tramite. `ihce.export` sigue siendo *condicional* —lo pide
+ * cuando lo ejerce un rol de los que deben tener 2FA— y eso se resuelve mas
+ * abajo, por rol.
  */
 export const PRIVILEGED_PERMISSIONS_REQUIRING_MFA = [
-  PERMISSIONS.RIPS_EXPORT,
   PERMISSIONS.SUPPORT_IMPERSONATE,
 ] as const;
 

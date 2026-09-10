@@ -1,11 +1,15 @@
+import { sql as sqlRaw } from "drizzle-orm";
+
+import type { Db } from "../context";
+
 /**
  * Catalogo de alergenos farmacologicos: subgrupos ATC de cuarto nivel.
  *
- * No hay una tabla de grupos ATC en el sistema —el catalogo de medicamentos
- * trae el codigo, no la clasificacion— asi que el catalogo de alergenos **se
- * deriva del propio catalogo de medicamentos**: los 234 subgrupos que de hecho
- * aparecen en las 156.552 entradas con ATC valido. Un grupo que no puede
- * prescribirse tampoco tiene sentido como alergeno.
+ * No hay una tabla de grupos ATC en el sistema —el padron de sustancias trae el
+ * codigo, no la clasificacion— asi que el catalogo de alergenos **se deriva del
+ * propio padron**: los 234 subgrupos que de hecho aparecen en sus 2.105
+ * sustancias. Un grupo sobre el que no se puede prescribir tampoco tiene
+ * sentido como alergeno.
  *
  * **Como se busca.** El medico no piensa en `J01C`: piensa en «penicilina», que
  * es lo que le dijo el paciente. Por eso cada grupo se indexa por las
@@ -63,8 +67,15 @@ export interface AllergenGroup {
   code: string;
   /** Nombre declarado, o `null` si el grupo aun no tiene uno. */
   label: string | null;
-  /** Numero de presentaciones del catalogo que caen en el grupo. */
-  medicationCount: number;
+  /**
+   * Sustancias del padron que caen en el grupo.
+   *
+   * Antes contaba **presentaciones comerciales** —4.139 cajas de omeprazol—,
+   * que decia mas del mercado colombiano que del grupo. Contar sustancias dice
+   * lo que de verdad importa aqui: de cuantos principios activos distintos
+   * hablamos al marcar esta alergia.
+   */
+  substanceCount: number;
   /** Sustancias del grupo, para buscar y para mostrar. */
   substances: string[];
 }
@@ -106,7 +117,7 @@ export function matchesAllergenSearch(
  *
  * Un grupo nombrado es uno que alguien reviso; ante una busqueda ambigua es el
  * que conviene ofrecer primero. Dentro de cada mitad manda el tamano: un grupo
- * con 4.139 presentaciones se prescribe mas que uno con tres.
+ * con veinte sustancias se prescribe mas que uno con una.
  */
 export function compareAllergenGroups(
   left: AllergenGroup,
@@ -116,29 +127,29 @@ export function compareAllergenGroups(
   if (named !== 0) {
     return named;
   }
-  return right.medicationCount - left.medicationCount;
+  return right.substanceCount - left.substanceCount;
 }
 
 /**
  * Consulta que deriva los subgrupos del catalogo de medicamentos.
  *
- * El alias es `atc_group` y no `code` a proposito: `rips_reference_entry` ya
- * tiene una columna llamada `code`, y SQLite resuelve el `GROUP BY` contra la
- * columna antes que contra el alias. Con `code` la consulta no agrupaba nada y
- * devolvia 156.552 «grupos» de una fila cada uno, sin fallar.
+ * El alias es `atc_group` y no `code` a proposito: la tabla ya tiene una columna
+ * llamada `code`, y SQLite resuelve el `GROUP BY` contra la columna antes que
+ * contra el alias. Con `code` la consulta no agrupaba nada y devolvia un «grupo»
+ * por fila, sin fallar. El padron cambio de pais; la trampa es la misma.
  *
  * El `GLOB` sobre el codigo completo descarta lo que no sea ATC antes de
  * recortarlo: un campo vacio recortado a cuatro caracteres seria un grupo
  * inexistente que apareceria en la lista como si fuera real.
  */
 export const ALLERGEN_GROUPS_QUERY = `
-  SELECT substr(json_extract(extra_data, '$.Extra_II'), 1, 4) AS atc_group,
-         count(*) AS medication_count,
-         group_concat(DISTINCT json_extract(extra_data, '$.Extra_III')) AS substances
-  FROM rips_reference_entry
-  WHERE table_name = 'CatalogoCUMs'
+  SELECT substr(code, 1, 4) AS atc_group,
+         count(*) AS substance_count,
+         group_concat(DISTINCT name) AS substances
+  FROM peru_reference_entry
+  WHERE catalog_code = 'ATC'
     AND enabled = 1
-    AND json_extract(extra_data, '$.Extra_II') GLOB '[A-V][0-9][0-9][A-Z][A-Z][0-9][0-9]'
+    AND code GLOB '[A-V][0-9][0-9][A-Z][A-Z][0-9][0-9]'
   GROUP BY atc_group
 `;
 
@@ -152,7 +163,7 @@ export function toAllergenGroups(
       return {
         code,
         label: ATC_GROUP_LABELS[code] ?? null,
-        medicationCount: Number(row.medication_count ?? 0),
+        substanceCount: Number(row.substance_count ?? 0),
         substances: String(row.substances ?? "")
           .split(",")
           .map((substance) => substance.trim())
@@ -161,4 +172,53 @@ export function toAllergenGroups(
       };
     })
     .sort(compareAllergenGroups);
+}
+
+/*
+  El catalogo agregado, y su cache.
+  ---------------------------------
+  Vivian en el router de catalogos, que era el unico que los usaba. Ahora los
+  necesitan dos —el de padrones y el de registros clinicos, para recodificar
+  alergias— y reconstruirlos en cada uno daria dos agregaciones del mismo dato
+  y, peor, dos caches que podrian discrepar: la pantalla propondria un grupo que
+  el cotejo no reconoce. Viven aqui, junto a la consulta que los produce.
+*/
+
+/**
+ * El tipo minimo que hace falta para agregar el catalogo.
+ *
+ * `Pick` sobre el cliente real en vez de una firma escrita a mano: la escrita a
+ * mano aceptaba `unknown` y dejaba de encajar con el cliente de verdad en cuanto
+ * otro router intentaba pasarlo.
+ */
+type AllergenGroupReader = Pick<Db, "run">;
+
+export async function buildAllergenGroups(
+  db: AllergenGroupReader
+): Promise<AllergenGroup[]> {
+  const result = (await db.run(sqlRaw.raw(ALLERGEN_GROUPS_QUERY))) as {
+    rows: Record<string, unknown>[];
+  };
+  return toAllergenGroups(result.rows);
+}
+
+/**
+ * Se cachea porque el padron no cambia mientras el servidor esta arriba: se
+ * carga con `sync-peru-catalogs`, con el servidor parado. Recorrer 2.105
+ * sustancias en cada pulsacion de la busqueda de alergias seria pagar por un
+ * dato que no se mueve.
+ */
+let allergenGroupCache: AllergenGroup[] | null = null;
+
+export function invalidateAllergenGroupCache(): void {
+  allergenGroupCache = null;
+}
+
+export async function loadAllergenGroups(
+  db: AllergenGroupReader
+): Promise<AllergenGroup[]> {
+  if (!allergenGroupCache) {
+    allergenGroupCache = await buildAllergenGroups(db);
+  }
+  return allergenGroupCache;
 }

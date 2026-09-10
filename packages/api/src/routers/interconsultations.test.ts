@@ -82,12 +82,12 @@ describe("interconsultationsRouter", () => {
     expect(insert).toHaveBeenCalled();
   });
 
-      /*
+  /*
       La consulta une con `patient` para que la fila diga de quien es. El
       simulacro distingue las dos consultas por su proyeccion: la del conteo
       pide `{ value }` y no une nada.
     */
-test("lists interconsultations with pagination", async () => {
+  test("lists interconsultations with pagination", async () => {
     const offset = mock(async () => [
       {
         firstName: "Rosa",

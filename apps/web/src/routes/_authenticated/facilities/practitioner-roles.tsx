@@ -35,17 +35,16 @@ export const Route = createFileRoute(
 });
 
 const LIMIT = 50;
-const ROLE_OPTIONS = [
-  { value: "physician", label: "Médico" },
-  { value: "nurse", label: "Enfermería" },
-  { value: "dentist", label: "Odontólogo" },
-  { value: "psychologist", label: "Psicólogo" },
-  { value: "pharmacist", label: "Farmacéutico" },
-  { value: "physiotherapist", label: "Fisioterapeuta" },
-  { value: "admin", label: "Administrativo" },
-  { value: "lab_tech", label: "Técnico de laboratorio" },
-  { value: "radiologist", label: "Radiólogo" },
-];
+/*
+  Aquí había una lista de nueve «roles» escrita a mano —Odontólogo, Psicólogo,
+  Farmacéutico, Técnico de laboratorio, Radiólogo— que no eran roles sino
+  PROFESIONES, y cuyos códigos no existen en `CLINICAL_ROLES`: elegir cualquiera
+  de ellos creaba una fila que el servidor ahora rechaza.
+
+  Los roles salen de `masterData.listClinicalRoles` y la especialidad, que es lo
+  que en realidad se quería expresar la mitad de las veces, tiene su propio
+  campo contra `specialties.v0.yaml`.
+*/
 
 function PractitionerRolesPage() {
   const _navigate = useNavigate();
@@ -58,6 +57,7 @@ function PractitionerRolesPage() {
   const [practitionerSearch, setPractitionerSearch] = useState("");
   const [organizationId, setOrganizationId] = useState("");
   const [roleCode, setRoleCode] = useState("");
+  const [specialtyCode, setSpecialtyCode] = useState("");
   const [siteId, setSiteId] = useState("");
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
@@ -107,6 +107,18 @@ function PractitionerRolesPage() {
     orpc.facilities.listSites.queryOptions({
       input: { limit: 100, offset: 0 },
     })
+  );
+
+  /*
+    Rol y especialidad, cada uno de su catálogo. Añadir una especialidad al YAML
+    o un rol a `CLINICAL_ROLES` los pone en estos desplegables sin tocar este
+    fichero: no hay una segunda lista que mantener en paralelo.
+  */
+  const { data: clinicalRoles } = useQuery(
+    orpc.masterData.listClinicalRoles.queryOptions({ input: {} })
+  );
+  const { data: specialties } = useQuery(
+    orpc.scheduling.listSpecialties.queryOptions({ input: {} })
   );
 
   const createMutation = useMutation({
@@ -167,6 +179,7 @@ function PractitionerRolesPage() {
     setPractitionerId(row.practitionerId);
     setOrganizationId(row.organizationId);
     setRoleCode(row.roleCode);
+    setSpecialtyCode(row.specialtyCode ?? "");
     setSiteId(row.siteId ?? "");
     setStartAt(new Date(row.startAt).toISOString().slice(0, 10));
     setEndAt(row.endAt ? new Date(row.endAt).toISOString().slice(0, 10) : "");
@@ -185,6 +198,7 @@ function PractitionerRolesPage() {
       practitionerId,
       organizationId,
       roleCode,
+      specialtyCode: specialtyCode || null,
       siteId: siteId || null,
       startAt: new Date(startAt),
       endAt: endAt ? new Date(endAt) : null,
@@ -211,7 +225,12 @@ function PractitionerRolesPage() {
     sitesData?.sites.map((s: { id: string; name: string }) => [s.id, s.name])
   );
 
-  const roleLabelMap = new Map(ROLE_OPTIONS.map((r) => [r.value, r.label]));
+  const roleLabelMap = new Map(
+    (clinicalRoles?.roles ?? []).map((r) => [r.code, r.displayName])
+  );
+  const specialtyLabelMap = new Map(
+    (specialties ?? []).map((sp) => [sp.code, sp.name])
+  );
 
   type Role = NonNullable<typeof data>["items"][0];
 
@@ -327,13 +346,38 @@ function PractitionerRolesPage() {
                       <SelectValue placeholder="Seleccionar..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {ROLE_OPTIONS.map((r) => (
-                        <SelectItem key={r.value} value={r.value}>
-                          {r.label}
+                      {(clinicalRoles?.roles ?? []).map((r) => (
+                        <SelectItem key={r.code} value={r.code}>
+                          {r.displayName}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="role-specialty">Especialidad</Label>
+                  <Select
+                    onValueChange={(v) =>
+                      setSpecialtyCode(v === "__none__" ? "" : (v as string))
+                    }
+                    value={specialtyCode || "__none__"}
+                  >
+                    <SelectTrigger id="role-specialty">
+                      <SelectValue placeholder="Sin especialidad" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Sin especialidad</SelectItem>
+                      {(specialties ?? []).map((sp) => (
+                        <SelectItem key={sp.code} value={sp.code}>
+                          {sp.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    No todo rol tiene especialidad. Enfermería asistencial y
+                    farmacia ejercen sin ella.
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="role-site">Sede</Label>
@@ -421,6 +465,13 @@ function PractitionerRolesPage() {
               accessor: (row: Role) => (
                 <span className="font-medium">
                   {roleLabelMap.get(row.roleCode) ?? row.roleCode}
+                  {row.specialtyCode ? (
+                    <span className="ml-2 text-muted-foreground">
+                      ·{" "}
+                      {specialtyLabelMap.get(row.specialtyCode) ??
+                        row.specialtyCode}
+                    </span>
+                  ) : null}
                 </span>
               ),
             },

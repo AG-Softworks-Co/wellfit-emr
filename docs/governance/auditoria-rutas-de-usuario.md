@@ -36,7 +36,7 @@ que el servidor valida**. Revisados todos los formularios que alimentan un
 | Nueva atención · finalidad | `RIPSFinalidadConsultaVersion2` | `finalidadConsultaCode` | sí |
 | Nueva atención · **clase** | `GrupoServicios` | `encounterClass` | **NO — corregido** |
 | Diagnósticos · código | `CIE10` | `diagnosis.code` | sí |
-| Diagnósticos · tipo | `RIPSTipoDiagnosticoPrincipal` | `diagnosisType` | sí |
+| Diagnósticos · certeza | `diagnosis_certainties` (vocabulario interno) | `diagnosisCertainty` | **NO — corregido (0028 el vocabulario, 0033 el nombre)** |
 | Procedimientos · CUPS | `CUPSRips` | `cupsCode` | sí |
 | Consentimientos · CUPS | `CUPSRips` | procedimiento | sí |
 | Unidades de servicio | `Servicios` | `serviceCode` | sí |

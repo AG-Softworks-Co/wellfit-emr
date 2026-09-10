@@ -264,15 +264,30 @@ export function isTransitionReason(reason: string | null): boolean {
   return reason?.startsWith(TRANSITION_PREFIX) ?? false;
 }
 
-/** Etiquetas legibles de los campos, para mostrar que cambio. */
+/**
+ * Etiquetas legibles de los campos, para mostrar que cambio.
+ *
+ * Hay tres claves para dos campos, y es a proposito. La 0033 unifico el eje de
+ * certeza diagnostica: `diagnosis_type` paso a llamarse `diagnosis_certainty` y
+ * la columna `certainty` se retiro. Pero las instantaneas ya escritas —1.561 en
+ * la base de desarrollo— siguen llevando las claves antiguas dentro de su
+ * `payload_json`, y esas filas NO se reescriben: van encadenadas por hash, y
+ * una historia clinica que se puede corregir hacia atras no prueba nada.
+ *
+ * Asi que las claves viejas se quedan aqui. No son deuda: son el unico modo de
+ * que una revision de antes de la 0033 se siga leyendo en pantalla.
+ */
 const FIELD_LABELS: Record<string, string> = {
-  certainty: "certeza",
+  /** Retirada en la 0033. Solo aparece en revisiones anteriores. */
+  certainty: "certeza (retirado)",
   code: "código",
   codeSystem: "sistema de codificación",
   criticality: "criticidad",
-  cupsCode: "código de procedimiento",
+  procedureCode: "código de procedimiento",
   description: "descripción",
-  diagnosisType: "tipo de diagnóstico",
+  diagnosisCertainty: "certeza diagnóstica",
+  /** Nombre anterior de `diagnosisCertainty`. Solo en revisiones anteriores. */
+  diagnosisType: "certeza diagnóstica (nombre anterior)",
   observationType: "tipo de observación",
   onsetAt: "fecha de inicio",
   performedAt: "fecha de realización",

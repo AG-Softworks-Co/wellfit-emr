@@ -38,7 +38,7 @@ export async function runAllergyCheckScenario(): Promise<Scenario> {
 
   const groups = await session.rpc<{
     groups: { code: string; label: string | null }[];
-  }>("ripsReference/listAllergenGroups", { limit: 5, search: "penicilina" });
+  }>("peruReference/listAllergenGroups", { limit: 5, search: "penicilina" });
 
   scenario.record(
     "el alérgeno se busca por fármaco y devuelve el grupo",
@@ -90,7 +90,7 @@ export async function runAllergyCheckScenario(): Promise<Scenario> {
     patientId: encounter.patientId,
     prescriberId,
     quantityTotal: "1",
-    routeCode: "parenteral",
+    routeCode: "INTRAMUSCULAR",
     signedAt: new Date().toISOString(),
   };
 

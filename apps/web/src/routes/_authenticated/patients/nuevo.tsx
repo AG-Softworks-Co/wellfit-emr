@@ -79,7 +79,7 @@ function PatientCreatePage() {
   const [dismissNotes, setDismissNotes] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [municipalitySearch, setMunicipalitySearch] = useState("");
+  const [ubigeoSearch, setUbigeoSearch] = useState("");
   const [payerSearch, setPayerSearch] = useState("");
 
   useEffect(() => {
@@ -137,8 +137,8 @@ function PatientCreatePage() {
     [demographics]
   );
   const { data: countries } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: { tableName: "Pais", limit: 300, offset: 0 },
+    orpc.peruReference.listEntries.queryOptions({
+      input: { catalogCode: "PAIS", limit: 300, offset: 0 },
     })
   );
   const { data: geography, isLoading: geographyLoading } = useQuery(
@@ -285,7 +285,7 @@ function PatientCreatePage() {
         sexAtBirth: values.sexAtBirth,
         genderIdentity: values.genderIdentity || null,
         countryCode: values.countryCode || null,
-        municipalityCode: values.municipalityCode || null,
+        ubigeoCode: values.ubigeoCode || null,
         zoneCode: values.zoneCode || null,
       });
 
@@ -373,15 +373,15 @@ function PatientCreatePage() {
       (option) => option.value === values.primaryDocumentType
     )?.label ?? "";
 
-  const municipalityLabel = useMemo(() => {
-    const municipality = geography?.municipalities.find(
-      (item) => item.code === values.municipalityCode
+  const ubigeoLabel = useMemo(() => {
+    const district = geography?.districts.find(
+      (item) => item.code === values.ubigeoCode
     );
     const department = geography?.departments.find(
       (item) => item.code === values.departmentCode
     );
-    return [municipality?.name, department?.name].filter(Boolean).join(", ");
-  }, [geography, values.municipalityCode, values.departmentCode]);
+    return [district?.name, department?.name].filter(Boolean).join(", ");
+  }, [geography, values.ubigeoCode, values.departmentCode]);
 
   const payerLabel =
     payers?.items.find((item) => item.id === values.payerId)?.name ?? null;
@@ -657,7 +657,7 @@ function PatientCreatePage() {
                       ...prev,
                       countryCode: value,
                       departmentCode: "",
-                      municipalityCode: "",
+                      ubigeoCode: "",
                     }));
                   }}
                   options={(countries?.entries ?? []).map((entry) => ({
@@ -677,7 +677,7 @@ function PatientCreatePage() {
                     setValues((prev) => ({
                       ...prev,
                       departmentCode: value,
-                      municipalityCode: "",
+                      ubigeoCode: "",
                     }));
                   }}
                   options={(geography?.departments ?? []).map((item) => ({
@@ -695,8 +695,8 @@ function PatientCreatePage() {
                   registrar pacientes.
                 */}
                 <Field
-                  error={errors.municipalityCode}
-                  htmlFor="patient-municipalityCode"
+                  error={errors.ubigeoCode}
+                  htmlFor="patient-ubigeoCode"
                   label="Distrito"
                 >
                   <SearchSelect
@@ -706,23 +706,23 @@ function PatientCreatePage() {
                         ? "El catálogo de distritos aún no está cargado"
                         : "Seleccione primero el departamento"
                     }
-                    id="patient-municipalityCode"
+                    id="patient-ubigeoCode"
                     loading={geographyLoading}
-                    onChange={(value) => set("municipalityCode", value)}
-                    onSearchChange={setMunicipalitySearch}
-                    options={(geography?.municipalities ?? [])
+                    onChange={(value) => set("ubigeoCode", value)}
+                    onSearchChange={setUbigeoSearch}
+                    options={(geography?.districts ?? [])
                       .filter((item) =>
-                        municipalitySearch
+                        ubigeoSearch
                           ? item.name
                               .toLowerCase()
-                              .includes(municipalitySearch.toLowerCase())
+                              .includes(ubigeoSearch.toLowerCase())
                           : true
                       )
                       .slice(0, 50)
                       .map((item) => ({ value: item.code, label: item.name }))}
                     placeholder="Buscar distrito..."
-                    search={municipalitySearch}
-                    value={values.municipalityCode}
+                    search={ubigeoSearch}
+                    value={values.ubigeoCode}
                   />
                 </Field>
 
@@ -888,7 +888,6 @@ function PatientCreatePage() {
             <PatientLivePreview
               documentTypeLabel={documentTypeLabel}
               genderLabel={values.genderIdentity}
-              municipalityLabel={municipalityLabel}
               onAddInsurance={() =>
                 document
                   .getElementById("patient-payerId")
@@ -896,6 +895,7 @@ function PatientCreatePage() {
               }
               payerLabel={payerLabel}
               sexLabel={labelOf(sexes?.entries, values.sexAtBirth)}
+              ubigeoLabel={ubigeoLabel}
               values={values}
             />
           </div>
@@ -943,11 +943,11 @@ function PatientCreatePage() {
         <PatientCreateConfirmation
           documentTypeLabel={documentTypeLabel}
           error={createError}
-          municipalityLabel={municipalityLabel}
           onCancel={() => setConfirmOpen(false)}
           onConfirm={handleCreate}
           payerLabel={payerLabel}
           pending={creating}
+          ubigeoLabel={ubigeoLabel}
           values={values}
         />
       )}

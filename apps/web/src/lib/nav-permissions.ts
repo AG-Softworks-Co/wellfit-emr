@@ -53,21 +53,21 @@ export const ROUTE_PERMISSIONS: Record<string, NavPermissionRule> = {
   "/regulatory-tasks": {
     any: [
       PERMISSIONS.CLINICAL_DOCUMENTS_READ,
-      PERMISSIONS.RIPS_READ,
       PERMISSIONS.IHCE_READ,
       PERMISSIONS.ENCOUNTERS_READ,
     ],
   },
   "/patient-requests": PERMISSIONS.CLINICAL_DOCUMENTS_READ,
   "/retention-records": PERMISSIONS.AUDIT_READ,
-  "/rips-exports": PERMISSIONS.RIPS_READ,
   "/ihce-bundles": PERMISSIONS.IHCE_READ,
+  /*
+    Los padrones oficiales. Antes exigian permiso de RIPS, que ya no existe:
+    quien documenta necesita el CIE-10 y el CPMS, y quien administra sedes
+    necesita el UBIGEO. No es informacion de paciente, pero tampoco es publica
+    dentro del sistema: se pide alguno de los dos permisos que la usan.
+  */
   "/catalogs": {
-    any: [
-      PERMISSIONS.RIPS_READ,
-      PERMISSIONS.RIPS_SYNC,
-      PERMISSIONS.BILLING_READ,
-    ],
+    any: [PERMISSIONS.CLINICAL_RECORDS_READ, PERMISSIONS.FACILITIES_READ],
   },
   "/facilities/organizations": {
     any: [PERMISSIONS.FACILITIES_READ],

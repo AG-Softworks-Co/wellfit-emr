@@ -1,0 +1,35 @@
+-- La via de administracion pasa a tener vocabulario.
+--
+-- `medication_order.route_code` era `z.string()` libre desde el principio. En
+-- la base habia dos valores, `oral` e `inhalatoria`, los dos razonables: nadie
+-- los habia escrito mal TODAVIA, que no es lo mismo que estar validados.
+--
+-- La via no es un campo descriptivo de la receta. Es lo que separa una dosis
+-- correcta de una equivocada por un factor de mil, y lo que decide si «5 mL»
+-- se beben o se inyectan. Que llevara tres años sin catalogo era cuestion de
+-- suerte, no de que el dato no importara.
+--
+-- El vocabulario nuevo vive en `clinical-vocabularies.v0.yaml`, seccion
+-- `routes_of_administration`, declarado como OPERATIONAL_INTERNAL_NOT_REGULATORY
+-- por lo mismo que las formas farmaceuticas: DIGEMID publica lo suyo solo en
+-- PDF y el estandar internacional que cubre esto —EDQM Standard Terms— no esta
+-- adoptado aqui. Queda declarado en GAP-MED-003.
+--
+-- Aqui solo se canonizan los dos valores que existen. Se enumeraron contra la
+-- base antes de escribir la traduccion, no se supusieron:
+--
+--   oral         20 recetas
+--   inhalatoria   4 recetas
+--
+-- No hay nada que traducir de verdad —son las mismas palabras en minusculas—,
+-- asi que no se inventa ninguna equivalencia. Solo se sube a mayusculas, que es
+-- como el vocabulario escribe los codigos para que nadie los confunda con los
+-- de una autoridad.
+--
+-- `parenteral` no aparece en la base y tampoco en el vocabulario: no es una via
+-- sino la familia que agrupa a intravenosa, intramuscular y subcutanea. El
+-- router la rechaza con mensaje propio en vez de decir «no reconocida», porque
+-- quien la escribe no ha cometido una errata: le falta decidir cual de las tres.
+
+UPDATE `medication_order` SET `route_code` = 'ORAL'        WHERE `route_code` = 'oral';--> statement-breakpoint
+UPDATE `medication_order` SET `route_code` = 'INHALATORIA' WHERE `route_code` = 'inhalatoria';

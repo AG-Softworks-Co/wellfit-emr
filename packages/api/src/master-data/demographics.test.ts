@@ -12,6 +12,8 @@ import {
   listReturnReasons,
   listSexes,
   listUbigeoDepartments,
+  listUbigeoDistricts,
+  listUbigeoProvinces,
   parseDemographicsCatalog,
   parseReturnReasonsCatalog,
   parseUbigeoCatalog,
@@ -88,20 +90,52 @@ describe("geografia UBIGEO", () => {
     }
   });
 
-  test("declara honestamente hasta donde llega la ingesta", () => {
+  /**
+   * El padron del INEI, ingerido. GAP-GEO-001 cerrado: el selector de distrito
+   * dejo de estar vacio a proposito porque ya hay de donde llenarlo.
+   */
+  test("la ingesta llega hasta el distrito", () => {
     const status = ubigeoIngestionStatus();
     expect(status.departments).toBe(25);
-    // Provincias y distritos se ingieren del padron INEI (GAP-GEO-001). No se
-    // transcriben de memoria, asi que hoy la cobertura llega a departamento.
-    expect(status.resolvableLevel).toBe("department");
+    expect(status.provinces).toBe(196);
+    expect(status.districts).toBe(1891);
+    expect(status.resolvableLevel).toBe("district");
   });
 
-  test("no acepta un UBIGEO cuyo nivel no esta resuelto", () => {
+  test("un UBIGEO se comprueba en los tres niveles", () => {
     expect(isKnownUbigeo("15")).toBe(true);
+    expect(isKnownUbigeo("1501")).toBe(true);
+    expect(isKnownUbigeo("150122")).toBe(true);
     expect(isKnownUbigeo("99")).toBe(false);
-    // Seis digitos sin padron ingerido: no se puede afirmar que exista.
-    expect(isKnownUbigeo("150101")).toBe(false);
+    expect(isKnownUbigeo("999999")).toBe(false);
+    // Cinco digitos no es ningun nivel del UBIGEO.
     expect(isKnownUbigeo("15010")).toBe(false);
+  });
+
+  /**
+   * El padron viene en mayusculas y sin tildes. La tilde es una capa de
+   * presentacion declarada aparte, y solo para los 25 departamentos: si se
+   * colara al dato, el sistema tendria dos grafias del mismo departamento.
+   */
+  test("el departamento se muestra con tilde; el distrito, como lo publica el INEI", () => {
+    const ancash = listUbigeoDepartments().find((d) => d.code === "02");
+    expect(ancash?.name).toBe("Áncash");
+
+    const provinces = listUbigeoProvinces("15");
+    expect(provinces.length).toBeGreaterThan(5);
+    expect(provinces.every((p) => p.department_code === "15")).toBe(true);
+
+    const lima = listUbigeoDistricts("1501");
+    expect(lima).toHaveLength(43);
+    expect(lima.map((d) => d.name)).toContain("MIRAFLORES");
+  });
+
+  test("cada distrito cuelga de una provincia que existe", () => {
+    const provinces = new Set(listUbigeoProvinces().map((p) => p.code));
+    const huerfanos = listUbigeoDistricts().filter(
+      (d) => !provinces.has(d.province_code)
+    );
+    expect(huerfanos).toHaveLength(0);
   });
 });
 
@@ -136,7 +170,13 @@ financing_schemes:
     expect(() => parseDemographicsCatalog(yaml)).toThrow(INVALID_DEMOGRAPHICS);
   });
 
-  test("rechaza un codigo de departamento que no sea de dos digitos", () => {
+  /**
+   * El YAML ya no lleva el padron —lo lleva `resources/peru/`— pero sigue
+   * llevando los nombres de pantalla, y esos van indexados por codigo de
+   * departamento. Una clave que no sea de dos digitos no corresponde a ningun
+   * departamento y su nombre no se aplicaria nunca: fallaria en silencio.
+   */
+  test("rechaza un nombre de pantalla cuya clave no es un departamento", () => {
     const yaml = `
 version: v0
 country: PE
@@ -145,10 +185,10 @@ code_format: DD
 legal_validity_note: REVIEW
 levels:
   department: { status: COMPLETE }
-  province: { status: PENDING_INEI_INGESTION }
-  district: { status: PENDING_INEI_INGESTION }
-departments:
-  - { code: "150", name: Lima }
+  province: { status: COMPLETE }
+  district: { status: COMPLETE }
+display_names:
+  "150": Lima
 `;
     expect(() => parseUbigeoCatalog(yaml)).toThrow(INVALID_UBIGEO);
   });

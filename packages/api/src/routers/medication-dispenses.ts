@@ -3,7 +3,6 @@ import {
   medicationDispense,
   medicationOrder,
   medicationReturn,
-  practitioner,
 } from "@ibt-his-platform/db/schema/clinical";
 import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
@@ -34,6 +33,7 @@ import {
 } from "../master-data/medication-product-policy";
 import { recordAuditEventSafe } from "../security/audit";
 import {
+  requireActor,
   requireEncounterAccess,
   requireSiteAccess,
 } from "../security/authorize";
@@ -41,6 +41,29 @@ import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
 
 const idSchema = z.string().min(1);
+
+/**
+ * Quien entrega, y quien recibe la devolucion, sale del vinculo
+ * usuario→profesional — no del cuerpo de la peticion.
+ *
+ * Aceptarlo del cliente era el mismo defecto que ya se corrigio en la agenda:
+ * un identificador que decide quien eres convierte la firma de un acto en un
+ * campo de formulario, y cualquiera podia imputar una dispensacion a otro
+ * colega. Una entrega de medicamento sin responsable cierto no se puede
+ * auditar, que es justo para lo que existe el registro.
+ */
+async function requireDispensingPractitioner(
+  context: Context
+): Promise<string> {
+  const actor = await requireActor(context);
+  if (!actor.practitionerId) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "Su cuenta no está vinculada a un profesional: una dispensación sin responsable no se puede registrar.",
+    });
+  }
+  return actor.practitionerId;
+}
 
 async function loadDispenseOrThrow(context: Context, id: string) {
   const [row] = await context.db
@@ -149,14 +172,11 @@ const listReturnReasonsProcedure = permissionProcedure(
  * El episodio se toma de la orden, no del input: anclar la dispensacion a otro
  * episodio del que la prescribio abriria justo la puerta que R—03 cierra.
  */
-const dispenseProcedure = permissionProcedure(
-  PERMISSIONS.CLINICAL_RECORDS_WRITE
-)
+const dispenseProcedure = permissionProcedure(PERMISSIONS.PHARMACY_DISPENSE)
   .input(
     z.object({
       /** Código SISMED del producto entregado, si se pudo obtener. */
       codigoSismed: z.string().nullish(),
-      dispensedBy: idSchema,
       expiresAt: z.coerce.date().nullish(),
       lotNumber: z.string().nullish(),
       medicationOrderId: idSchema,
@@ -198,7 +218,15 @@ const dispenseProcedure = permissionProcedure(
       });
     }
 
-    await requireEncounterAccess(context, order.encounterId, "write");
+    /*
+      Lectura, no escritura, y no es un aflojamiento: lo que autoriza la entrega
+      es `pharmacy.dispense`, no `encounters.write`. Pedir escritura de episodio
+      obligaria a darle a farmacia permiso para corregir la atencion de otro
+      —mucho mas de lo que su oficio necesita— mientras que este camino conserva
+      intacto lo que de verdad protege esta llamada: el alcance por sede y por
+      paciente, y la puerta cerrada al portal.
+    */
+    await requireEncounterAccess(context, order.encounterId, "read");
 
     // Dispensar sobre un episodio ya cerrado dataria la entrega fuera de la
     // atencion que la justifica. La devolucion si se permite despues del alta:
@@ -211,16 +239,7 @@ const dispenseProcedure = permissionProcedure(
       });
     }
 
-    const [dispenser] = await context.db
-      .select({ id: practitioner.id })
-      .from(practitioner)
-      .where(eq(practitioner.id, input.dispensedBy))
-      .limit(1);
-    if (!dispenser) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "El profesional que dispensa no existe.",
-      });
-    }
+    const dispensedBy = await requireDispensingPractitioner(context);
 
     /*
       La identificacion del producto se decide antes de escribir, y en ningun
@@ -254,7 +273,7 @@ const dispenseProcedure = permissionProcedure(
       sismedMissingReason: identification.missingReason,
       createdBy: context.session.user.id,
       dispensedAt: new Date(),
-      dispensedBy: input.dispensedBy,
+      dispensedBy,
       encounterId: order.encounterId,
       expiresAt: input.expiresAt ?? null,
       id,
@@ -290,7 +309,7 @@ const dispenseProcedure = permissionProcedure(
  * el motivo la exige, y la cantidad no puede superar lo que queda por devolver.
  */
 const returnDispenseProcedure = permissionProcedure(
-  PERMISSIONS.CLINICAL_RECORDS_WRITE
+  PERMISSIONS.PHARMACY_DISPENSE
 )
   .input(
     z.object({
@@ -299,7 +318,6 @@ const returnDispenseProcedure = permissionProcedure(
       note: z.string().nullish(),
       quantity: z.number().int().positive(),
       reasonCode: idSchema,
-      returnedBy: idSchema,
     })
   )
   .output(
@@ -311,7 +329,9 @@ const returnDispenseProcedure = permissionProcedure(
   )
   .handler(async ({ context, input }) => {
     const dispense = await loadDispenseOrThrow(context, input.dispenseId);
-    await requireEncounterAccess(context, dispense.encounterId, "write");
+    // Misma razon que en la entrega: la autoridad es `pharmacy.dispense`; lo
+    // que se comprueba aqui es el alcance, no un permiso de escritura clinica.
+    await requireEncounterAccess(context, dispense.encounterId, "read");
 
     const reasons = listReturnReasons();
     const reason = reasons.find((item) => item.code === input.reasonCode);
@@ -340,16 +360,7 @@ const returnDispenseProcedure = permissionProcedure(
       throw new ORPCError("BAD_REQUEST", { message: error.message });
     }
 
-    const [returner] = await context.db
-      .select({ id: practitioner.id })
-      .from(practitioner)
-      .where(eq(practitioner.id, input.returnedBy))
-      .limit(1);
-    if (!returner) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "El profesional que devuelve no existe.",
-      });
-    }
+    const returnedBy = await requireDispensingPractitioner(context);
 
     const effect = returnEffect(
       {
@@ -373,7 +384,7 @@ const returnDispenseProcedure = permissionProcedure(
         reasonCode: input.reasonCode,
         reasonNote: input.note ?? null,
         returnedAt: new Date(),
-        returnedBy: input.returnedBy,
+        returnedBy,
         wastedCents: effect.wastedCents,
       });
 

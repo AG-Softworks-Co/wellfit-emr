@@ -61,7 +61,7 @@ async function createSummaryTestContext() {
       "sex_at_birth" text NOT NULL,
       "gender_identity" text,
       "country_code" text,
-      "municipality_code" text,
+      "ubigeo_code" text,
       "zone_code" text,
       "deceased_at" integer,
       "created_at" integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,

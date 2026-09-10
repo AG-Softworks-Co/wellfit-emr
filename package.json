@@ -37,6 +37,7 @@
     "db:local": "turbo -F @ibt-his-platform/db db:local",
     "seed": "cd packages/api && bun --env-file=../../apps/server/.env src/seed.ts",
     "sync-rbac": "cd packages/api && bun --env-file=../../apps/server/.env run sync-rbac",
+    "sync-peru-catalogs": "cd packages/api && bun --env-file=../../apps/server/.env run sync-peru-catalogs",
     "check": "ultracite check",
     "fix": "ultracite fix",
     "test": "bun run test:api && bun run test:web",

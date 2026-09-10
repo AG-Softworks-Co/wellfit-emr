@@ -31,8 +31,23 @@ import {
   requiresJustification as maxDoseRequiresJustification,
   validateMaxDoseOverride,
 } from "../clinical/max-dose-check";
+import { pendingDispenseCondition } from "../clinical/own-clinical-work";
 import { patientFullName } from "../clinical/patient-name";
 import { normalizeForComparison, uniqueBy } from "../clinical/text";
+import {
+  canonicalVocabularyCode,
+  isKnownDoseUnit,
+  isKnownPharmaceuticalForm,
+  isKnownRouteOfAdministration,
+  listDoseUnits,
+  listPharmaceuticalForms,
+  listRoutesOfAdministration,
+} from "../master-data/clinical-vocabularies";
+import {
+  PERU_CATALOG_CODES,
+  validatePeruCode,
+} from "../services/peru-catalog-validation";
+import { actorHasPermission } from "../security/access-context";
 import {
   recordAuditEventSafe,
   recordAuthorizationSuccess,
@@ -245,13 +260,96 @@ function enforceBarrier(params: {
   });
 }
 
+/**
+ * Forma farmaceutica y unidades, contra el vocabulario declarado.
+ *
+ * Los dos vocabularios existian desde que se retiraron `FFM` y `UMM` de SISPRO,
+ * se publicaban a la pantalla... y nadie los hacia cumplir: `dosageForm` y
+ * `doseUnit` eran `z.string()`. Por eso conviven hoy en base «Tableta»,
+ * «tableta» y «tablet» —tres formas de escribir lo mismo, una de ellas en
+ * ingles— sin que ninguna consulta pueda agruparlas.
+ *
+ * Se compara sin distinguir mayusculas y **se guarda el codigo canonico**. Solo
+ * validar no arregla la deriva: si se acepta «tableta» y se guarda «tableta»,
+ * la base sigue teniendo tantas variantes como manos escribiendo. El catalogo
+ * es la unica fuente, tambien para lo que queda escrito.
+ */
+function canonicalOrThrow(
+  value: string,
+  known: (code: string) => boolean,
+  entries: { code: string }[],
+  label: string
+): string {
+  /*
+    El MISMO normalizador que usa la comprobacion. Aqui habia un
+    `toUpperCase()` propio, y esa diferencia de una linea dejaba pasar
+    «cápsula» —la comprobacion quita la tilde— para guardarla luego como
+    «CÁPSULA», que no es ningun codigo. Comprobar con una regla y escribir con
+    otra es como se abre una deriva.
+  */
+  const normalized = canonicalVocabularyCode(value);
+  if (!known(normalized)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `${label} no reconocida: «${value}». Las declaradas en clinical-vocabularies.v0.yaml son ${entries
+        .map((entry) => entry.code)
+        .join(", ")}.`,
+    });
+  }
+  return normalized;
+}
+
+function canonicalPharmaceuticalForm(value: string): string {
+  return canonicalOrThrow(
+    value,
+    isKnownPharmaceuticalForm,
+    listPharmaceuticalForms(),
+    "Forma farmaceutica"
+  );
+}
+
+function canonicalDoseUnit(value: string, label: string): string {
+  return canonicalOrThrow(value, isKnownDoseUnit, listDoseUnits(), label);
+}
+
+/**
+ * La via de administracion.
+ *
+ * `parenteral` se rechaza a proposito y merece un mensaje propio: no es un
+ * valor mal escrito, es una familia —intravenosa, intramuscular, subcutanea—
+ * y quien administra necesita saber cual de las tres. Decirle «no reconocida»
+ * a secas mandaria a buscar una errata que no existe.
+ */
+function canonicalRoute(value: string): string {
+  const normalized = canonicalVocabularyCode(value);
+  if (normalized === "PARENTERAL") {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "«parenteral» no es una via de administracion, es la familia que agrupa a INTRAVENOSA, INTRAMUSCULAR y SUBCUTANEA. Indique cual de las tres: quien administra necesita ese dato.",
+    });
+  }
+  return canonicalOrThrow(
+    value,
+    isKnownRouteOfAdministration,
+    listRoutesOfAdministration(),
+    "Via de administracion"
+  );
+}
+
+/*
+  Prescribir exige `prescriptions.write`, no `clinical_records.write`.
+
+  Administrar lo prescrito sigue exigiendo `clinical_records.write` unas lineas
+  mas abajo, y esa asimetria es el cambio: ordenar un farmaco y ponerlo son dos
+  actos distintos, con dos habilitaciones distintas, y hasta hoy compartian
+  permiso porque nadie los habia separado.
+*/
 const createMedicationOrderProcedure = permissionProcedure(
-  PERMISSIONS.CLINICAL_RECORDS_WRITE
+  PERMISSIONS.PRESCRIPTIONS_WRITE
 )
   .input(createMedicationOrderSchema)
   .use(
     encounterScopedProcedure(
-      PERMISSIONS.CLINICAL_RECORDS_WRITE,
+      PERMISSIONS.PRESCRIPTIONS_WRITE,
       (input) =>
         (input as z.infer<typeof createMedicationOrderSchema>).encounterId
     )
@@ -262,8 +360,53 @@ const createMedicationOrderProcedure = permissionProcedure(
       allergyOverrideReason,
       interactionOverrideReason,
       maxDoseOverrideReason,
-      ...order
+      ...rest
     } = input;
+
+    // Se canoniza ANTES de cualquier barrera y antes de persistir: lo que se
+    // comprueba y lo que se guarda tienen que ser el mismo valor.
+    const order = {
+      ...rest,
+      dosageForm: canonicalPharmaceuticalForm(rest.dosageForm),
+      doseAmountUnit: rest.doseAmountUnit
+        ? canonicalDoseUnit(rest.doseAmountUnit, "Unidad de dosis")
+        : rest.doseAmountUnit,
+      doseUnit: rest.doseUnit
+        ? canonicalDoseUnit(rest.doseUnit, "Unidad de dosis")
+        : rest.doseUnit,
+      routeCode: canonicalRoute(rest.routeCode),
+    };
+
+    /*
+      El ATC se comprueba contra el padron ANTES de las tres barreras, y el
+      orden no es casual.
+
+      Las tres —alergia, interaccion y techo de dosis— razonan sobre el
+      principio activo, es decir sobre este codigo. Un ATC inventado no las hace
+      fallar: las hace pasar. `checkAllergies` busca el grupo alergenico del
+      codigo, no lo encuentra, y devuelve «sin conflicto». La receta sale
+      firmada con una barrera que dijo que todo estaba bien porque el codigo
+      contra el que preguntaba no existia. Eso es peor que no tener barrera,
+      porque deja constancia de una comprobacion que nunca se hizo.
+
+      Se valida solo cuando VIENE. `atcCode` es anulable a proposito y sigue
+      siendolo: exigirlo bloquearia la prescripcion de todo lo que no se
+      clasifica asi —una nebulizacion, una crema, un preparado— y una receta que
+      no se puede firmar acaba firmandose por otro sitio. Sin ATC, los cotejos
+      ya responden `unverifiable`, que es la verdad. Lo que no se admite es un
+      codigo que aparenta ser comprobable y no lo es.
+
+      `requireEnabled` NO se pide: la lista es la del catalogo puente, no el
+      petitorio de DIGEMID (GAP-MED-001), asi que su columna de vigencia no
+      tiene autoridad para dar de baja una sustancia.
+    */
+    if (order.atcCode) {
+      await validatePeruCode(
+        context.db,
+        PERU_CATALOG_CODES.atc,
+        order.atcCode
+      );
+    }
 
     const allergies = await context.db
       .select({
@@ -547,8 +690,16 @@ const listMedicationOrdersProcedure = permissionProcedure(
     const actor = await requireActor(context);
     const mine = !(input.patientId || input.encounterId);
 
+    /*
+      Farmacia no receta, asi que acotar por prescriptor le dejaba la bandeja
+      vacia. Su trabajo propio es la **cola**: lo que otros recetaron y nadie ha
+      despachado. Misma pantalla, misma pregunta —«que tengo pendiente»—, y una
+      respuesta distinta porque el oficio es otro.
+    */
+    const isPharmacy = actorHasPermission(actor, PERMISSIONS.PHARMACY_DISPENSE);
+
     if (mine) {
-      if (!actor.practitionerId) {
+      if (!(actor.practitionerId || isPharmacy)) {
         throw new ORPCError("BAD_REQUEST", {
           message:
             "Indique el paciente o la atención: esta cuenta no está vinculada a un profesional, así que no tiene prescripciones propias.",
@@ -558,6 +709,23 @@ const listMedicationOrdersProcedure = permissionProcedure(
       await requirePatientOrEncounterListScope(context, input, "read");
     }
 
+    const ownWork = (() => {
+      if (!mine) {
+        return;
+      }
+      if (isPharmacy) {
+        return pendingDispenseCondition(
+          context.db,
+          actor.siteScope.kind === "organization-wide"
+            ? null
+            : actor.siteScope.siteIds
+        );
+      }
+      return actor.practitionerId
+        ? eq(medicationOrder.prescriberId, actor.practitionerId)
+        : undefined;
+    })();
+
     const filters = [
       input.patientId
         ? eq(medicationOrder.patientId, input.patientId)
@@ -565,9 +733,7 @@ const listMedicationOrdersProcedure = permissionProcedure(
       input.encounterId
         ? eq(medicationOrder.encounterId, input.encounterId)
         : undefined,
-      mine && actor.practitionerId
-        ? eq(medicationOrder.prescriberId, actor.practitionerId)
-        : undefined,
+      ownWork,
     ].filter((filter) => filter !== undefined);
 
     const where = filters.length > 0 ? and(...filters) : undefined;
@@ -784,8 +950,9 @@ const deleteByIdSchema = z.object({
   id: nonEmptyStringSchema,
 });
 
+// Retirar una receta es un acto de quien prescribe, no de quien documenta.
 const deleteMedicationOrderProcedure = permissionProcedure(
-  PERMISSIONS.CLINICAL_RECORDS_WRITE
+  PERMISSIONS.PRESCRIPTIONS_WRITE
 )
   .input(deleteByIdSchema)
   .output(z.boolean())

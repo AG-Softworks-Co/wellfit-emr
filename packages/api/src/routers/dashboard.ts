@@ -7,11 +7,10 @@ import {
   patient,
   patientCopyRequest,
   practitioner,
-  ripsExport,
   serviceRequest,
   serviceUnit,
 } from "@ibt-his-platform/db/schema/clinical";
-import { ripsReferenceTable } from "@ibt-his-platform/db/schema/rips-reference";
+import { peruReferenceCatalog } from "@ibt-his-platform/db/schema/peru-reference";
 import { availabilitySlot } from "@ibt-his-platform/db/schema/scheduling";
 import type { AnyRouter } from "@orpc/server";
 import { and, count, eq, gte, inArray, lt, ne } from "drizzle-orm";
@@ -25,11 +24,11 @@ import {
   buildPatientFlow,
   buildSpecialtyOccupancy,
   buildUpcoming,
+  catalogLoadDetail,
   type DashboardRow,
   dayBounds,
   healthFromFailures,
   pct,
-  ripsSyncDetail,
   WAIT_THRESHOLD_MINUTES,
   waitMinutes,
 } from "../dashboard/metrics";
@@ -87,11 +86,6 @@ const summarySchema = z.object({
         total: z.number(),
       }),
       ihce: z.object({ failed: z.number(), status: z.string() }),
-      rips: z.object({
-        pct: z.number(),
-        total: z.number(),
-        withErrors: z.number(),
-      }),
     })
     .nullable(),
   generatedAt: z.date(),
@@ -321,20 +315,15 @@ async function buildTasks(db: Db, permissions: ReadonlySet<string>) {
 }
 
 async function buildCompliance(db: Db, permissions: ReadonlySet<string>) {
-  if (!permissions.has(PERMISSIONS.RIPS_READ)) {
+  if (!permissions.has(PERMISSIONS.IHCE_READ)) {
     return null;
   }
 
-  const [ripsRows, consentRows, ihceRows] = await Promise.all([
-    db.select({ status: ripsExport.status }).from(ripsExport),
+  const [consentRows, ihceRows] = await Promise.all([
     db.select({ revokedAt: consentRecord.revokedAt }).from(consentRecord),
     db.select({ status: ihceBundle.status }).from(ihceBundle),
   ]);
 
-  const ripsTotal = ripsRows.length;
-  const ripsErrors = ripsRows.filter(
-    (row) => row.status === "error" || row.status === "rejected"
-  ).length;
   const consentsTotal = consentRows.length;
   const consentsRevoked = consentRows.filter(
     (row) => row.revokedAt !== null
@@ -342,11 +331,6 @@ async function buildCompliance(db: Db, permissions: ReadonlySet<string>) {
   const ihceFailed = ihceRows.filter((row) => row.status === "error").length;
 
   return {
-    rips: {
-      total: ripsTotal,
-      withErrors: ripsErrors,
-      pct: pct(ripsTotal - ripsErrors, ripsTotal),
-    },
     consents: {
       total: consentsTotal,
       pending: consentsRevoked,
@@ -422,27 +406,6 @@ async function buildAlerts(
 
   const alerts = agendaAlerts(rows, now);
 
-  if (permissions.has(PERMISSIONS.RIPS_READ)) {
-    const [ripsErrors] = await db
-      .select({ value: count() })
-      .from(ripsExport)
-      .where(inArray(ripsExport.status, ["error", "rejected"]));
-    const value = ripsErrors?.value ?? 0;
-    if (value > 0) {
-      alerts.push({
-        id: "rips-errors",
-        kind: "rips",
-        severity: "high",
-        title: `${value} export(es) RIPS con error`,
-        context: "Requieren revisión antes de reenviar",
-        count: value,
-        ageMinutes: null,
-        actionLabel: "Revisar",
-        actionRoute: "/rips-exports",
-      });
-    }
-  }
-
   if (permissions.has(PERMISSIONS.CLINICAL_DOCUMENTS_READ)) {
     const [pendingReports] = await db
       .select({ value: count() })
@@ -471,16 +434,16 @@ async function buildAlerts(
 
 /**
  * Estado técnico real. Solo se afirma «operativo» sobre algo comprobado: la
- * base responde porque estas consultas devolvieron datos, y RIPS reporta su
- * última sincronización. Lo que no se puede comprobar queda «desconocido».
+ * base responde porque estas consultas devolvieron datos, y los padrones
+ * informan de su última carga. Lo que no se puede comprobar queda «desconocido».
  */
 async function buildServices(db: Db) {
   const tables = await db
     .select({
-      lastSyncedAt: ripsReferenceTable.lastSyncedAt,
-      isActive: ripsReferenceTable.isActive,
+      isActive: peruReferenceCatalog.isActive,
+      lastSyncedAt: peruReferenceCatalog.lastLoadedAt,
     })
-    .from(ripsReferenceTable);
+    .from(peruReferenceCatalog);
 
   const active = tables.filter((row) => row.isActive);
   const synced = active.filter((row) => row.lastSyncedAt !== null);
@@ -507,11 +470,11 @@ async function buildServices(db: Db) {
       detail: "Conectada",
     },
     {
-      key: "rips",
-      label: "RIPS (catálogos SISPRO — Colombia)",
+      key: "padrones",
+      label: "Padrones oficiales (INEI · MINSA)",
       status: healthFromFailures(active.length, pending),
       checkedAt: lastSync ?? null,
-      detail: ripsSyncDetail(active.length, pending, synced.length),
+      detail: catalogLoadDetail(active.length, pending, synced.length),
     },
     {
       key: "fhir",

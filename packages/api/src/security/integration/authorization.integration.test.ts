@@ -166,7 +166,7 @@ describe("authorization integration", () => {
     );
   });
 
-  test("billing can rips.read but not clinical_documents.read", () => {
+  test("billing can billing.read but not clinical_documents.read", () => {
     const { db } = createAuditDb();
     const billing = actorFromRoleMatrix(CLINICAL_ROLES.BILLING, {
       userId: "billing-user",
@@ -174,7 +174,7 @@ describe("authorization integration", () => {
     const context = createAuthorizeContext(db, "billing-user");
 
     expect(() =>
-      enforcePermission(context, billing, PERMISSIONS.RIPS_READ)
+      enforcePermission(context, billing, PERMISSIONS.BILLING_READ)
     ).not.toThrow();
 
     expectForbidden(() =>
@@ -274,13 +274,18 @@ describe("authorization integration", () => {
     });
   });
 
-  test("billing generatePayload denied without twoFactorEnabled on session", async () => {
-    const billingUserId = "billing-mfa-user";
-    const billing = actorFromRoleMatrix(CLINICAL_ROLES.BILLING, {
+  /**
+   * El caso lo ejercia facturacion con `rips.export`. Retirado el modulo, quien
+   * ejerce una exportacion privilegiada y **debe** tener segundo factor es la
+   * auditoria: `ihce.export` es condicional por rol, no para cualquiera.
+   */
+  test("auditor exportando IHCE sin segundo factor en la sesion", async () => {
+    const billingUserId = "auditor-mfa-user";
+    const billing = actorFromRoleMatrix(CLINICAL_ROLES.AUDITOR, {
       userId: billingUserId,
     });
     const { db, getCapturedValues } = createAuditDb({
-      actionCode: PERMISSIONS.RIPS_EXPORT,
+      actionCode: PERMISSIONS.IHCE_EXPORT,
       id: 3,
       reasonCode: "mfa_required",
       resultCode: "denied",
@@ -294,9 +299,9 @@ describe("authorization integration", () => {
       actor: billing,
       session: {
         user: {
-          email: "billing@ibt-his.local",
+          email: "auditor@ibt-his.local",
           id: billingUserId,
-          name: "Billing User",
+          name: "Auditor User",
           twoFactorEnabled: false,
         },
       },
@@ -304,14 +309,14 @@ describe("authorization integration", () => {
 
     await expectForbiddenAsync(() =>
       requireMfaForPrivilegedAction(context, {
-        permission: PERMISSIONS.RIPS_EXPORT,
+        permission: PERMISSIONS.IHCE_EXPORT,
       })
     );
 
     await flushAsyncAudit();
 
     expect(getCapturedValues()).toMatchObject({
-      actionCode: PERMISSIONS.RIPS_EXPORT,
+      actionCode: PERMISSIONS.IHCE_EXPORT,
       reasonCode: "mfa_required",
       resultCode: "denied",
       userId: billingUserId,

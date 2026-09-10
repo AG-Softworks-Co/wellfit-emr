@@ -2,5 +2,5 @@
 export * from "./auth";
 export * from "./clinical";
 export * from "./legacy-rips";
-export * from "./rips-reference";
+export * from "./peru-reference";
 export * from "./scheduling";

@@ -31,7 +31,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
 import { DataTable } from "@/components/data-table";
@@ -62,7 +62,7 @@ const createPatientSchema = z.object({
   sexAtBirth: z.string().min(1, "Requerido"),
   genderIdentity: z.string(),
   countryCode: z.string(),
-  municipalityCode: z.string(),
+  ubigeoCode: z.string(),
   zoneCode: z.string(),
   deceasedAt: z.string(),
 });
@@ -83,7 +83,7 @@ const PATIENT_PDF_AUTOFILL_FIELD_NAMES = [
   "sexAtBirth",
   "genderIdentity",
   "countryCode",
-  "municipalityCode",
+  "ubigeoCode",
   "zoneCode",
   "deceasedAt",
 ] as const satisfies readonly PatientFormFieldName[];
@@ -97,7 +97,7 @@ const PATIENT_AUTOFILL_FIELD_LABELS: Record<PatientFormFieldName, string> = {
   lastName1: "primer apellido",
   lastName2: "segundo apellido",
   middleName: "segundo nombre",
-  municipalityCode: "municipio",
+  ubigeoCode: "municipio",
   primaryDocumentNumber: "número de documento",
   primaryDocumentType: "tipo de documento",
   sexAtBirth: "sexo al nacer",
@@ -128,10 +128,10 @@ interface PatientRow {
   lastName1: string;
   lastName2: string | null;
   middleName: string | null;
-  municipalityCode: string | null;
   primaryDocumentNumber: string;
   primaryDocumentType: string;
   sexAtBirth: string;
+  ubigeoCode: string | null;
   updatedAt: Date | string;
   zoneCode: string | null;
 }
@@ -146,7 +146,7 @@ function PatientForm({
   initialValues?: PatientRow;
 }) {
   const [countrySearch, setCountrySearch] = useState("");
-  const [municipalitySearch, setMunicipalitySearch] = useState("");
+  const [ubigeoSearch, setUbigeoSearch] = useState("");
   const [pdfAutofillFile, setPdfAutofillFile] = useState<File | null>(null);
   const [isAutofilling, setIsAutofilling] = useState(false);
   const [autofillResult, setAutofillResult] =
@@ -169,10 +169,30 @@ function PatientForm({
     orpc.aiGovernance.recordDecision.mutationOptions()
   );
 
+  /*
+    Los tipos de documento salen del catalogo canonico peruano, no de una lista
+    escrita a mano. La que habia aqui ofrecia PEP, PPT y NIT —figuras
+    colombianas— junto a los tipos peruanos: el servidor las rechazaba, asi que
+    el formulario ofrecia tres opciones que no se podian guardar.
+  */
+  const { data: documentTypes } = useQuery(
+    orpc.masterData.listDocumentTypes.queryOptions({
+      input: { subject: "patient" },
+    })
+  );
+  const documentTypeOptions = useMemo(
+    () =>
+      (documentTypes?.documentTypes ?? []).map((type) => ({
+        value: type.code,
+        label: type.displayName,
+      })),
+    [documentTypes]
+  );
+
   const { data: countriesData, isLoading: countriesLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
+    orpc.peruReference.listEntries.queryOptions({
       input: {
-        tableName: "Pais",
+        catalogCode: "PAIS",
         limit: 20,
         search: countrySearch || undefined,
       },
@@ -182,7 +202,7 @@ function PatientForm({
   const { data: municipalitiesData, isLoading: municipalitiesLoading } =
     useQuery(
       orpc.masterData.searchUbigeo.queryOptions({
-        input: { limit: 20, search: municipalitySearch },
+        input: { limit: 20, search: ubigeoSearch },
       })
     );
 
@@ -228,7 +248,7 @@ function PatientForm({
       sexAtBirth: initialValues?.sexAtBirth ?? "",
       genderIdentity: initialValues?.genderIdentity ?? "",
       countryCode: initialValues?.countryCode ?? "",
-      municipalityCode: initialValues?.municipalityCode ?? "",
+      ubigeoCode: initialValues?.ubigeoCode ?? "",
       zoneCode: initialValues?.zoneCode ?? "",
       deceasedAt: initialValues?.deceasedAt
         ? new Date(initialValues.deceasedAt).toISOString().slice(0, 16)
@@ -265,7 +285,7 @@ function PatientForm({
           sexAtBirth: value.sexAtBirth,
           genderIdentity: value.genderIdentity || null,
           countryCode: value.countryCode || null,
-          municipalityCode: value.municipalityCode || null,
+          ubigeoCode: value.ubigeoCode || null,
           zoneCode: value.zoneCode || null,
           deceasedAt: value.deceasedAt ? new Date(value.deceasedAt) : null,
         });
@@ -281,7 +301,7 @@ function PatientForm({
           sexAtBirth: value.sexAtBirth,
           genderIdentity: value.genderIdentity || null,
           countryCode: value.countryCode || null,
-          municipalityCode: value.municipalityCode || null,
+          ubigeoCode: value.ubigeoCode || null,
           zoneCode: value.zoneCode || null,
           deceasedAt: value.deceasedAt ? new Date(value.deceasedAt) : null,
         });
@@ -307,8 +327,8 @@ function PatientForm({
     if (result.displayLabels?.countryCode) {
       setCountrySearch(result.displayLabels.countryCode);
     }
-    if (result.displayLabels?.municipalityCode) {
-      setMunicipalitySearch(result.displayLabels.municipalityCode);
+    if (result.displayLabels?.ubigeoCode) {
+      setUbigeoSearch(result.displayLabels.ubigeoCode);
     }
 
     setAutofillResult(result);
@@ -495,22 +515,11 @@ function PatientForm({
                       <SelectValue placeholder="Seleccione..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="DNI">DNI</SelectItem>
-                      <SelectItem value="CE">Carné de extranjería</SelectItem>
-                      <SelectItem value="PAS">Pasaporte</SelectItem>
-                      <SelectItem value="CPP">
-                        Carné de permiso temporal
-                      </SelectItem>
-                      <SelectItem value="CNV">
-                        Certificado de nacido vivo
-                      </SelectItem>
-                      <SelectItem value="PEP">
-                        Permiso especial de permanencia
-                      </SelectItem>
-                      <SelectItem value="PPT">
-                        Permiso por protección temporal
-                      </SelectItem>
-                      <SelectItem value="NIT">NIT</SelectItem>
+                      {documentTypeOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   {field.state.meta.errors.map((error) => (
@@ -738,7 +747,7 @@ function PatientForm({
               )}
             </form.Field>
 
-            <form.Field name="municipalityCode">
+            <form.Field name="ubigeoCode">
               {(field) => (
                 <div className={fieldGrid}>
                   <Label htmlFor={field.name}>Distrito</Label>
@@ -750,7 +759,7 @@ function PatientForm({
                     name={field.name}
                     onBlur={field.handleBlur}
                     onChange={(v) => field.handleChange(v)}
-                    onSearchChange={setMunicipalitySearch}
+                    onSearchChange={setUbigeoSearch}
                     options={
                       municipalitiesData?.entries.map((e) => ({
                         value: e.code,
@@ -759,7 +768,7 @@ function PatientForm({
                       })) ?? []
                     }
                     placeholder="Buscar municipio..."
-                    search={municipalitySearch}
+                    search={ubigeoSearch}
                     value={field.state.value}
                   />
                 </div>

@@ -106,7 +106,9 @@ export async function runNuevaAtencionRegression(): Promise<UiScenario> {
 
   try {
     page = await signInAs(browser, "physician@ibt-his.local");
-    await page.goto(`${process.env.E2E_UI_URL ?? "http://localhost:3001"}/encounters`);
+    await page.goto(
+      `${process.env.E2E_UI_URL ?? "http://localhost:3001"}/encounters`
+    );
 
     await page.getByRole("button", { name: "Nueva atención" }).click();
 
@@ -165,9 +167,7 @@ export async function runNuevaAtencionRegression(): Promise<UiScenario> {
       `${patient} · ${site}`
     );
 
-    await page
-      .getByPlaceholder("Describa el motivo de consulta")
-      .fill(REASON);
+    await page.getByPlaceholder("Describa el motivo de consulta").fill(REASON);
 
     await page.getByRole("button", { name: "Guardar atención" }).click();
 

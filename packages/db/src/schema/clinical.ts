@@ -33,16 +33,23 @@ export const organization = sqliteTable(
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
-    repsCode: text("reps_code"),
-    taxId: text("tax_id"),
+    /**
+     * RUC: el identificador tributario peruano, once digitos con verificador.
+     *
+     * Antes se llamaba `tax_id` y guardaba semantica de NIT colombiano. El
+     * nombre generico escondia de que pais era el numero, y un NIT de nueve
+     * digitos pasaba sin que nadie lo notara. Se nombra lo que es.
+     *
+     * No hay aqui codigo de establecimiento. La organizacion es la persona
+     * juridica; quien se registra ante SUSALUD como prestador es cada
+     * establecimiento, y ese codigo vive en `site.ipress_code`.
+     */
+    ruc: text("ruc"),
     status: text("status").notNull().default("active"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [
-    uniqueIndex("organization_reps_code_idx").on(table.repsCode),
-    index("organization_tax_id_idx").on(table.taxId),
-  ]
+  (table) => [uniqueIndex("organization_ruc_idx").on(table.ruc)]
 );
 
 export const site = sqliteTable(
@@ -54,7 +61,28 @@ export const site = sqliteTable(
       .references(() => organization.id),
     siteCode: text("site_code").notNull(),
     name: text("name").notNull(),
-    municipalityCode: text("municipality_code"),
+    /**
+     * Codigo RENIPRESS del establecimiento, ocho digitos.
+     *
+     * Es lo que identifica a esta IPRESS ante SUSALUD. Estaba declarado en
+     * `config/master-data/facilities.v0.yaml` y no llegaba a la base: la
+     * siembra lo leia y lo tiraba. Sin el, ninguna atencion puede decir en que
+     * establecimiento se presto.
+     *
+     * Se admite nulo a proposito. El padron RENIPRESS no se ha podido obtener
+     * (GAP-SUS-002: los tres hosts de SUSALUD agotan el tiempo de espera), asi
+     * que no hay contra que validarlo. Un hueco declarado es honesto; un codigo inventado pasa
+     * las validaciones y llega al regulador.
+     */
+    ipressCode: text("ipress_code"),
+    /**
+     * UBIGEO del distrito donde esta el establecimiento, seis digitos INEI.
+     *
+     * Se llamaba `municipality_code` y validaba contra el catalogo de
+     * municipios de SISPRO. El dato ya es peruano desde que entro el padron del
+     * INEI; el nombre era lo ultimo que seguia diciendo Colombia.
+     */
+    ubigeoCode: text("ubigeo_code"),
     address: text("address"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -64,6 +92,7 @@ export const site = sqliteTable(
       table.organizationId,
       table.siteCode
     ),
+    index("site_ipress_code_idx").on(table.ipressCode),
   ]
 );
 
@@ -74,6 +103,15 @@ export const serviceUnit = sqliteTable(
     siteId: text("site_id")
       .notNull()
       .references(() => site.id),
+    /**
+     * Codigo UPSS de la NTS 021-MINSA (`CONSULTA_EXTERNA`, `EMERGENCIA`…).
+     *
+     * Se valida contra `clinical-vocabularies.v0.yaml`. Guardaba abreviaturas
+     * propias —`CON-EXT`, `URG-24H`, `IMG-DX`— que no estaban en ningun
+     * catalogo y que duplicaban lo que ya decia `care_setting`: la sigla `URG`
+     * y el ajuste `urgent-care` eran el mismo hecho escrito dos veces, y `24H`
+     * ya estaba en el nombre de la unidad.
+     */
     serviceCode: text("service_code").notNull(),
     name: text("name").notNull(),
     careSetting: text("care_setting").notNull(),
@@ -93,9 +131,27 @@ export const practitioner = sqliteTable(
     documentNumber: text("document_number").notNull(),
     fullName: text("full_name").notNull(),
     /**
+     * Profesion: `physician`, `nurse`, `psychologist`…
+     *
+     * Se valida contra `config/master-data/professional-types.v0.yaml`.
+     *
+     * Faltaba. La profesion estaba declarada en el catalogo y **no llegaba a la
+     * base**: lo unico que quedaba escrito era el colegio, del que se deducia
+     * hacia atras, y `practitioner_role.role_code` acababa cargando la
+     * profesion, la especialidad y el rol a la vez segun quien escribiera.
+     *
+     * Es lo que habilita a ejercer, no lo que se hace ni donde. La especialidad
+     * vive en `practitioner_role.specialty_code`; el rol, en `role_code`; el
+     * servicio, en la UPSS de `service_unit`.
+     */
+    professionalType: text("professional_type"),
+    /**
      * Colegio profesional que habilita el ejercicio (`CMP`, `CEP`, `COP`…).
      * En Peru no hay registro unico como el RETHUS colombiano: cada profesion
      * colegia por separado, asi que el emisor es parte del dato.
+     *
+     * Lo determina la profesion —un enfermero es CEP, no CMP— y por eso el
+     * router lo comprueba contra ella en vez de creerse lo que le manden.
      */
     professionalCollege: text("professional_college"),
     /** Numero de colegiatura emitido por ese colegio. */
@@ -631,7 +687,27 @@ export const practitionerRole = sqliteTable(
       .notNull()
       .references(() => organization.id),
     siteId: text("site_id").references(() => site.id),
+    /**
+     * Que FUNCION desempeña, no que profesion tiene ni en que se especializa.
+     *
+     * Se valida contra los roles clinicos de `permissions.ts` (`physician`,
+     * `nurse`, `pharmacy`…). La siembra escribia aqui la especialidad
+     * («Cardiologia») en un sitio y el servicio («Farmacia») en otro: tres
+     * conceptos en una columna de texto libre, que es como se pierden los tres.
+     */
     roleCode: text("role_code").notNull(),
+    /**
+     * Especialidad ejercida en este rol, contra `specialties.v0.yaml`.
+     *
+     * Vive aqui y no en `practitioner` a proposito: la misma persona puede
+     * ejercer una especialidad en una organizacion y otra en otra, y es donde
+     * la coloca FHIR (`PractitionerRole.specialty`) el dia que exista la capa
+     * de interoperabilidad.
+     *
+     * Anulable porque no todo rol tiene especialidad: una enfermera asistencial
+     * o un tecnico ejercen sin ella, y exigirla obligaria a inventarle una.
+     */
+    specialtyCode: text("specialty_code"),
     startAt: requiredTimestamp("start_at"),
     endAt: timestamp("end_at"),
   },
@@ -639,6 +715,10 @@ export const practitionerRole = sqliteTable(
     index("practitioner_role_lookup_idx").on(
       table.practitionerId,
       table.roleCode,
+      table.endAt
+    ),
+    index("practitioner_role_specialty_idx").on(
+      table.specialtyCode,
       table.endAt
     ),
   ]
@@ -709,7 +789,15 @@ export const patient = sqliteTable(
     sexAtBirth: text("sex_at_birth").notNull(),
     genderIdentity: text("gender_identity"),
     countryCode: text("country_code"),
-    municipalityCode: text("municipality_code"),
+    /**
+     * UBIGEO del distrito de residencia, seis digitos INEI.
+     *
+     * Se llamaba `municipality_code`, que es la division colombiana. El
+     * contenido lleva siendo peruano desde que entro el padron del INEI y se
+     * valida contra el en `routers/patients.ts`; el nombre era lo unico que
+     * seguia diciendo otra cosa.
+     */
+    ubigeoCode: text("ubigeo_code"),
     zoneCode: text("zone_code"),
     deceasedAt: timestamp("deceased_at"),
     createdAt: createdAt(),
@@ -721,7 +809,7 @@ export const patient = sqliteTable(
       table.primaryDocumentNumber
     ),
     index("patient_birth_date_idx").on(table.birthDate),
-    index("patient_municipality_idx").on(table.municipalityCode),
+    index("patient_ubigeo_idx").on(table.ubigeoCode),
   ]
 );
 
@@ -830,18 +918,15 @@ export const encounter = sqliteTable(
      */
     encounterClass: text("encounter_class").notNull(),
     /**
-     * Grupo de servicio para la exportacion regulatoria.
+     * De donde viene el paciente cuando se le abre la atencion.
      *
-     * Vivia dentro de `encounter_class`, asi que la misma columna llevaba dos
-     * vocabularios segun quien escribiera: el alta y el traslado ponian clases
-     * FHIR y la creacion validaba contra el catalogo RIPS. Separarlos es lo que
-     * permite que ambos sean correctos a la vez.
+     * Se queda —es un hecho asistencial— pero cambia de vocabulario: antes
+     * `ViaIngresoUsuario` de SISPRO, ahora `admission_origins` de
+     * `config/master-data/clinical-vocabularies.v0.yaml`. Los otros cuatro
+     * campos que habia aqui solo servian al RIPS y se retiraron a
+     * `legacy_rips_encounter_reporting`.
      */
-    serviceGroupCode: text("service_group_code"),
     admissionSource: text("admission_source"),
-    causeExternalCode: text("cause_external_code"),
-    finalidadConsultaCode: text("finalidad_consulta_code"),
-    condicionDestinoCode: text("condicion_destino_code"),
     reasonForVisit: text("reason_for_visit").notNull(),
     startedAt: requiredTimestamp("started_at"),
     endedAt: timestamp("ended_at"),
@@ -883,8 +968,6 @@ export const encounter = sqliteTable(
     index("encounter_patient_started_idx").on(table.patientId, table.startedAt),
     index("encounter_site_started_idx").on(table.siteId, table.startedAt),
     index("encounter_type_idx").on(table.encounterType),
-    index("encounter_cause_external_idx").on(table.causeExternalCode),
-    index("encounter_finalidad_idx").on(table.finalidadConsultaCode),
   ]
 );
 
@@ -1018,11 +1101,26 @@ export const diagnosis = sqliteTable(
     codeSystem: text("code_system").notNull(),
     code: text("code").notNull(),
     description: text("description").notNull(),
-    diagnosisType: text("diagnosis_type").notNull(),
-    ripsReferenceName: text("rips_reference_name"),
+    /**
+     * Con que grado de certeza se afirma el diagnostico: PRESUNTIVO,
+     * DEFINITIVO o REPETIDO, segun `clinical-vocabularies.v0.yaml`.
+     *
+     * Se llamo `diagnosis_type` hasta la 0033, y al lado vivia una segunda
+     * columna llamada `certainty` que no validaba nada y que la siembra
+     * escribia constante a `"confirmed"`. Es decir: la columna con el nombre
+     * correcto estaba muerta y la viva tenia el nombre equivocado. Se unifico
+     * en una sola —esta—, que conserva el contenido validado y toma el nombre
+     * que lo describe. La constante retirada vive en
+     * `legacy_diagnosis_certainty`.
+     *
+     * No confundir con `rank`, que es otro eje: `rank = 1` es el diagnostico
+     * principal del episodio. Principal y presuntivo son compatibles.
+     */
+    diagnosisCertainty: text("diagnosis_certainty").notNull(),
+    catalogReferenceName: text("catalog_reference_name"),
+    /** `1` = diagnostico principal del episodio. Eje distinto de la certeza. */
     rank: integer("rank"),
     onsetAt: timestamp("onset_at"),
-    certainty: text("certainty"),
   },
   (table) => [
     index("diagnosis_encounter_code_idx").on(
@@ -1071,7 +1169,26 @@ export const observation = sqliteTable(
     codeSystem: text("code_system"),
     code: text("code"),
     valueText: text("value_text"),
-    valueNum: integer("value_num"),
+    /**
+     * Magnitud de la observacion. Es `real` porque la clinica tiene decimales:
+     * 36.5 °C, 68.4 kg, 7.2 % de HbA1c.
+     *
+     * Estuvo declarada `integer` desde el esquema fundacional. Conviene ser
+     * exacto sobre lo que eso rompio y lo que no: SQLite aplica *afinidad*, no
+     * tipo estricto, y una columna INTEGER solo convierte el valor cuando la
+     * conversion no pierde nada. Un 37.8 no cabe en un entero sin perder el .8,
+     * asi que SQLite lo dejo como REAL. **No hubo truncamiento**; se comprobo
+     * fila a fila antes de migrar.
+     *
+     * Lo que si habia era una declaracion que mentia sobre su propio contenido
+     * —la columna decia entero y guardaba 37.8— y una bomba de relojeria: esa
+     * clemencia es de SQLite y de nadie mas. El dia que esta tabla viaje a
+     * Postgres o pase por un `CAST`, el entero declarado deja de ser una
+     * etiqueta y se convierte en una regla, y ahi si se pierde el decimal.
+     * Se corrige ahora, con datos que aun caben en la memoria de quien los
+     * escribio, y no el dia de la migracion de motor.
+     */
+    valueNum: real("value_num"),
     valueUnit: text("value_unit"),
     observedAt: requiredTimestamp("observed_at"),
     status: text("status").notNull(),
@@ -1095,15 +1212,31 @@ export const procedureRecord = sqliteTable(
     encounterId: text("encounter_id")
       .notNull()
       .references(() => encounter.id, { onDelete: "cascade" }),
-    cupsCode: text("cups_code").notNull(),
+    /**
+     * Codigo CPMS del procedimiento (MINSA, RM 550-2023).
+     *
+     * Se llamaba `cups_code`. El contenido dejo de ser CUPS cuando entro el
+     * padron peruano, pero el nombre siguio afirmando un origen colombiano
+     * durante toda una version: la columna mentia sobre lo que guardaba, que es
+     * la peor forma de guardar un codigo.
+     *
+     * Se nombra por lo que es —el codigo del procedimiento— y no por el
+     * catalogo del dia. El catalogo se declara aparte, en
+     * `catalog_reference_name`, que es donde puede cambiar sin arrastrar un
+     * ALTER TABLE detras.
+     */
+    procedureCode: text("procedure_code").notNull(),
     description: text("description").notNull(),
-    ripsReferenceName: text("rips_reference_name"),
+    catalogReferenceName: text("catalog_reference_name"),
     performedAt: timestamp("performed_at"),
     performerId: text("performer_id").references(() => practitioner.id),
     status: text("status").notNull(),
   },
   (table) => [
-    index("procedure_encounter_cups_idx").on(table.encounterId, table.cupsCode),
+    index("procedure_encounter_code_idx").on(
+      table.encounterId,
+      table.procedureCode
+    ),
   ]
 );
 
@@ -1133,13 +1266,19 @@ export const clinicalRecordRevision = sqliteTable(
       ],
     }).notNull(),
     entityId: text("entity_id").notNull(),
-    /** Episodio al que pertenece, para leer la historia por atencion. */
-    encounterId: text("encounter_id").references(() => encounter.id, {
-      onDelete: "cascade",
-    }),
-    patientId: text("patient_id")
-      .notNull()
-      .references(() => patient.id, { onDelete: "cascade" }),
+    /**
+     * Episodio al que pertenece, para leer la historia por atencion.
+     *
+     * Sin `references()` desde la 0034, igual que `patientId` y los dos
+     * autores. Aqui el `ON DELETE cascade` que habia era peor que en
+     * `auditEvent`: estas filas van encadenadas por hash, asi que un borrado en
+     * cascada no solo se llevaba versiones — cortaba la cadena por el medio y
+     * dejaba las posteriores sin poder verificarse nunca mas. Una historia que
+     * se puede borrar hacia atras no prueba que no se haya tocado.
+     */
+    encounterId: text("encounter_id"),
+    /** Sin `references()`: ver `encounterId`. */
+    patientId: text("patient_id").notNull(),
     revisionNo: integer("revision_no").notNull(),
     /** Campos que cambiaron respecto de la revision anterior, separados por coma. */
     changedFields: text("changed_fields"),
@@ -1148,12 +1287,10 @@ export const clinicalRecordRevision = sqliteTable(
     payloadJson: jsonText<JsonRecord>("payload_json").notNull(),
     hashSha256: text("hash_sha256").notNull(),
     previousHashSha256: text("previous_hash_sha256"),
-    authorUserId: text("author_user_id")
-      .notNull()
-      .references(() => user.id),
-    authorPractitionerId: text("author_practitioner_id").references(
-      () => practitioner.id
-    ),
+    /** Sin `references()`: ver `encounterId`. */
+    authorUserId: text("author_user_id").notNull(),
+    /** Sin `references()`: ver `encounterId`. */
+    authorPractitionerId: text("author_practitioner_id"),
     occurredAt: requiredTimestamp("occurred_at"),
   },
   (table) => [
@@ -1556,71 +1693,6 @@ export const attachmentLink = sqliteTable(
   ]
 );
 
-export const ripsExport = sqliteTable(
-  "rips_export",
-  {
-    id: text("id").primaryKey(),
-    payerId: text("payer_id")
-      .notNull()
-      .references(() => payer.id),
-    periodFrom: integer("period_from", { mode: "timestamp_ms" }).notNull(),
-    periodTo: integer("period_to", { mode: "timestamp_ms" }).notNull(),
-    status: text("status").notNull(),
-    operationType: text("operation_type").notNull().default("FEV_RIPS"),
-    organizationTaxId: text("organization_tax_id"),
-    invoiceNumber: text("invoice_number"),
-    noteType: text("note_type"),
-    noteNumber: text("note_number"),
-    numUsers: integer("num_users"),
-    totalValue: text("total_value"),
-    generatedAt: requiredTimestamp("generated_at"),
-    payloadJson: jsonText<JsonRecord>("payload_json"),
-    validationResultJson: jsonText<JsonRecord>("validation_result_json"),
-    cuv: text("cuv"),
-    sentAt: timestamp("sent_at"),
-    muvResponseJson: jsonText<JsonRecord>("muv_response_json"),
-  },
-  (table) => [
-    index("rips_export_generated_status_idx").on(
-      table.generatedAt,
-      table.status
-    ),
-    index("rips_export_operation_type_idx").on(table.operationType),
-    index("rips_export_cuv_idx").on(table.cuv),
-  ]
-);
-
-export const ripsExportEncounter = sqliteTable(
-  "rips_export_encounter",
-  {
-    id: text("id").primaryKey(),
-    ripsExportId: text("rips_export_id")
-      .notNull()
-      .references(() => ripsExport.id, { onDelete: "cascade" }),
-    encounterId: text("encounter_id")
-      .notNull()
-      .references(() => encounter.id),
-    patientId: text("patient_id")
-      .notNull()
-      .references(() => patient.id),
-    userConsecutive: integer("user_consecutive").notNull(),
-    serviceType: text("service_type").notNull(),
-    serviceConsecutive: integer("service_consecutive").notNull(),
-    includedAt: requiredTimestamp("included_at"),
-  },
-  (table) => [
-    index("ree_export_idx").on(table.ripsExportId),
-    index("ree_encounter_idx").on(table.encounterId),
-    index("ree_patient_idx").on(table.patientId),
-    uniqueIndex("ree_export_encounter_service_unique_idx").on(
-      table.ripsExportId,
-      table.encounterId,
-      table.serviceType,
-      table.serviceConsecutive
-    ),
-  ]
-);
-
 export const billingItem = sqliteTable(
   "billing_item",
   {
@@ -1670,19 +1742,37 @@ export const ihceBundle = sqliteTable(
   ]
 );
 
+/**
+ * Rastro de acceso y de accion, encadenado por hash.
+ *
+ * SIN CLAVES FORANEAS, Y ES DELIBERADO (0034).
+ *
+ * Hasta la 0034, `patient_id` y `encounter_id` declaraban `ON DELETE cascade`.
+ * Leido literalmente eso decia: «cuando se borre un paciente, destruye tambien
+ * la prueba de quien accedio a el». Es lo contrario de para lo que existe un
+ * registro de auditoria. Que no hubiera explotado era casualidad —la unica ruta
+ * que borra pacientes es la siembra, y la siembra apaga las claves justo
+ * antes—; una purga de retencion o un borrado bajo la Ley 29733 con las claves
+ * encendidas se habria llevado el rastro por delante sin que nadie lo notara.
+ *
+ * Los identificadores se guardan como DATO, no como referencia. «El usuario U
+ * consulto al paciente P el dia D» sigue siendo cierto despues de que P se
+ * borre, y esa es justo la fila que hay que poder enseñar.
+ *
+ * Es el mismo razonamiento que `schema/legacy-rips.ts` aplica al legado: una
+ * clave foranea hacia el dominio activo es una correa. Aqui la correa ademas
+ * tiraba en la direccion equivocada.
+ */
 export const auditEvent = sqliteTable(
   "audit_event",
   {
     id: integer("id").primaryKey(),
-    patientId: text("patient_id").references(() => patient.id, {
-      onDelete: "cascade",
-    }),
-    encounterId: text("encounter_id").references(() => encounter.id, {
-      onDelete: "cascade",
-    }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id),
+    /** Id del paciente afectado. Sin `references()`: ver cabecera. */
+    patientId: text("patient_id"),
+    /** Id del episodio afectado. Sin `references()`: ver cabecera. */
+    encounterId: text("encounter_id"),
+    /** Id del usuario que actuo. Sin `references()`: ver cabecera. */
+    userId: text("user_id").notNull(),
     actionCode: text("action_code").notNull(),
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id"),
@@ -1727,9 +1817,11 @@ export const appointment = sqliteTable(
       .notNull()
       .references(() => user.id),
     /**
-     * «primera vez» o «control». En Colombia las dos se facturan con CUPS
-     * distintos, asi que ponerla mal desvia el RIPS y la factura. Se sugiere a
-     * partir del historial del paciente y quien agenda puede corregirla.
+     * «primera vez» o «control». No es cosmetica: la consulta inicial y la de
+     * control son actos distintos —tiempo distinto, codigo CPMS distinto, tarifa
+     * distinta— y ponerla mal desvia la facturacion y el indicador de
+     * continuidad. Se sugiere a partir del historial del paciente y quien
+     * agenda puede corregirla.
      */
     visitType: text("visit_type"),
     /**
@@ -2009,32 +2101,6 @@ export const patientDocumentRelations = relations(
     uploadedBy: one(user, {
       fields: [patientDocument.uploadedByUserId],
       references: [user.id],
-    }),
-  })
-);
-
-export const ripsExportRelations = relations(ripsExport, ({ one, many }) => ({
-  payer: one(payer, {
-    fields: [ripsExport.payerId],
-    references: [payer.id],
-  }),
-  encounters: many(ripsExportEncounter),
-}));
-
-export const ripsExportEncounterRelations = relations(
-  ripsExportEncounter,
-  ({ one }) => ({
-    ripsExport: one(ripsExport, {
-      fields: [ripsExportEncounter.ripsExportId],
-      references: [ripsExport.id],
-    }),
-    encounter: one(encounter, {
-      fields: [ripsExportEncounter.encounterId],
-      references: [encounter.id],
-    }),
-    patient: one(patient, {
-      fields: [ripsExportEncounter.patientId],
-      references: [patient.id],
     }),
   })
 );

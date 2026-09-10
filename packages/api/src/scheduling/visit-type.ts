@@ -1,18 +1,24 @@
 /**
  * Primera vez o control.
  *
- * La distinción no es cosmética: en Colombia la consulta de primera vez y la de
- * control se facturan con **CUPS distintos**, así que ponerla mal desvía el
- * RIPS y la factura. Hasta ahora `appointment` no la guardaba y quien
- * documentaba la atención tenía que reconstruirla de memoria.
+ * La distincion no es cosmetica, y su razon de ser es clinica antes que
+ * administrativa: una primera consulta y un control son actos distintos. La
+ * primera abre historia, explora y define un plan; el control comprueba como
+ * fue. Duran cosas distintas, ocupan cupos distintos y se codifican con CPMS
+ * distintos, asi que ponerla mal descuadra a la vez la agenda y la factura.
+ * Hasta ahora `appointment` no la guardaba y quien documentaba la atencion
+ * tenia que reconstruirla de memoria.
  *
- * Ojo con dónde vive en el RIPS: el catálogo `RIPSFinalidadConsultaVersion2`
- * describe el **propósito** (diagnóstico, tratamiento, rehabilitación…), no si
- * el paciente ya había venido. La primera vez frente al control se expresa en
- * el código CUPS del procedimiento. Este campo no reemplaza ese código: le da
- * al facturador el dato que necesita para elegirlo bien.
+ * Este campo NO es el proposito de la consulta —diagnostica, terapeutica,
+ * rehabilitadora—, que es otro eje y vive en otro sitio. Aqui solo se dice si
+ * el paciente ya habia venido por esto. Tampoco reemplaza al codigo CPMS del
+ * procedimiento: le da a quien factura el dato que necesita para elegirlo bien.
  *
- * Módulo puro: quien consulta el historial es el router.
+ * Antes esto se justificaba con reglas de facturacion colombianas —CUPS, RIPS y
+ * el criterio de las EAPB—. El eje era correcto; la razon, prestada. Se
+ * reescribe la razon, no el comportamiento.
+ *
+ * Modulo puro: quien consulta el historial es el router.
  */
 
 export type VisitType = "first_time" | "follow_up";
@@ -25,10 +31,11 @@ export const VISIT_TYPE_LABELS: Record<VisitType, string> = {
 /**
  * Un año sin volver por esa especialidad vuelve a contar como primera vez.
  *
- * Es el criterio habitual de las EAPB: alguien que no se atiende por
- * dermatología desde hace tres años llega otra vez sin historia clínica útil, y
- * la consulta se hace entera. Doce meses es el corte más extendido; se deja
- * configurable porque no todos los contratos lo fijan igual.
+ * La razon es clinica: alguien que no se atiende por dermatologia desde hace
+ * tres años llega otra vez sin historia util para ese problema, y la consulta
+ * se hace entera. Doce meses es el corte mas extendido en la practica; se deja
+ * configurable porque ningun instrumento normativo peruano lo fija hoy — es un
+ * criterio del prestador mientras no lo haya (GAP-AGE-001).
  */
 export const DEFAULT_FIRST_TIME_WINDOW_MONTHS = 12;
 

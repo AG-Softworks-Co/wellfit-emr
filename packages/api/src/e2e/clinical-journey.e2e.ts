@@ -31,7 +31,9 @@ const INVENTED_DIAGNOSIS = "ZZ999";
  * Es un código, no la palabra «principal»: el tipo de diagnóstico se valida
  * contra el catálogo igual que el CIE-10, y escribirlo en prosa se rechaza.
  */
-const DIAGNOSIS_TYPE = "02";
+/** Certeza del diagnostico. `02` era «Confirmado nuevo» de la Resolucion 2275
+    colombiana; el vocabulario propio dice DEFINITIVO. */
+const DIAGNOSIS_CERTAINTY = "DEFINITIVO";
 
 interface Created {
   id: string;
@@ -191,7 +193,6 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
         encounterClass: "AMB",
         patientId,
         reasonForVisit: "Control de agudeza visual",
-        serviceGroupCode: "01",
         serviceUnitId,
         siteId,
         startedAt: new Date().toISOString(),
@@ -213,7 +214,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
           code: INVENTED_DIAGNOSIS,
           codeSystem: "CIE10",
           description: "Diagnóstico que no existe",
-          diagnosisType: DIAGNOSIS_TYPE,
+          diagnosisCertainty: DIAGNOSIS_CERTAINTY,
           encounterId: encounter.id,
         })
     );
@@ -224,7 +225,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
         code: REAL_DIAGNOSIS,
         codeSystem: "CIE10",
         description: "Catarata senil, no especificada",
-        diagnosisType: DIAGNOSIS_TYPE,
+        diagnosisCertainty: DIAGNOSIS_CERTAINTY,
         encounterId: encounter.id,
         // `rank: 1` es lo que lo hace principal, y sin principal D-2 impide
         // cerrar el episodio: no constaria de que se atendio a la persona.
@@ -260,7 +261,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       patientId,
       prescriberId: practitionerId,
       quantityTotal: "15",
-      routeCode: "oral",
+      routeCode: "ORAL",
       signedAt: new Date().toISOString(),
     });
     scenario.record(
@@ -399,7 +400,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
           code: "H251",
           codeSystem: "CIE10",
           description: "Catarata senil nuclear",
-          diagnosisType: DIAGNOSIS_TYPE,
+          diagnosisCertainty: DIAGNOSIS_CERTAINTY,
           id: diagnosis.id,
         })
     );
@@ -410,7 +411,7 @@ export async function runClinicalJourneyScenario(): Promise<Scenario> {
       code: "H251",
       codeSystem: "CIE10",
       description: "Catarata senil nuclear",
-      diagnosisType: DIAGNOSIS_TYPE,
+      diagnosisCertainty: DIAGNOSIS_CERTAINTY,
       id: diagnosis.id,
       rank: 1,
     });

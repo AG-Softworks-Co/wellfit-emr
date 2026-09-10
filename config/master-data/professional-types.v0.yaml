@@ -61,8 +61,11 @@ professional_types:
     clinical_scope: pharmacy
     requires_professional_registry: true
     legacy_aliases: [Farmacia, pharmacist]
-    status: review
-    notes: No platform demo role yet — GAP-PHARM-001 regulatory gap.
+    status: active
+    notes: >-
+      Rol de plataforma `pharmacy` y permiso `pharmacy.dispense` desde el
+      2026-09-09. GAP-PHARM-001 sigue abierto — es el corpus de farmacia
+      ambulatoria, no el rol.
     professional_college: CQFP
     college_code_status: PROVISIONAL_REVIEW
   - professional_type_id: other_health_professional

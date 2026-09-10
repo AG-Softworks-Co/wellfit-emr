@@ -13,7 +13,7 @@ const patientRecord = {
   lastName1: "Pérez",
   lastName2: "García",
   middleName: null,
-  municipalityCode: "11001",
+  ubigeoCode: "11001",
   primaryDocumentNumber: "123456789",
   primaryDocumentType: "CC",
   sexAtBirth: "male",

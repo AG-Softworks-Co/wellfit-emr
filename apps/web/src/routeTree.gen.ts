@@ -17,7 +17,6 @@ import { Route as AuthenticatedTraspasosRouteImport } from './routes/_authentica
 import { Route as AuthenticatedMiJornadaRouteImport } from './routes/_authenticated/mi-jornada'
 import { Route as AuthenticatedForbiddenRouteImport } from './routes/_authenticated/forbidden'
 import { Route as AuthenticatedServiceRequestsIndexRouteImport } from './routes/_authenticated/service-requests/index'
-import { Route as AuthenticatedRipsExportsIndexRouteImport } from './routes/_authenticated/rips-exports/index'
 import { Route as AuthenticatedRetentionRecordsIndexRouteImport } from './routes/_authenticated/retention-records/index'
 import { Route as AuthenticatedRegulatoryTasksIndexRouteImport } from './routes/_authenticated/regulatory-tasks/index'
 import { Route as AuthenticatedReferralsIndexRouteImport } from './routes/_authenticated/referrals/index'
@@ -41,7 +40,6 @@ import { Route as AuthenticatedAttachmentsIndexRouteImport } from './routes/_aut
 import { Route as AuthenticatedAppointmentsIndexRouteImport } from './routes/_authenticated/appointments/index'
 import { Route as AuthenticatedSettingsSecurityRouteImport } from './routes/_authenticated/settings/security'
 import { Route as AuthenticatedServiceRequestsRequestIdRouteImport } from './routes/_authenticated/service-requests/$requestId'
-import { Route as AuthenticatedRipsExportsExportIdRouteImport } from './routes/_authenticated/rips-exports/$exportId'
 import { Route as AuthenticatedRetentionRecordsRecordIdRouteImport } from './routes/_authenticated/retention-records/$recordId'
 import { Route as AuthenticatedPatientsNuevoRouteImport } from './routes/_authenticated/patients/nuevo'
 import { Route as AuthenticatedPatientsPatientIdRouteImport } from './routes/_authenticated/patients/$patientId'
@@ -60,7 +58,7 @@ import { Route as AuthenticatedEncountersEncounterIdRouteImport } from './routes
 import { Route as AuthenticatedDataDisclosuresDisclosureIdRouteImport } from './routes/_authenticated/data-disclosures/$disclosureId'
 import { Route as AuthenticatedConsentsConsentIdRouteImport } from './routes/_authenticated/consents/$consentId'
 import { Route as AuthenticatedClinicalDocumentsDocumentIdRouteImport } from './routes/_authenticated/clinical-documents/$documentId'
-import { Route as AuthenticatedCatalogsTableNameRouteImport } from './routes/_authenticated/catalogs/$tableName'
+import { Route as AuthenticatedCatalogsCatalogCodeRouteImport } from './routes/_authenticated/catalogs/$catalogCode'
 import { Route as AuthenticatedAttachmentsAttachmentIdRouteImport } from './routes/_authenticated/attachments/$attachmentId'
 import { Route as AuthenticatedAppointmentsAppointmentIdRouteImport } from './routes/_authenticated/appointments/$appointmentId'
 import { Route as AuthenticatedAgendaMaestroRouteImport } from './routes/_authenticated/agenda/maestro'
@@ -117,12 +115,6 @@ const AuthenticatedServiceRequestsIndexRoute =
   AuthenticatedServiceRequestsIndexRouteImport.update({
     id: '/service-requests/',
     path: '/service-requests/',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
-const AuthenticatedRipsExportsIndexRoute =
-  AuthenticatedRipsExportsIndexRouteImport.update({
-    id: '/rips-exports/',
-    path: '/rips-exports/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedRetentionRecordsIndexRoute =
@@ -261,12 +253,6 @@ const AuthenticatedServiceRequestsRequestIdRoute =
     path: '/service-requests/$requestId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedRipsExportsExportIdRoute =
-  AuthenticatedRipsExportsExportIdRouteImport.update({
-    id: '/rips-exports/$exportId',
-    path: '/rips-exports/$exportId',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
 const AuthenticatedRetentionRecordsRecordIdRoute =
   AuthenticatedRetentionRecordsRecordIdRouteImport.update({
     id: '/retention-records/$recordId',
@@ -375,10 +361,10 @@ const AuthenticatedClinicalDocumentsDocumentIdRoute =
     path: '/clinical-documents/$documentId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedCatalogsTableNameRoute =
-  AuthenticatedCatalogsTableNameRouteImport.update({
-    id: '/catalogs/$tableName',
-    path: '/catalogs/$tableName',
+const AuthenticatedCatalogsCatalogCodeRoute =
+  AuthenticatedCatalogsCatalogCodeRouteImport.update({
+    id: '/catalogs/$catalogCode',
+    path: '/catalogs/$catalogCode',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedAttachmentsAttachmentIdRoute =
@@ -499,7 +485,7 @@ export interface FileRoutesByFullPath {
   '/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
-  '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
+  '/catalogs/$catalogCode': typeof AuthenticatedCatalogsCatalogCodeRoute
   '/clinical-documents/$documentId': typeof AuthenticatedClinicalDocumentsDocumentIdRoute
   '/consents/$consentId': typeof AuthenticatedConsentsConsentIdRoute
   '/data-disclosures/$disclosureId': typeof AuthenticatedDataDisclosuresDisclosureIdRoute
@@ -518,7 +504,6 @@ export interface FileRoutesByFullPath {
   '/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
   '/patients/nuevo': typeof AuthenticatedPatientsNuevoRoute
   '/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
-  '/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
   '/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/appointments/': typeof AuthenticatedAppointmentsIndexRoute
@@ -542,7 +527,6 @@ export interface FileRoutesByFullPath {
   '/referrals/': typeof AuthenticatedReferralsIndexRoute
   '/regulatory-tasks/': typeof AuthenticatedRegulatoryTasksIndexRoute
   '/retention-records/': typeof AuthenticatedRetentionRecordsIndexRoute
-  '/rips-exports/': typeof AuthenticatedRipsExportsIndexRoute
   '/service-requests/': typeof AuthenticatedServiceRequestsIndexRoute
   '/agenda/agendar/$patientId': typeof AuthenticatedAgendaAgendarPatientIdRoute
   '/agenda/confirmacion/$appointmentId': typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
@@ -569,7 +553,7 @@ export interface FileRoutesByTo {
   '/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
-  '/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
+  '/catalogs/$catalogCode': typeof AuthenticatedCatalogsCatalogCodeRoute
   '/clinical-documents/$documentId': typeof AuthenticatedClinicalDocumentsDocumentIdRoute
   '/consents/$consentId': typeof AuthenticatedConsentsConsentIdRoute
   '/data-disclosures/$disclosureId': typeof AuthenticatedDataDisclosuresDisclosureIdRoute
@@ -588,7 +572,6 @@ export interface FileRoutesByTo {
   '/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
   '/patients/nuevo': typeof AuthenticatedPatientsNuevoRoute
   '/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
-  '/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
   '/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/appointments': typeof AuthenticatedAppointmentsIndexRoute
@@ -612,7 +595,6 @@ export interface FileRoutesByTo {
   '/referrals': typeof AuthenticatedReferralsIndexRoute
   '/regulatory-tasks': typeof AuthenticatedRegulatoryTasksIndexRoute
   '/retention-records': typeof AuthenticatedRetentionRecordsIndexRoute
-  '/rips-exports': typeof AuthenticatedRipsExportsIndexRoute
   '/service-requests': typeof AuthenticatedServiceRequestsIndexRoute
   '/agenda/agendar/$patientId': typeof AuthenticatedAgendaAgendarPatientIdRoute
   '/agenda/confirmacion/$appointmentId': typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
@@ -641,7 +623,7 @@ export interface FileRoutesById {
   '/_authenticated/agenda/maestro': typeof AuthenticatedAgendaMaestroRoute
   '/_authenticated/appointments/$appointmentId': typeof AuthenticatedAppointmentsAppointmentIdRoute
   '/_authenticated/attachments/$attachmentId': typeof AuthenticatedAttachmentsAttachmentIdRoute
-  '/_authenticated/catalogs/$tableName': typeof AuthenticatedCatalogsTableNameRoute
+  '/_authenticated/catalogs/$catalogCode': typeof AuthenticatedCatalogsCatalogCodeRoute
   '/_authenticated/clinical-documents/$documentId': typeof AuthenticatedClinicalDocumentsDocumentIdRoute
   '/_authenticated/consents/$consentId': typeof AuthenticatedConsentsConsentIdRoute
   '/_authenticated/data-disclosures/$disclosureId': typeof AuthenticatedDataDisclosuresDisclosureIdRoute
@@ -660,7 +642,6 @@ export interface FileRoutesById {
   '/_authenticated/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
   '/_authenticated/patients/nuevo': typeof AuthenticatedPatientsNuevoRoute
   '/_authenticated/retention-records/$recordId': typeof AuthenticatedRetentionRecordsRecordIdRoute
-  '/_authenticated/rips-exports/$exportId': typeof AuthenticatedRipsExportsExportIdRoute
   '/_authenticated/service-requests/$requestId': typeof AuthenticatedServiceRequestsRequestIdRoute
   '/_authenticated/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/_authenticated/appointments/': typeof AuthenticatedAppointmentsIndexRoute
@@ -684,7 +665,6 @@ export interface FileRoutesById {
   '/_authenticated/referrals/': typeof AuthenticatedReferralsIndexRoute
   '/_authenticated/regulatory-tasks/': typeof AuthenticatedRegulatoryTasksIndexRoute
   '/_authenticated/retention-records/': typeof AuthenticatedRetentionRecordsIndexRoute
-  '/_authenticated/rips-exports/': typeof AuthenticatedRipsExportsIndexRoute
   '/_authenticated/service-requests/': typeof AuthenticatedServiceRequestsIndexRoute
   '/_authenticated/agenda/agendar/$patientId': typeof AuthenticatedAgendaAgendarPatientIdRoute
   '/_authenticated/agenda/confirmacion/$appointmentId': typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
@@ -713,7 +693,7 @@ export interface FileRouteTypes {
     | '/agenda/maestro'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
-    | '/catalogs/$tableName'
+    | '/catalogs/$catalogCode'
     | '/clinical-documents/$documentId'
     | '/consents/$consentId'
     | '/data-disclosures/$disclosureId'
@@ -732,7 +712,6 @@ export interface FileRouteTypes {
     | '/patients/$patientId'
     | '/patients/nuevo'
     | '/retention-records/$recordId'
-    | '/rips-exports/$exportId'
     | '/service-requests/$requestId'
     | '/settings/security'
     | '/appointments/'
@@ -756,7 +735,6 @@ export interface FileRouteTypes {
     | '/referrals/'
     | '/regulatory-tasks/'
     | '/retention-records/'
-    | '/rips-exports/'
     | '/service-requests/'
     | '/agenda/agendar/$patientId'
     | '/agenda/confirmacion/$appointmentId'
@@ -783,7 +761,7 @@ export interface FileRouteTypes {
     | '/agenda/maestro'
     | '/appointments/$appointmentId'
     | '/attachments/$attachmentId'
-    | '/catalogs/$tableName'
+    | '/catalogs/$catalogCode'
     | '/clinical-documents/$documentId'
     | '/consents/$consentId'
     | '/data-disclosures/$disclosureId'
@@ -802,7 +780,6 @@ export interface FileRouteTypes {
     | '/patients/$patientId'
     | '/patients/nuevo'
     | '/retention-records/$recordId'
-    | '/rips-exports/$exportId'
     | '/service-requests/$requestId'
     | '/settings/security'
     | '/appointments'
@@ -826,7 +803,6 @@ export interface FileRouteTypes {
     | '/referrals'
     | '/regulatory-tasks'
     | '/retention-records'
-    | '/rips-exports'
     | '/service-requests'
     | '/agenda/agendar/$patientId'
     | '/agenda/confirmacion/$appointmentId'
@@ -854,7 +830,7 @@ export interface FileRouteTypes {
     | '/_authenticated/agenda/maestro'
     | '/_authenticated/appointments/$appointmentId'
     | '/_authenticated/attachments/$attachmentId'
-    | '/_authenticated/catalogs/$tableName'
+    | '/_authenticated/catalogs/$catalogCode'
     | '/_authenticated/clinical-documents/$documentId'
     | '/_authenticated/consents/$consentId'
     | '/_authenticated/data-disclosures/$disclosureId'
@@ -873,7 +849,6 @@ export interface FileRouteTypes {
     | '/_authenticated/patients/$patientId'
     | '/_authenticated/patients/nuevo'
     | '/_authenticated/retention-records/$recordId'
-    | '/_authenticated/rips-exports/$exportId'
     | '/_authenticated/service-requests/$requestId'
     | '/_authenticated/settings/security'
     | '/_authenticated/appointments/'
@@ -897,7 +872,6 @@ export interface FileRouteTypes {
     | '/_authenticated/referrals/'
     | '/_authenticated/regulatory-tasks/'
     | '/_authenticated/retention-records/'
-    | '/_authenticated/rips-exports/'
     | '/_authenticated/service-requests/'
     | '/_authenticated/agenda/agendar/$patientId'
     | '/_authenticated/agenda/confirmacion/$appointmentId'
@@ -971,13 +945,6 @@ declare module '@tanstack/react-router' {
       path: '/service-requests'
       fullPath: '/service-requests/'
       preLoaderRoute: typeof AuthenticatedServiceRequestsIndexRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/rips-exports/': {
-      id: '/_authenticated/rips-exports/'
-      path: '/rips-exports'
-      fullPath: '/rips-exports/'
-      preLoaderRoute: typeof AuthenticatedRipsExportsIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/retention-records/': {
@@ -1141,13 +1108,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedServiceRequestsRequestIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/rips-exports/$exportId': {
-      id: '/_authenticated/rips-exports/$exportId'
-      path: '/rips-exports/$exportId'
-      fullPath: '/rips-exports/$exportId'
-      preLoaderRoute: typeof AuthenticatedRipsExportsExportIdRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
     '/_authenticated/retention-records/$recordId': {
       id: '/_authenticated/retention-records/$recordId'
       path: '/retention-records/$recordId'
@@ -1274,11 +1234,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedClinicalDocumentsDocumentIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/catalogs/$tableName': {
-      id: '/_authenticated/catalogs/$tableName'
-      path: '/catalogs/$tableName'
-      fullPath: '/catalogs/$tableName'
-      preLoaderRoute: typeof AuthenticatedCatalogsTableNameRouteImport
+    '/_authenticated/catalogs/$catalogCode': {
+      id: '/_authenticated/catalogs/$catalogCode'
+      path: '/catalogs/$catalogCode'
+      fullPath: '/catalogs/$catalogCode'
+      preLoaderRoute: typeof AuthenticatedCatalogsCatalogCodeRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/attachments/$attachmentId': {
@@ -1492,7 +1452,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAgendaMaestroRoute: typeof AuthenticatedAgendaMaestroRoute
   AuthenticatedAppointmentsAppointmentIdRoute: typeof AuthenticatedAppointmentsAppointmentIdRoute
   AuthenticatedAttachmentsAttachmentIdRoute: typeof AuthenticatedAttachmentsAttachmentIdRoute
-  AuthenticatedCatalogsTableNameRoute: typeof AuthenticatedCatalogsTableNameRoute
+  AuthenticatedCatalogsCatalogCodeRoute: typeof AuthenticatedCatalogsCatalogCodeRoute
   AuthenticatedClinicalDocumentsDocumentIdRoute: typeof AuthenticatedClinicalDocumentsDocumentIdRoute
   AuthenticatedConsentsConsentIdRoute: typeof AuthenticatedConsentsConsentIdRoute
   AuthenticatedDataDisclosuresDisclosureIdRoute: typeof AuthenticatedDataDisclosuresDisclosureIdRoute
@@ -1511,7 +1471,6 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPatientsPatientIdRoute: typeof AuthenticatedPatientsPatientIdRoute
   AuthenticatedPatientsNuevoRoute: typeof AuthenticatedPatientsNuevoRoute
   AuthenticatedRetentionRecordsRecordIdRoute: typeof AuthenticatedRetentionRecordsRecordIdRoute
-  AuthenticatedRipsExportsExportIdRoute: typeof AuthenticatedRipsExportsExportIdRoute
   AuthenticatedServiceRequestsRequestIdRoute: typeof AuthenticatedServiceRequestsRequestIdRoute
   AuthenticatedSettingsSecurityRoute: typeof AuthenticatedSettingsSecurityRoute
   AuthenticatedAppointmentsIndexRoute: typeof AuthenticatedAppointmentsIndexRoute
@@ -1535,7 +1494,6 @@ interface AuthenticatedRouteChildren {
   AuthenticatedReferralsIndexRoute: typeof AuthenticatedReferralsIndexRoute
   AuthenticatedRegulatoryTasksIndexRoute: typeof AuthenticatedRegulatoryTasksIndexRoute
   AuthenticatedRetentionRecordsIndexRoute: typeof AuthenticatedRetentionRecordsIndexRoute
-  AuthenticatedRipsExportsIndexRoute: typeof AuthenticatedRipsExportsIndexRoute
   AuthenticatedServiceRequestsIndexRoute: typeof AuthenticatedServiceRequestsIndexRoute
   AuthenticatedAgendaAgendarPatientIdRoute: typeof AuthenticatedAgendaAgendarPatientIdRoute
   AuthenticatedAgendaConfirmacionAppointmentIdRoute: typeof AuthenticatedAgendaConfirmacionAppointmentIdRoute
@@ -1559,7 +1517,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
     AuthenticatedAppointmentsAppointmentIdRoute,
   AuthenticatedAttachmentsAttachmentIdRoute:
     AuthenticatedAttachmentsAttachmentIdRoute,
-  AuthenticatedCatalogsTableNameRoute: AuthenticatedCatalogsTableNameRoute,
+  AuthenticatedCatalogsCatalogCodeRoute: AuthenticatedCatalogsCatalogCodeRoute,
   AuthenticatedClinicalDocumentsDocumentIdRoute:
     AuthenticatedClinicalDocumentsDocumentIdRoute,
   AuthenticatedConsentsConsentIdRoute: AuthenticatedConsentsConsentIdRoute,
@@ -1592,7 +1550,6 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPatientsNuevoRoute: AuthenticatedPatientsNuevoRoute,
   AuthenticatedRetentionRecordsRecordIdRoute:
     AuthenticatedRetentionRecordsRecordIdRoute,
-  AuthenticatedRipsExportsExportIdRoute: AuthenticatedRipsExportsExportIdRoute,
   AuthenticatedServiceRequestsRequestIdRoute:
     AuthenticatedServiceRequestsRequestIdRoute,
   AuthenticatedSettingsSecurityRoute: AuthenticatedSettingsSecurityRoute,
@@ -1625,7 +1582,6 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
     AuthenticatedRegulatoryTasksIndexRoute,
   AuthenticatedRetentionRecordsIndexRoute:
     AuthenticatedRetentionRecordsIndexRoute,
-  AuthenticatedRipsExportsIndexRoute: AuthenticatedRipsExportsIndexRoute,
   AuthenticatedServiceRequestsIndexRoute:
     AuthenticatedServiceRequestsIndexRoute,
   AuthenticatedAgendaAgendarPatientIdRoute:

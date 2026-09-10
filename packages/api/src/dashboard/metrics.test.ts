@@ -7,11 +7,11 @@ import {
   buildPatientFlow,
   buildSpecialtyOccupancy,
   buildUpcoming,
+  catalogLoadDetail,
   type DashboardRow,
   dayBounds,
   healthFromFailures,
   pct,
-  ripsSyncDetail,
   type SlotRow,
   WAIT_THRESHOLD_MINUTES,
   waitMinutes,
@@ -70,10 +70,11 @@ describe("utilidades", () => {
     expect(healthFromFailures(5, 1)).toBe("degraded");
   });
 
-  test("ripsSyncDetail describe el estado real de los catálogos", () => {
-    expect(ripsSyncDetail(0, 0, 0)).toBe("Sin catálogos sincronizados");
-    expect(ripsSyncDetail(10, 3, 7)).toBe("3 tabla(s) pendiente(s)");
-    expect(ripsSyncDetail(10, 0, 10)).toBe("10 tablas al día");
+  test("catalogLoadDetail describe el estado real de los padrones", () => {
+    // Sin padrones no se dice «al día»: se dice qué hacer para tenerlos.
+    expect(catalogLoadDetail(0, 0, 0)).toContain("sync-peru-catalogs");
+    expect(catalogLoadDetail(5, 2, 3)).toBe("2 padrón(es) sin cargar");
+    expect(catalogLoadDetail(5, 0, 5)).toBe("5 padrones cargados");
   });
 
   test("waitMinutes nunca es negativo", () => {

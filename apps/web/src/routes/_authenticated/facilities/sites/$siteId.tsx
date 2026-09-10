@@ -101,8 +101,12 @@ function SiteDetailPage() {
                   value: site.address ?? "—",
                 },
                 {
-                  label: "Distrito",
-                  value: site.municipalityCode ?? "—",
+                  label: "Código IPRESS",
+                  value: site.ipressCode ?? "—",
+                },
+                {
+                  label: "Distrito (UBIGEO)",
+                  value: site.ubigeoCode ?? "—",
                 },
                 {
                   label: "Organización",

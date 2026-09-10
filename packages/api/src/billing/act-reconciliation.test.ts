@@ -36,11 +36,11 @@ describe("R—06 · una línea no puede afirmar un acto que no existe", () => {
   test("un acto de otro episodio se rechaza", () => {
     const error = validateActLink(
       {
-        serviceCode: "890201",
+        serviceCode: "99202",
         serviceId: "acto-de-otro",
         serviceType: "procedimiento",
       },
-      [acto("acto-1", "890201")]
+      [acto("acto-1", "99202")]
     );
     expect(error?.code).toBe("ACT_NOT_IN_ENCOUNTER");
     expect(error?.message).toContain("otra atención");
@@ -51,24 +51,24 @@ describe("R—06 · una línea no puede afirmar un acto que no existe", () => {
     // conciliar no habría forma de saber cuál de los dos es el bueno.
     const error = validateActLink(
       {
-        serviceCode: "890301",
+        serviceCode: "99203",
         serviceId: "acto-1",
         serviceType: "procedimiento",
       },
-      [acto("acto-1", "890201")]
+      [acto("acto-1", "99202")]
     );
     expect(error?.code).toBe("CODE_MISMATCH");
-    expect(error?.message).toContain("890201");
+    expect(error?.message).toContain("99202");
   });
 
   test("un tipo que no corresponde al acto se rechaza", () => {
     const error = validateActLink(
       {
-        serviceCode: "890201",
+        serviceCode: "99202",
         serviceId: "acto-1",
         serviceType: "medicamento",
       },
-      [acto("acto-1", "890201", "procedimiento")]
+      [acto("acto-1", "99202", "procedimiento")]
     );
     expect(error?.code).toBe("TYPE_MISMATCH");
   });
@@ -77,11 +77,11 @@ describe("R—06 · una línea no puede afirmar un acto que no existe", () => {
     expect(
       validateActLink(
         {
-          serviceCode: "890201",
+          serviceCode: "99202",
           serviceId: "acto-1",
           serviceType: "procedimiento",
         },
-        [acto("acto-1", "890201")]
+        [acto("acto-1", "99202")]
       )
     ).toBeNull();
   });
@@ -106,8 +106,8 @@ describe("R—06 · una línea no puede afirmar un acto que no existe", () => {
 describe("qué quedó sin facturar y qué sin respaldo", () => {
   test("un acto que nadie factura se reporta", () => {
     const report = reconcile(
-      [acto("acto-1", "890201"), acto("acto-2", "890301")],
-      [linea("item-1", "acto-1", "890201")]
+      [acto("acto-1", "99202"), acto("acto-2", "99203")],
+      [linea("item-1", "acto-1", "99202")]
     );
     expect(report.unbilledActs).toHaveLength(1);
     expect(report.unbilledActs[0]?.act.id).toBe("acto-2");
@@ -116,8 +116,8 @@ describe("qué quedó sin facturar y qué sin respaldo", () => {
 
   test("una línea sin acto se reporta pero no invalida nada", () => {
     const report = reconcile(
-      [acto("acto-1", "890201")],
-      [linea("item-1", "acto-1", "890201"), linea("item-2", null, "ESTANCIA")]
+      [acto("acto-1", "99202")],
+      [linea("item-1", "acto-1", "99202"), linea("item-2", null, "ESTANCIA")]
     );
     expect(report.unbackedItems).toHaveLength(1);
     expect(report.unbackedItems[0]?.serviceCode).toBe("ESTANCIA");
@@ -125,8 +125,8 @@ describe("qué quedó sin facturar y qué sin respaldo", () => {
 
   test("facturar dos veces el mismo acto se detecta", () => {
     const report = reconcile(
-      [acto("acto-1", "890201")],
-      [linea("item-1", "acto-1", "890201"), linea("item-2", "acto-1", "890201")]
+      [acto("acto-1", "99202")],
+      [linea("item-1", "acto-1", "99202"), linea("item-2", "acto-1", "99202")]
     );
     expect(report.duplicates).toHaveLength(1);
     expect(report.duplicates[0]?.itemIds).toEqual(["item-1", "item-2"]);
@@ -136,8 +136,8 @@ describe("qué quedó sin facturar y qué sin respaldo", () => {
     // Comparar por código en vez de por acto haría invisible el segundo
     // procedimiento y lo trataría como doble facturación del primero.
     const report = reconcile(
-      [acto("acto-1", "890201"), acto("acto-2", "890201")],
-      [linea("item-1", "acto-1", "890201"), linea("item-2", "acto-2", "890201")]
+      [acto("acto-1", "99202"), acto("acto-2", "99202")],
+      [linea("item-1", "acto-1", "99202"), linea("item-2", "acto-2", "99202")]
     );
     expect(report.duplicates).toEqual([]);
     expect(report.unbilledActs).toEqual([]);
@@ -146,8 +146,8 @@ describe("qué quedó sin facturar y qué sin respaldo", () => {
 
   test("todo cuadrado se declara limpio", () => {
     const report = reconcile(
-      [acto("acto-1", "890201")],
-      [linea("item-1", "acto-1", "890201")]
+      [acto("acto-1", "99202")],
+      [linea("item-1", "acto-1", "99202")]
     );
     expect(report.isClean).toBe(true);
     expect(describeReconciliation(report)).toContain("cada línea su acto");
@@ -158,7 +158,7 @@ describe("qué quedó sin facturar y qué sin respaldo", () => {
   });
 
   test("actos sin ninguna línea: todo sin facturar", () => {
-    const report = reconcile([acto("acto-1", "890201")], []);
+    const report = reconcile([acto("acto-1", "99202")], []);
     expect(report.isClean).toBe(false);
     expect(report.unbilledActs).toHaveLength(1);
     expect(report.unbackedItems).toEqual([]);
@@ -168,10 +168,10 @@ describe("qué quedó sin facturar y qué sin respaldo", () => {
 describe("resumen de la conciliación", () => {
   test("enumera cada tipo de discrepancia", () => {
     const report = reconcile(
-      [acto("acto-1", "890201"), acto("acto-2", "890301")],
+      [acto("acto-1", "99202"), acto("acto-2", "99203")],
       [
-        linea("item-1", "acto-1", "890201"),
-        linea("item-2", "acto-1", "890201"),
+        linea("item-1", "acto-1", "99202"),
+        linea("item-2", "acto-1", "99202"),
         linea("item-3", null, "ESTANCIA"),
       ]
     );

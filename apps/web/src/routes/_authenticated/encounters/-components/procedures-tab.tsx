@@ -22,7 +22,7 @@ import { RecordHistoryDialog } from "@/components/record-history-dialog";
 import { orpc } from "@/utils/orpc";
 
 const procedureSchema = z.object({
-  cupsCode: z.string().min(1, "Requerido"),
+  procedureCode: z.string().min(1, "Requerido"),
   description: z.string().min(1, "Requerido"),
   performedAt: z.string(),
   performerId: z.string(),
@@ -55,9 +55,10 @@ export function ProceduresTab({
   );
 
   const { data: cupsData, isLoading: cupsLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
+    orpc.peruReference.listEntries.queryOptions({
       input: {
-        tableName: "CUPSRips",
+        catalogCode: "CPMS",
+        levels: ["procedure"],
         limit: 20,
         search: cupsSearch || undefined,
       },
@@ -106,7 +107,7 @@ export function ProceduresTab({
 
   const form = useForm({
     defaultValues: {
-      cupsCode: "",
+      procedureCode: "",
       description: "",
       performedAt: new Date().toISOString().slice(0, 16),
       performerId: "",
@@ -117,7 +118,7 @@ export function ProceduresTab({
         await update.mutateAsync({
           changeReason,
           id: editingId,
-          cupsCode: value.cupsCode,
+          procedureCode: value.procedureCode,
           description: value.description,
           performedAt: value.performedAt ? new Date(value.performedAt) : null,
           performerId: value.performerId || null,
@@ -127,7 +128,7 @@ export function ProceduresTab({
         await create.mutateAsync({
           encounterId,
           patientId,
-          cupsCode: value.cupsCode,
+          procedureCode: value.procedureCode,
           description: value.description,
           performedAt: value.performedAt ? new Date(value.performedAt) : null,
           performerId: value.performerId || null,
@@ -142,7 +143,7 @@ export function ProceduresTab({
 
   function startEdit(row: NonNullable<typeof data>[0]) {
     setEditingId(row.id);
-    form.setFieldValue("cupsCode", row.cupsCode);
+    form.setFieldValue("procedureCode", row.procedureCode);
     form.setFieldValue("description", row.description);
     form.setFieldValue(
       "performedAt",
@@ -157,15 +158,15 @@ export function ProceduresTab({
 
   const columns = [
     {
-      header: "Código CUPS",
+      header: "Código CPMS",
       accessor: (row: NonNullable<typeof data>[0]) => (
-        <span className="font-medium">{row.cupsCode}</span>
+        <span className="font-medium">{row.procedureCode}</span>
       ),
     },
     {
       header: "Descripción",
       accessor: (row: NonNullable<typeof data>[0]) =>
-        row.ripsReferenceName ?? row.description,
+        row.catalogReferenceName ?? row.description,
     },
     {
       header: "Fecha realización",
@@ -231,12 +232,12 @@ export function ProceduresTab({
             form.handleSubmit();
           }}
         >
-          <form.Field name="cupsCode">
+          <form.Field name="procedureCode">
             {(field) => (
               <div className="space-y-1">
-                <Label htmlFor={field.name}>Código CUPS *</Label>
+                <Label htmlFor={field.name}>Código CPMS *</Label>
                 <SearchSelect
-                  emptyMessage="Escribe para buscar en CUPS"
+                  emptyMessage="Escribe para buscar en el CPMS"
                   id={field.name}
                   loading={cupsLoading}
                   name={field.name}
@@ -258,7 +259,7 @@ export function ProceduresTab({
                       description: e.code,
                     })) ?? []
                   }
-                  placeholder="Buscar CUPS..."
+                  placeholder="Buscar en el CPMS..."
                   search={cupsSearch}
                   value={field.state.value}
                 />
@@ -411,7 +412,7 @@ export function ProceduresTab({
         emptyTitle="Sin procedimientos"
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
-        rowIdExtractor={(row) => `rips-procedure-${row.id}`}
+        rowIdExtractor={(row) => `procedure-${row.id}`}
       />
 
       <RecordHistoryDialog

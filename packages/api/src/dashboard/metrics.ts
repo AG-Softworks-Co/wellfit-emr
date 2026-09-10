@@ -79,17 +79,24 @@ export function healthFromFailures(
   return failures > 0 ? "degraded" : "operational";
 }
 
-export function ripsSyncDetail(
+/**
+ * Estado de los padrones oficiales peruanos.
+ *
+ * Antes decia «tablas sincronizadas» de SISPRO. Ahora no hay sincronizacion:
+ * los padrones se cargan de fichero, asi que lo que se informa es si estan
+ * **cargados**, no si estan al dia con un servidor ajeno.
+ */
+export function catalogLoadDetail(
   active: number,
   pending: number,
-  synced: number
+  loaded: number
 ): string {
   if (active === 0) {
-    return "Sin catálogos sincronizados";
+    return "Sin padrones cargados — ejecute «bun run sync-peru-catalogs»";
   }
   return pending > 0
-    ? `${pending} tabla(s) pendiente(s)`
-    : `${synced} tablas al día`;
+    ? `${pending} padrón(es) sin cargar`
+    : `${loaded} padrones cargados`;
 }
 
 /**

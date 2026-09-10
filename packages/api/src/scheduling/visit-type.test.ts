@@ -73,7 +73,7 @@ describe("suggestVisitType", () => {
 
   /**
    * Sin especialidad no se puede afirmar que sea la misma consulta: se ignora
-   * en vez de adivinar y arriesgar un CUPS equivocado.
+   * en vez de adivinar y arriesgar un CPMS equivocado.
    */
   test("sin especialidad en la cita no deduce control", () => {
     expect(suggest([monthsAgo(1)], null).visitType).toBe("first_time");

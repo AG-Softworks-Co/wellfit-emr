@@ -589,24 +589,10 @@ export function OperationalTasksPanel({
 export interface ComplianceData {
   consents: { pct: number; pending: number; total: number };
   ihce: { failed: number; status: string };
-  rips: { pct: number; total: number; withErrors: number };
 }
 
 export function CompliancePanel({ data }: { data: ComplianceData }) {
   const rows = [
-    {
-      label: "RIPS",
-      to: "/rips-exports",
-      primary:
-        data.rips.total === 0
-          ? "Sin exports registrados"
-          : `${data.rips.pct}% completos`,
-      detail:
-        data.rips.withErrors > 0
-          ? `${data.rips.withErrors} registros con error`
-          : null,
-      alert: data.rips.withErrors > 0,
-    },
     {
       label: "Consentimientos informados",
       to: "/consents",
@@ -619,7 +605,7 @@ export function CompliancePanel({ data }: { data: ComplianceData }) {
       alert: data.consents.pending > 0,
     },
     {
-      label: "IHCE / FHIR",
+      label: "Paquetes IHCE",
       to: "/ihce-bundles",
       primary:
         data.ihce.status === "unknown"

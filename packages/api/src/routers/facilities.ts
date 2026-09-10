@@ -8,7 +8,15 @@ import type { AnyRouter } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
-
+import {
+  isKnownUpss,
+  listServiceUnitKinds,
+} from "../master-data/clinical-vocabularies";
+import {
+  isKnownProfessionalRegistry,
+  isKnownUbigeo,
+} from "../master-data/demographics";
+import { getProfessionalTypeById } from "../master-data/role-profile";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
 
@@ -19,9 +27,8 @@ const organizationSchema = z.object({
   createdAt: z.date(),
   id: z.string(),
   name: z.string(),
-  repsCode: z.string().nullable(),
   status: z.string(),
-  taxId: z.string().nullable(),
+  ruc: z.string().nullable(),
   updatedAt: z.date(),
 });
 
@@ -29,7 +36,8 @@ const siteSchema = z.object({
   address: z.string().nullable(),
   createdAt: z.date(),
   id: z.string(),
-  municipalityCode: z.string().nullable(),
+  ipressCode: z.string().nullable(),
+  ubigeoCode: z.string().nullable(),
   name: z.string(),
   organizationId: z.string(),
   siteCode: z.string(),
@@ -55,19 +63,20 @@ const practitionerSchema = z.object({
   id: z.string(),
   professionalCollege: z.string().nullable(),
   professionalRegistryNumber: z.string().nullable(),
+  professionalType: z.string().nullable(),
   updatedAt: z.date(),
 });
 
 const createOrganizationSchema = z.object({
   name: nonEmptyStringSchema,
-  repsCode: optionalNullableStringSchema,
   status: nonEmptyStringSchema.default("active"),
-  taxId: optionalNullableStringSchema,
+  ruc: optionalNullableStringSchema,
 });
 
 const createSiteSchema = z.object({
   address: optionalNullableStringSchema,
-  municipalityCode: optionalNullableStringSchema,
+  ipressCode: optionalNullableStringSchema,
+  ubigeoCode: optionalNullableStringSchema,
   name: nonEmptyStringSchema,
   organizationId: nonEmptyStringSchema,
   siteCode: nonEmptyStringSchema,
@@ -87,20 +96,21 @@ const createPractitionerSchema = z.object({
   fullName: nonEmptyStringSchema,
   professionalCollege: optionalNullableStringSchema,
   professionalRegistryNumber: optionalNullableStringSchema,
+  professionalType: optionalNullableStringSchema,
 });
 
 const updateOrganizationSchema = z.object({
   id: nonEmptyStringSchema,
   name: nonEmptyStringSchema.optional(),
-  repsCode: optionalNullableStringSchema,
   status: nonEmptyStringSchema.optional(),
-  taxId: optionalNullableStringSchema,
+  ruc: optionalNullableStringSchema,
 });
 
 const updateSiteSchema = z.object({
   id: nonEmptyStringSchema,
   address: optionalNullableStringSchema,
-  municipalityCode: optionalNullableStringSchema,
+  ipressCode: optionalNullableStringSchema,
+  ubigeoCode: optionalNullableStringSchema,
   name: nonEmptyStringSchema.optional(),
   organizationId: nonEmptyStringSchema.optional(),
   siteCode: nonEmptyStringSchema.optional(),
@@ -122,6 +132,7 @@ const updatePractitionerSchema = z.object({
   fullName: nonEmptyStringSchema.optional(),
   professionalCollege: optionalNullableStringSchema,
   professionalRegistryNumber: optionalNullableStringSchema,
+  professionalType: optionalNullableStringSchema,
 });
 
 const listFacilitiesSchema = z.object({
@@ -179,6 +190,7 @@ const createOrganizationProcedure = permissionProcedure(
   .input(createOrganizationSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
+    assertValidRuc(input.ruc);
     const [createdOrganization] = await context.db
       .insert(organization)
       .values({
@@ -199,8 +211,7 @@ const listOrganizationsProcedure = permissionProcedure(
     const where = input.search
       ? or(
           like(organization.name, `%${input.search}%`),
-          like(organization.repsCode, `%${input.search}%`),
-          like(organization.taxId, `%${input.search}%`)
+          like(organization.ruc, `%${input.search}%`)
         )
       : undefined;
     const orderBy =
@@ -226,10 +237,126 @@ const listOrganizationsProcedure = permissionProcedure(
     };
   });
 
+/** RENIPRESS usa ocho digitos. Solo la forma: el padron no esta disponible. */
+const IPRESS_CODE_PATTERN = /^\d{8}$/;
+
+/** Once digitos con prefijo de contribuyente: 10, 15 y 17 persona natural, 20 juridica. */
+const RUC_PATTERN = /^(10|15|17|20)\d{9}$/;
+
+/**
+ * Lo que se puede comprobar de una sede, y lo que no.
+ *
+ * El UBIGEO si: hay padron del INEI cargado, asi que un distrito inventado se
+ * rechaza aqui igual que se rechaza en el registro del paciente. Antes esta
+ * columna no se validaba en absoluto: la sede admitia cualquier cosa mientras
+ * el paciente no.
+ *
+ * El codigo IPRESS no. RENIPRESS no se ha podido obtener (GAP-SUS-002: los tres
+ * hosts de SUSALUD agotan el tiempo de espera), asi que aqui solo se comprueba
+ * la forma
+ * —ocho digitos— y se deja constancia de que la existencia no se comprobo. Una
+ * validacion de forma que aparente ser de contenido seria peor que ninguna.
+ */
+function assertValidSiteCodes(data: {
+  ipressCode?: string | null;
+  ubigeoCode?: string | null;
+}): void {
+  if (data.ubigeoCode && !isKnownUbigeo(data.ubigeoCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Ubicacion UBIGEO no reconocida: ${data.ubigeoCode}.`,
+    });
+  }
+  if (data.ipressCode && !IPRESS_CODE_PATTERN.test(data.ipressCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Codigo IPRESS mal formado: ${data.ipressCode}. RENIPRESS usa ocho digitos.`,
+    });
+  }
+}
+
+/**
+ * El RUC son once digitos y empieza por 10, 15, 17 o 20.
+ *
+ * No se comprueba el digito verificador todavia, ni que el RUC exista: no hay
+ * padron de SUNAT ingerido contra el que cruzarlo (GAP-SUS-003), asi que un RUC
+ * bien formado que no pertenece a nadie pasa igual. Se valida la forma, que es lo que atrapa el NIT
+ * colombiano de nueve digitos que sembraba el seed.
+ */
+function assertValidRuc(ruc?: string | null): void {
+  if (ruc && !RUC_PATTERN.test(ruc)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `RUC mal formado: ${ruc}. Son once digitos y empiezan por 10, 15, 17 o 20.`,
+    });
+  }
+}
+
+/**
+ * La UPSS de una unidad asistencial, contra el vocabulario declarado.
+ *
+ * Esta validacion no existia: `service_code` aceptaba cualquier cadena, y por
+ * eso la siembra pudo escribir `CON-EXT`, `URG-24H` e `IMG-DX` —abreviaturas de
+ * nadie— durante toda la vida del proyecto. Que el desplegable ofreciera los
+ * codigos correctos no era barrera alguna: quien llama a la API no pasa por el
+ * desplegable.
+ */
+function assertValidUpss(serviceCode: string): void {
+  if (!isKnownUpss(serviceCode)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `UPSS no reconocida: «${serviceCode}». Las declaradas en clinical-vocabularies.v0.yaml son ${listServiceUnitKinds()
+        .map((entry) => entry.code)
+        .join(", ")}.`,
+    });
+  }
+}
+
+/**
+ * La profesion, y el colegio que le corresponde.
+ *
+ * Dos comprobaciones que son la misma: la profesion determina el colegio de
+ * forma univoca —un enfermero se colegia en el CEP, no en el CMP— asi que un
+ * par incoherente es un dato malo aunque las dos mitades existan por separado.
+ * La siembra sembraba a la enfermera, la psicologa y la nutricionista con
+ * `CMP`, y nadie lo veia porque no habia nada que mirara las dos cosas juntas.
+ */
+function assertValidProfessional(data: {
+  professionalCollege?: string | null;
+  professionalType?: string | null;
+}): void {
+  const profession = data.professionalType
+    ? getProfessionalTypeById(data.professionalType)
+    : undefined;
+
+  if (data.professionalType && !profession) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Profesion no reconocida: «${data.professionalType}». Las declaradas estan en professional-types.v0.yaml.`,
+    });
+  }
+
+  if (
+    data.professionalCollege &&
+    !isKnownProfessionalRegistry(data.professionalCollege)
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Colegio profesional no reconocido: «${data.professionalCollege}».`,
+    });
+  }
+
+  const expectedCollege = profession?.professional_college;
+  if (
+    expectedCollege &&
+    data.professionalCollege &&
+    data.professionalCollege !== expectedCollege
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `La profesion «${data.professionalType}» se colegia en ${expectedCollege}, no en ${data.professionalCollege}.`,
+    });
+  }
+}
+
 const createSiteProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(createSiteSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
+    assertValidSiteCodes(input);
     const [createdSite] = await context.db
       .insert(site)
       .values({
@@ -254,7 +381,8 @@ const listSitesProcedure = permissionProcedure(PERMISSIONS.FACILITIES_READ)
             like(site.name, `%${input.search}%`),
             like(site.siteCode, `%${input.search}%`),
             like(site.address, `%${input.search}%`),
-            like(site.municipalityCode, `%${input.search}%`)
+            like(site.ubigeoCode, `%${input.search}%`),
+            like(site.ipressCode, `%${input.search}%`)
           )
         : undefined,
     ].filter((filter) => filter !== undefined);
@@ -286,6 +414,7 @@ const createServiceUnitProcedure = permissionProcedure(
   .input(createServiceUnitSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
+    assertValidUpss(input.serviceCode);
     const [createdServiceUnit] = await context.db
       .insert(serviceUnit)
       .values({
@@ -343,6 +472,7 @@ const createPractitionerProcedure = permissionProcedure(
   .input(createPractitionerSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
+    assertValidProfessional(input);
     const [createdPractitioner] = await context.db
       .insert(practitioner)
       .values({
@@ -396,6 +526,7 @@ const updateOrganizationProcedure = permissionProcedure(
   .input(updateOrganizationSchema)
   .output(organizationSchema)
   .handler(async ({ context, input }) => {
+    assertValidRuc(input.ruc);
     const { id, ...values } = input;
     const [updated] = await context.db
       .update(organization)
@@ -416,6 +547,7 @@ const updateSiteProcedure = permissionProcedure(PERMISSIONS.FACILITIES_WRITE)
   .input(updateSiteSchema)
   .output(siteSchema)
   .handler(async ({ context, input }) => {
+    assertValidSiteCodes(input);
     const { id, ...values } = input;
     const [updated] = await context.db
       .update(site)
@@ -438,6 +570,9 @@ const updateServiceUnitProcedure = permissionProcedure(
   .input(updateServiceUnitSchema)
   .output(serviceUnitSchema)
   .handler(async ({ context, input }) => {
+    if (input.serviceCode !== undefined) {
+      assertValidUpss(input.serviceCode);
+    }
     const { id, ...values } = input;
     const [updated] = await context.db
       .update(serviceUnit)
@@ -460,6 +595,7 @@ const updatePractitionerProcedure = permissionProcedure(
   .input(updatePractitionerSchema)
   .output(practitionerSchema)
   .handler(async ({ context, input }) => {
+    assertValidProfessional(input);
     const { id, ...values } = input;
     const [updated] = await context.db
       .update(practitioner)

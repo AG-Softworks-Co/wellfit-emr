@@ -86,7 +86,7 @@ export async function runAllergyRecodingScenario(): Promise<Scenario> {
     patientId: encounter.patientId,
     prescriberId,
     quantityTotal: "14",
-    routeCode: "oral",
+    routeCode: "ORAL",
     signedAt: new Date().toISOString(),
   };
 

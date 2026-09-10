@@ -9,13 +9,18 @@
  */
 
 import { runAgendarCitaScreen } from "./agendar-cita.ui";
+import { runEjesTerminologicosScreen } from "./ejes-terminologicos.ui";
 import { runNuevaAtencionRegression } from "./nueva-atencion.ui";
 
 /*
   La regresion de «Nueva atencion» va primera a proposito: es un fallo
   demostrado convertido en prueba, y eso vale mas que tres hipoteticos.
 */
-const SCENARIOS = [runNuevaAtencionRegression, runAgendarCitaScreen];
+const SCENARIOS = [
+  runNuevaAtencionRegression,
+  runAgendarCitaScreen,
+  runEjesTerminologicosScreen,
+];
 
 let checks = 0;
 let failures = 0;

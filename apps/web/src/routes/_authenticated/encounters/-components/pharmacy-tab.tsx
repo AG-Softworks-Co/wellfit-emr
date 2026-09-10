@@ -15,7 +15,6 @@ import { PackageCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { PractitionerSelect } from "@/components/practitioner-select";
 import { formatSolesFromCents } from "@/utils/money";
 import { orpc } from "@/utils/orpc";
 
@@ -57,13 +56,11 @@ export function PharmacyTab({
   const [unit, setUnit] = useState("");
   const [lotNumber, setLotNumber] = useState("");
   const [unitCost, setUnitCost] = useState("");
-  const [dispensedBy, setDispensedBy] = useState("");
 
   const [returnFor, setReturnFor] = useState<string | null>(null);
   const [returnQuantity, setReturnQuantity] = useState("");
   const [reasonCode, setReasonCode] = useState("");
   const [returnNote, setReturnNote] = useState("");
-  const [returnedBy, setReturnedBy] = useState("");
 
   const { data, error, isLoading } = useQuery(
     orpc.medicationDispenses.listByEncounter.queryOptions({
@@ -132,14 +129,12 @@ export function PharmacyTab({
   const canDispense =
     !isClosed &&
     Boolean(orderId) &&
-    Boolean(dispensedBy) &&
     Number.parseInt(quantity, 10) > 0 &&
     unit.trim().length > 0;
 
   const canReturn =
     Boolean(target) &&
     Boolean(reasonCode) &&
-    Boolean(returnedBy) &&
     Number.parseInt(returnQuantity, 10) > 0 &&
     (!selectedReason?.requiresNote || returnNote.trim().length > 0);
 
@@ -283,17 +278,6 @@ export function PharmacyTab({
               />
             </div>
 
-            <div className="space-y-1">
-              <Label htmlFor="rt-by">Profesional que devuelve *</Label>
-              <PractitionerSelect
-                clearable={false}
-                id="rt-by"
-                onChange={setReturnedBy}
-                placeholder="Seleccionar profesional..."
-                value={returnedBy}
-              />
-            </div>
-
             <Button
               className="w-full"
               disabled={!canReturn || returnDispense.isPending}
@@ -303,7 +287,6 @@ export function PharmacyTab({
                   note: returnNote.trim() || null,
                   quantity: Number.parseInt(returnQuantity, 10),
                   reasonCode,
-                  returnedBy,
                 })
               }
               size="sm"
@@ -321,6 +304,12 @@ export function PharmacyTab({
               {isClosed
                 ? "El episodio está cerrado: ya no se dispensa. Las devoluciones sí siguen abiertas."
                 : "La dispensación se ancla a la prescripción: el episodio se toma de la orden, no se elige aparte."}
+            </p>
+            {/* Quien entrega ya no se elige de una lista: lo pone el servidor
+                desde el vínculo de la cuenta con su profesional. Poder imputar
+                una entrega a un colega convertía una firma en un desplegable. */}
+            <p className="mt-0.5 text-muted-foreground text-xs">
+              Queda registrada a su nombre, el de la cuenta con la que entró.
             </p>
           </div>
 
@@ -394,23 +383,11 @@ export function PharmacyTab({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="dp-by">Profesional que dispensa *</Label>
-            <PractitionerSelect
-              clearable={false}
-              id="dp-by"
-              onChange={setDispensedBy}
-              placeholder="Seleccionar profesional..."
-              value={dispensedBy}
-            />
-          </div>
-
           <Button
             className="w-full"
             disabled={!canDispense || dispense.isPending}
             onClick={() =>
               dispense.mutate({
-                dispensedBy,
                 lotNumber: lotNumber.trim() || null,
                 medicationOrderId: orderId,
                 quantity: Number.parseInt(quantity, 10),

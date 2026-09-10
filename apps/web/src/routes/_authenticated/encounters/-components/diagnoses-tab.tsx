@@ -25,9 +25,8 @@ const diagnosisSchema = z.object({
   codeSystem: z.string().min(1, "Requerido"),
   code: z.string().min(1, "Requerido"),
   description: z.string().min(1, "Requerido"),
-  diagnosisType: z.string().min(1, "Requerido"),
+  diagnosisCertainty: z.string().min(1, "Requerido"),
   rank: z.string(),
-  certainty: z.string(),
 });
 
 export function DiagnosesTab({ encounterId }: { encounterId: string }) {
@@ -37,7 +36,7 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
   const [changeReason, setChangeReason] = useState("");
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [diagnosisSearch, setDiagnosisSearch] = useState("");
-  const [diagnosisTypeSearch, setDiagnosisTypeSearch] = useState("");
+  const [diagnosisCertaintySearch, setDiagnosisCertaintySearch] = useState("");
 
   const { data, isLoading } = useQuery(
     orpc.clinicalRecords.listDiagnoses.queryOptions({
@@ -46,25 +45,35 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
   );
 
   const { data: diagnosesData, isLoading: diagnosesLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
+    orpc.peruReference.listEntries.queryOptions({
       input: {
-        tableName: "CIE10",
+        catalogCode: "CIE10",
+        levels: ["category", "subcategory"],
         limit: 20,
         search: diagnosisSearch || undefined,
       },
     })
   );
 
-  const { data: diagnosisTypesData, isLoading: diagnosisTypesLoading } =
-    useQuery(
-      orpc.ripsReference.listEntries.queryOptions({
-        input: {
-          tableName: "RIPSTipoDiagnosticoPrincipalVersion2",
-          limit: 20,
-          search: diagnosisTypeSearch || undefined,
-        },
-      })
-    );
+  /*
+    La certeza del diagnostico ya no es un codigo de la Resolucion 2275
+    colombiana: es vocabulario propio, y la lista entera cabe en una llamada
+    porque son tres entradas.
+  */
+  const { data: vocabularies, isLoading: diagnosisCertaintiesLoading } = useQuery(
+    orpc.masterData.listClinicalVocabularies.queryOptions({ input: {} })
+  );
+  const diagnosisCertaintiesData = {
+    entries: (vocabularies?.diagnosisCertainties ?? [])
+      .filter((entry) =>
+        diagnosisCertaintySearch
+          ? entry.displayName
+              .toLowerCase()
+              .includes(diagnosisCertaintySearch.toLowerCase())
+          : true
+      )
+      .map((entry) => ({ code: entry.code, name: entry.displayName })),
+  };
 
   const create = useMutation({
     ...orpc.clinicalRecords.createDiagnosis.mutationOptions(),
@@ -104,9 +113,8 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
       codeSystem: "CIE10",
       code: "",
       description: "",
-      diagnosisType: "",
+      diagnosisCertainty: "",
       rank: "",
-      certainty: "",
     },
     onSubmit: async ({ value }) => {
       if (editingId) {
@@ -116,9 +124,8 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
           codeSystem: value.codeSystem,
           code: value.code,
           description: value.description,
-          diagnosisType: value.diagnosisType,
+          diagnosisCertainty: value.diagnosisCertainty,
           rank: value.rank ? Number(value.rank) : null,
-          certainty: value.certainty || null,
           onsetAt: null,
         });
       } else {
@@ -127,9 +134,8 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
           codeSystem: value.codeSystem,
           code: value.code,
           description: value.description,
-          diagnosisType: value.diagnosisType,
+          diagnosisCertainty: value.diagnosisCertainty,
           rank: value.rank ? Number(value.rank) : null,
-          certainty: value.certainty || null,
           documentVersionId: null,
           onsetAt: null,
         });
@@ -145,9 +151,8 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
     form.setFieldValue("codeSystem", row.codeSystem);
     form.setFieldValue("code", row.code);
     form.setFieldValue("description", row.description);
-    form.setFieldValue("diagnosisType", row.diagnosisType);
+    form.setFieldValue("diagnosisCertainty", row.diagnosisCertainty);
     form.setFieldValue("rank", row.rank?.toString() ?? "");
-    form.setFieldValue("certainty", row.certainty ?? "");
     setShowForm(true);
   }
 
@@ -165,16 +170,12 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
       accessor: (row: NonNullable<typeof data>[0]) => row.description,
     },
     {
-      header: "Tipo",
-      accessor: (row: NonNullable<typeof data>[0]) => row.diagnosisType,
+      header: "Certeza",
+      accessor: (row: NonNullable<typeof data>[0]) => row.diagnosisCertainty,
     },
     {
       header: "Rango",
       accessor: (row: NonNullable<typeof data>[0]) => row.rank ?? "—",
-    },
-    {
-      header: "Certeza",
-      accessor: (row: NonNullable<typeof data>[0]) => row.certainty ?? "—",
     },
     {
       header: "",
@@ -293,27 +294,27 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
             )}
           </form.Field>
 
-          <form.Field name="diagnosisType">
+          <form.Field name="diagnosisCertainty">
             {(field) => (
               <div className="space-y-1">
-                <Label htmlFor={field.name}>Tipo de diagnóstico *</Label>
+                <Label htmlFor={field.name}>Certeza diagnóstica *</Label>
                 <SearchSelect
-                  emptyMessage="Escribe para buscar tipo"
+                  emptyMessage="Escribe para buscar certeza"
                   id={field.name}
-                  loading={diagnosisTypesLoading}
+                  loading={diagnosisCertaintiesLoading}
                   name={field.name}
                   onBlur={field.handleBlur}
                   onChange={(v) => field.handleChange(v)}
-                  onSearchChange={setDiagnosisTypeSearch}
+                  onSearchChange={setDiagnosisCertaintySearch}
                   options={
-                    diagnosisTypesData?.entries.map((e) => ({
+                    diagnosisCertaintiesData?.entries.map((e) => ({
                       value: e.code,
                       label: e.name,
                       description: e.code,
                     })) ?? []
                   }
-                  placeholder="Buscar tipo..."
-                  search={diagnosisTypeSearch}
+                  placeholder="Buscar certeza..."
+                  search={diagnosisCertaintySearch}
                   value={field.state.value}
                 />
                 {field.state.meta.errors.map((error) => (
@@ -357,23 +358,6 @@ export function DiagnosesTab({ encounterId }: { encounterId: string }) {
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                   type="number"
-                  value={field.state.value}
-                />
-              </div>
-            )}
-          </form.Field>
-
-          <form.Field name="certainty">
-            {(field) => (
-              <div className="space-y-1">
-                <Label htmlFor={field.name}>Certeza</Label>
-                <Input
-                  className="text-xs"
-                  id={field.name}
-                  name={field.name}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  placeholder="Ej: confirmed"
                   value={field.state.value}
                 />
               </div>

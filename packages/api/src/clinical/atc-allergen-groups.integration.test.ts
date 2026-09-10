@@ -13,70 +13,52 @@ import {
  *
  * Lo que aqui se fija no es el mapeo —eso es logica pura— sino la consulta:
  * que agrupe de verdad, que descarte lo que no es ATC y que reuna bajo un solo
- * subgrupo las dos codificaciones que el catalogo real da al mismo farmaco.
+ * subgrupo las dos codificaciones que el padron da al mismo farmaco.
  *
- * Las filas reproducen entradas literales de `CatalogoCUMs`, incluidas las dos
- * de «Penicilina G Benzatinica 1.200.000 U.I.» que el catalogo codifica como
- * `J01CE01` en una y `J01CE08` en otra.
+ * Las filas reproducen entradas literales del padron de sustancias, incluidas
+ * las dos de la penicilina G benzatinica, codificada `J01CE01` en una fuente y
+ * `J01CE08` en otra.
  */
 
 let client: Client;
 
-async function insertEntry(row: {
+async function insertSubstance(row: {
+  catalogCode?: string;
   code: string;
   enabled?: number;
-  extra: Record<string, string> | null;
   name: string;
-  tableName?: string;
 }): Promise<void> {
   await client.execute({
-    args: [
-      row.code,
-      row.name,
-      row.tableName ?? "CatalogoCUMs",
-      row.enabled ?? 1,
-      row.extra ? JSON.stringify(row.extra) : null,
-    ],
-    sql: `INSERT INTO rips_reference_entry
-            (table_id, code, name, table_name, enabled, extra_data)
-          VALUES (5, ?, ?, ?, ?, ?)`,
+    args: [row.code, row.name, row.catalogCode ?? "ATC", row.enabled ?? 1],
+    sql: `INSERT INTO peru_reference_entry
+            (catalog_id, code, name, catalog_code, level, enabled)
+          VALUES (1, ?, ?, ?, 'substance', ?)`,
   });
 }
 
 beforeEach(async () => {
   client = createClient({ url: ":memory:" });
   await client.execute(`
-    CREATE TABLE "rips_reference_entry" (
+    CREATE TABLE "peru_reference_entry" (
       "id" integer PRIMARY KEY AUTOINCREMENT,
-      "table_id" integer NOT NULL,
-      "table_name" text NOT NULL,
+      "catalog_id" integer NOT NULL,
+      "catalog_code" text NOT NULL,
       "code" text NOT NULL,
       "name" text NOT NULL,
-      "enabled" integer NOT NULL,
-      "extra_data" text
+      "level" text NOT NULL,
+      "parent_code" text,
+      "extra" text,
+      "enabled" integer NOT NULL
     )
   `);
 
-  await insertEntry({
-    code: "19954694-1",
-    extra: { Extra_II: "J01CE08", Extra_III: "BENCILPENICILINA BENZATINICA" },
-    name: "PENICILINA G BENZATINICA 1.200.000U.I.",
+  await insertSubstance({
+    code: "J01CE08",
+    name: "BENCILPENICILINA BENZATINICA",
   });
-  await insertEntry({
-    code: "19963051-1",
-    extra: { Extra_II: "J01CE01", Extra_III: "BENZILPENICILINA" },
-    name: "PENICILINA G BENZATINICA 1.200.000 U.I.",
-  });
-  await insertEntry({
-    code: "44521-1",
-    extra: { Extra_II: "J01CE02", Extra_III: "FENOXIMETILPENICILINA" },
-    name: "FENOXIMETIL PENICILINA POTASICA TABLETAS",
-  });
-  await insertEntry({
-    code: "43455-1",
-    extra: { Extra_II: "J01GB03", Extra_III: "GENTAMICINA" },
-    name: "GENTAMICINA 40MG/1ML SOLUCION INYECTABLE",
-  });
+  await insertSubstance({ code: "J01CE01", name: "BENZILPENICILINA" });
+  await insertSubstance({ code: "J01CE02", name: "FENOXIMETILPENICILINA" });
+  await insertSubstance({ code: "J01GB03", name: "GENTAMICINA" });
 });
 
 async function allergenGroups() {
@@ -92,7 +74,7 @@ describe("derivacion de los subgrupos ATC", () => {
     const groups = await allergenGroups();
 
     expect(groups.map((group) => group.code)).toEqual(["J01C", "J01G"]);
-    expect(groups[0]?.medicationCount).toBe(3);
+    expect(groups[0]?.substanceCount).toBe(3);
   });
 
   test("reune las dos codificaciones del mismo farmaco", async () => {
@@ -112,36 +94,25 @@ describe("derivacion de los subgrupos ATC", () => {
   });
 
   test("descarta lo que no es un codigo ATC", async () => {
-    await insertEntry({
-      code: "sin-atc",
-      extra: { Extra_III: "ALGO SIN CODIFICAR" },
-      name: "ENTRADA SIN ATC",
-    });
-    await insertEntry({
-      code: "atc-vacio",
-      extra: { Extra_II: "", Extra_III: "OTRA" },
-      name: "ENTRADA CON ATC VACIO",
-    });
-    await insertEntry({ code: "sin-extra", extra: null, name: "SIN EXTRA" });
+    await insertSubstance({ code: "SIN-ATC", name: "ALGO SIN CODIFICAR" });
+    await insertSubstance({ code: "J01", name: "ATC INCOMPLETO" });
 
-    // Recortar un campo vacio a cuatro caracteres daria un grupo inexistente
+    // Recortar un codigo corto a cuatro caracteres daria un grupo inexistente
     // que la lista mostraria como si fuera real.
     const groups = await allergenGroups();
     expect(groups.map((group) => group.code)).toEqual(["J01C", "J01G"]);
   });
 
-  test("ignora las entradas deshabilitadas y las de otras tablas", async () => {
-    await insertEntry({
-      code: "retirado",
+  test("ignora las entradas deshabilitadas y las de otros padrones", async () => {
+    await insertSubstance({
+      code: "J01MA02",
       enabled: 0,
-      extra: { Extra_II: "J01MA02", Extra_III: "CIPROFLOXACINA" },
       name: "CIPROFLOXACINA RETIRADA",
     });
-    await insertEntry({
-      code: "otra-tabla",
-      extra: { Extra_II: "J01MA02", Extra_III: "CIPROFLOXACINA" },
-      name: "CIPROFLOXACINA",
-      tableName: "IUM",
+    await insertSubstance({
+      catalogCode: "CIE10",
+      code: "J01MA03",
+      name: "NO ES UNA SUSTANCIA",
     });
 
     const groups = await allergenGroups();

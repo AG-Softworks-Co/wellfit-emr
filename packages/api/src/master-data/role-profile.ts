@@ -58,6 +58,16 @@ export const professionalTypeSchema = z.object({
   ibt_web_profession: nonEmpty.nullish(),
   legacy_aliases: z.array(nonEmpty).default([]),
   notes: nonEmpty.nullish(),
+  /**
+   * Colegio que habilita esta profesion (`CMP`, `CEP`, `CQFP`...).
+   *
+   * Estaba en el YAML desde el principio y zod lo descartaba, asi que no habia
+   * forma de comprobar que un enfermero llevara CEP y no CMP. La siembra
+   * escribia `CMP` a todo el mundo y nadie lo veia.
+   */
+  professional_college: nonEmpty.nullish(),
+  /** Si el codigo del colegio esta confirmado o pendiente de revision. */
+  college_code_status: nonEmpty.nullish(),
   professional_type_id: nonEmpty,
   requires_professional_registry: z.boolean(),
   status: nonEmpty,

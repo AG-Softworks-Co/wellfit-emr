@@ -42,11 +42,37 @@ function PractitionersPage() {
   const [querySearch, setQuerySearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [documentType, setDocumentType] = useState("CC");
+  const [documentType, setDocumentType] = useState("DNI");
+  const [professionalType, setProfessionalType] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
   const [fullName, setFullName] = useState("");
   const [registryNumber, setRegistryNumber] = useState("");
   const [active, setActive] = useState(true);
+
+  /*
+    Profesiones y tipos de documento salen del catalogo, no de listas escritas
+    aqui. La de documentos ofrecia «PEP» —permiso especial de permanencia,
+    colombiano— que el servidor rechaza; la de profesiones no existia, porque la
+    profesion no era un campo.
+  */
+  const { data: professionalTypes } = useQuery(
+    orpc.masterData.listProfessionalTypes.queryOptions({ input: {} })
+  );
+  const { data: documentTypes } = useQuery(
+    orpc.masterData.listDocumentTypes.queryOptions({
+      input: { subject: "practitioner" },
+    })
+  );
+
+  /*
+    El colegio no se teclea: lo determina la profesion. Un enfermero se colegia
+    en el CEP y un medico en el CMP, y el servidor rechaza el par incoherente,
+    asi que pedirlo aparte solo serviria para que alguien lo escriba mal.
+  */
+  const collegeForProfession =
+    (professionalTypes?.professionalTypes ?? []).find(
+      (entry) => entry.code === professionalType
+    )?.college ?? null;
 
   useEffect(() => {
     document.title = "Profesionales | IBT HIS Platform";
@@ -77,7 +103,8 @@ function PractitionersPage() {
     ...orpc.facilities.createPractitioner.mutationOptions(),
     onSuccess: () => {
       toast.success("Profesional creado correctamente");
-      setDocumentType("CC");
+      setDocumentType("DNI");
+      setProfessionalType("");
       setDocumentNumber("");
       setFullName("");
       setRegistryNumber("");
@@ -108,7 +135,8 @@ function PractitionersPage() {
     onSuccess: () => {
       toast.success("Profesional actualizado");
       setEditingId(null);
-      setDocumentType("CC");
+      setDocumentType("DNI");
+      setProfessionalType("");
       setDocumentNumber("");
       setFullName("");
       setRegistryNumber("");
@@ -125,7 +153,8 @@ function PractitionersPage() {
 
   function resetForm() {
     setEditingId(null);
-    setDocumentType("CC");
+    setDocumentType("DNI");
+    setProfessionalType("");
     setDocumentNumber("");
     setFullName("");
     setRegistryNumber("");
@@ -138,6 +167,7 @@ function PractitionersPage() {
     setDocumentNumber(row.documentNumber);
     setFullName(row.fullName);
     setRegistryNumber(row.professionalRegistryNumber ?? "");
+    setProfessionalType(row.professionalType ?? "");
     setActive(row.active);
     setShowForm(true);
   }
@@ -153,7 +183,9 @@ function PractitionersPage() {
         documentType,
         documentNumber: documentNumber.trim(),
         fullName: fullName.trim(),
+        professionalCollege: collegeForProfession,
         professionalRegistryNumber: registryNumber.trim() || null,
+        professionalType: professionalType || null,
         active,
       });
     } else {
@@ -161,7 +193,9 @@ function PractitionersPage() {
         documentType,
         documentNumber: documentNumber.trim(),
         fullName: fullName.trim(),
+        professionalCollege: collegeForProfession,
         professionalRegistryNumber: registryNumber.trim() || null,
+        professionalType: professionalType || null,
         active,
       });
     }
@@ -221,20 +255,38 @@ function PractitionersPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="DNI">DNI</SelectItem>
-                      <SelectItem value="CE">Carné de extranjería</SelectItem>
-                      <SelectItem value="PAS">Pasaporte</SelectItem>
-                      <SelectItem value="CPP">
-                        Carné de permiso temporal
-                      </SelectItem>
-                      <SelectItem value="CNV">
-                        Certificado de nacido vivo
-                      </SelectItem>
-                      <SelectItem value="PEP">
-                        Permiso especial de permanencia
-                      </SelectItem>
+                      {(documentTypes?.documentTypes ?? []).map((entry) => (
+                        <SelectItem key={entry.code} value={entry.code}>
+                          {entry.displayName}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="prac-profession">Profesión</Label>
+                  <Select
+                    onValueChange={(v) => setProfessionalType(v as string)}
+                    value={professionalType}
+                  >
+                    <SelectTrigger id="prac-profession">
+                      <SelectValue placeholder="Seleccione..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(professionalTypes?.professionalTypes ?? []).map(
+                        (entry) => (
+                          <SelectItem key={entry.code} value={entry.code}>
+                            {entry.displayName}
+                            {entry.college ? ` — ${entry.college}` : ""}
+                          </SelectItem>
+                        )
+                      )}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Determina el colegio profesional
+                    {collegeForProfession ? `: ${collegeForProfession}` : "."}
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="prac-docnum">Numero de documento *</Label>
@@ -331,6 +383,15 @@ function PractitionersPage() {
             {
               header: "Nombre",
               accessor: (row: Practitioner) => row.fullName,
+            },
+            {
+              header: "Profesión",
+              accessor: (row: Practitioner) =>
+                (professionalTypes?.professionalTypes ?? []).find(
+                  (entry) => entry.code === row.professionalType
+                )?.displayName ??
+                row.professionalType ??
+                "—",
             },
             {
               header: "Colegiatura",

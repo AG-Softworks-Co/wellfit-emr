@@ -70,6 +70,16 @@ ux_profiles:
     legacy_aliases: [Facturación]
     status: active
 
+  - profile_id: PHARMACY
+    canonical_name: pharmacy
+    display_name: Farmacia
+    default_landing: /desperdicio
+    navigation_scope: pharmacy
+    default_modules: [medication.dispense, medication.return, medication.waste]
+    legacy_aliases: [Farmacia]
+    status: active
+    notes: Aterriza en el reporte de desperdicio porque es el indicador que la farmacia trabaja a diario; la dispensacion se hace desde el episodio.
+
   - profile_id: SUPPORT
     canonical_name: support
     display_name: Soporte

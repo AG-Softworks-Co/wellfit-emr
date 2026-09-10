@@ -10,7 +10,15 @@ import { z } from "zod";
 import { requireEntityListScope } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
-import { buildRetentionRecord, isRetentionClass } from "../services/retention";
+import {
+  buildRetentionRecord,
+  isRetentionClass,
+  isRetentionEntityType,
+  RETENTION_CLASS_CODES,
+  RETENTION_ENTITY_TYPE_CODES,
+  type RetentionClass,
+  type RetentionEntityType,
+} from "../services/retention";
 
 const nonEmptyStringSchema = z.string().min(1);
 
@@ -26,11 +34,15 @@ const retentionRecordSchema = z.object({
 
 const createRetentionRecordSchema = z.object({
   entityId: nonEmptyStringSchema,
+  /*
+    `entityType` era cadena libre. No es un catalogo normativo —es la lista de
+    entidades PROPIAS que esta plataforma puede retener— pero que no lo sea no
+    justifica que se acepte cualquier cosa: un registro de retencion que apunta
+    a un tipo que no existe no retiene nada y nadie se entera hasta la purga.
+  */
   entityType: nonEmptyStringSchema,
   legalHoldFlag: z.boolean().default(false),
-  retentionClass: nonEmptyStringSchema.refine(isRetentionClass, {
-    message: "Invalid retention class.",
-  }),
+  retentionClass: nonEmptyStringSchema,
   triggerDate: z.coerce.date(),
 });
 
@@ -48,9 +60,7 @@ const updateRetentionRecordSchema = z.object({
   entityType: nonEmptyStringSchema,
   id: nonEmptyStringSchema,
   legalHoldFlag: z.boolean(),
-  retentionClass: nonEmptyStringSchema.refine(isRetentionClass, {
-    message: "Invalid retention class.",
-  }),
+  retentionClass: nonEmptyStringSchema,
   triggerDate: z.coerce.date(),
 });
 
@@ -108,6 +118,40 @@ const listLegalHoldResponseSchema = z.object({
   total: z.number(),
 });
 
+/**
+ * Comprueba clase y entidad, y **lanza** en vez de refinar.
+ *
+ * El esquema las validaba con `.refine()`, y el mensaje no llegaba: oRPC aplana
+ * cualquier fallo de Zod a «Input validation failed». Quien recibia el rechazo
+ * —la pantalla, que llevaba su propia lista de siete clases inventadas— no
+ * tenia forma de saber contra que se estaba comparando.
+ *
+ * Es el mismo motivo por el que `clinical-records.ts` comprueba la certeza
+ * diagnostica en el manejador y no en el esquema. Un rechazo que no dice contra
+ * que fallo obliga a leer el codigo del servidor para arreglar un desplegable.
+ */
+function assertRetentionVocabulary(input: {
+  entityType: string;
+  retentionClass: string;
+}): { entityType: RetentionEntityType; retentionClass: RetentionClass } {
+  if (!isRetentionClass(input.retentionClass)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Clase de retencion no reconocida: «${input.retentionClass}». Las declaradas son ${RETENTION_CLASS_CODES.join(", ")}.`,
+    });
+  }
+  if (!isRetentionEntityType(input.entityType)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Tipo de entidad no retenible: «${input.entityType}». Los declarados son ${RETENTION_ENTITY_TYPE_CODES.join(", ")}.`,
+    });
+  }
+  // Devuelve los valores ya estrechados: comprobar y volver a comprobar en el
+  // tipo es la clase de duplicidad que acaba divergiendo.
+  return {
+    entityType: input.entityType,
+    retentionClass: input.retentionClass,
+  };
+}
+
 function throwCreateError(recordName: string): never {
   throw new ORPCError("INTERNAL_SERVER_ERROR", {
     message: `Failed to create ${recordName}.`,
@@ -120,10 +164,11 @@ const createRetentionRecordProcedure = permissionProcedure(
   .input(createRetentionRecordSchema)
   .output(retentionRecordSchema)
   .handler(async ({ context, input }) => {
+    const vocabulario = assertRetentionVocabulary(input);
     const record = buildRetentionRecord({
       entityId: input.entityId,
-      entityType: input.entityType,
-      retentionClass: input.retentionClass,
+      entityType: vocabulario.entityType,
+      retentionClass: vocabulario.retentionClass,
       triggerDate: input.triggerDate,
       legalHoldFlag: input.legalHoldFlag,
     });
@@ -207,11 +252,12 @@ const updateRetentionRecordProcedure = permissionProcedure(
   .input(updateRetentionRecordSchema)
   .output(retentionRecordSchema)
   .handler(async ({ context, input }) => {
+    const vocabulario = assertRetentionVocabulary(input);
     const { id, ...values } = input;
     const recalculated = buildRetentionRecord({
       entityId: values.entityId,
-      entityType: values.entityType,
-      retentionClass: values.retentionClass,
+      entityType: vocabulario.entityType,
+      retentionClass: vocabulario.retentionClass,
       triggerDate: values.triggerDate,
       legalHoldFlag: values.legalHoldFlag,
     });

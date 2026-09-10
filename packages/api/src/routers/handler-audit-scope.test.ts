@@ -2,8 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 import type { Context } from "../context";
-import { actorFromRoleMatrix } from "../security/authorize";
-import { CLINICAL_ROLES, PERMISSIONS } from "../security/permissions";
+import type { actorFromRoleMatrix } from "../security/authorize";
+import { PERMISSIONS } from "../security/permissions";
 import {
   createAuditInsertCapture,
   createAuthorizationAwareDb,
@@ -91,27 +91,6 @@ const ihceBundleRecord = {
   vidaCode: null,
 };
 
-const ripsExportRecord = {
-  cuv: null,
-  generatedAt: new Date("2026-04-23T00:00:00.000Z"),
-  id: "export-id",
-  invoiceNumber: null,
-  muvResponseJson: null,
-  noteNumber: null,
-  noteType: null,
-  numUsers: null,
-  operationType: "FEV_RIPS",
-  organizationTaxId: null,
-  payloadJson: null,
-  payerId: "payer-id",
-  periodFrom: new Date("2026-04-01T00:00:00.000Z"),
-  periodTo: new Date("2026-04-30T00:00:00.000Z"),
-  sentAt: null,
-  status: "draft",
-  totalValue: null,
-  validationResultJson: null,
-};
-
 const medicationOrderRecord = {
   allergyCheckDetail: null,
   allergyCheckStatus: "clear",
@@ -122,7 +101,7 @@ const medicationOrderRecord = {
   atcCode: null,
   concentration: "500mg",
   diagnosisId: null,
-  dosageForm: "tablet",
+  dosageForm: "tableta",
   dose: "1",
   doseAmount: null,
   doseAmountUnit: null,
@@ -140,7 +119,7 @@ const medicationOrderRecord = {
   patientId: "patient-id",
   prescriberId: "practitioner-id",
   quantityTotal: "7",
-  routeCode: "oral",
+  routeCode: "ORAL",
   signedAt: new Date("2026-04-23T00:00:00.000Z"),
   status: "active",
   validUntil: null,
@@ -286,41 +265,6 @@ describe("handler-scoped authorization success audits", () => {
         entityType: "ihce_bundle",
         encounterId: "encounter-id",
         patientId: "patient-id",
-        resultCode: "success",
-      })
-    );
-  });
-
-  test("ripsExports.get records export scope without duplicate middleware audit", async () => {
-    const audit = createAuditInsertCapture();
-
-    const exportLimit = mock(async () => [ripsExportRecord]);
-    const exportWhere = mock(() => ({ limit: exportLimit }));
-    const exportFrom = mock(() => ({ where: exportWhere }));
-    const select = mock(() => ({ from: exportFrom }));
-
-    const client = createRouterClient(appRouter, {
-      context: createMockContext(
-        {
-          insert: audit.insert,
-          select,
-          update: mock(),
-        },
-        actorFromRoleMatrix(CLINICAL_ROLES.BILLING, {
-          userId: session.user.id,
-        })
-      ),
-    }) as unknown as HandlerAuditClient;
-
-    await client.ripsExports.get({ id: "export-id" });
-    await flushAuditQueue();
-
-    expect(audit.auditValues).toHaveBeenCalledTimes(1);
-    expect(audit.auditValues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionCode: PERMISSIONS.RIPS_READ,
-        entityId: "export-id",
-        entityType: "rips_export",
         resultCode: "success",
       })
     );

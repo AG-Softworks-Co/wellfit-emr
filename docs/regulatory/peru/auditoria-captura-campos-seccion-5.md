@@ -28,7 +28,7 @@ que más urge, porque afecta a la UI clínica que ya usan los usuarios.
 | Profesional | Número de colegiatura | **CUMPLE** | `professional_college` + `professional_registry_number` (CMP/CEP/…) |
 | Profesional | Rol en el episodio | **A MEDIAS** | ver hallazgo H-2 |
 | Profesional | **Turno programado** (RS 050-2023) | **FALTA** | ver hallazgo H-3 |
-| Clínicos | CIE-10 con tipo y orden | **CUMPLE** | `diagnosis_type` + `certainty` + `rank` (D-2 lo exige al cerrar) |
+| Clínicos | CIE-10 con tipo y orden | **CUMPLE** | `diagnosis_certainty` + `rank` (D-2 lo exige al cerrar). Antes se citaban tres columnas: `diagnosis_type` y `certainty` eran el mismo eje duplicado y la 0033 las unificó — ver `legacy_diagnosis_certainty` |
 | Clínicos | Procedimientos CPT | **A MEDIAS** | `cups_code` sin `code_system` explícito (C-3, previsto) |
 | Clínicos | DCI + SISMED + cantidad + lote | **A MEDIAS** | DCI ✔ (`generic_name` + `atc_code`), cantidad ✔, lote ✔, **SISMED falta** (punto 3, previsto) |
 

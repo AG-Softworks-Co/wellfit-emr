@@ -175,7 +175,7 @@ export async function runPatientPortalScenario(): Promise<Scenario> {
       patientId: someoneElse,
       prescriberId: "cualquiera",
       quantityTotal: "15",
-      routeCode: "oral",
+      routeCode: "ORAL",
       signedAt: new Date().toISOString(),
     })
   );

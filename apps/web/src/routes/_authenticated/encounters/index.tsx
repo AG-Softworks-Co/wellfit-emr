@@ -137,19 +137,14 @@ const encounterSchema = z.object({
   reasonForVisit: z.string().min(1, "Motivo de consulta es obligatorio"),
   startedAt: z.string().min(1, "Fecha de inicio es obligatoria"),
   admissionSource: z.string(),
-  causeExternalCode: z.string(),
-  finalidadConsultaCode: z.string(),
 });
 
 interface EncounterRow {
   admissionSource: string | null;
-  causeExternalCode: string | null;
-  condicionDestinoCode: string | null;
   createdAt: Date | string;
   encounterClass: string;
   encounterType: "clinical" | "documentary";
   endedAt: Date | string | null;
-  finalidadConsultaCode: string | null;
   id: string;
   patientId: string;
   reasonForVisit: string;
@@ -178,8 +173,6 @@ function EncounterForm({
 
   const [patientSearch, setPatientSearch] = useState("");
   const [admissionSearch, setAdmissionSearch] = useState("");
-  const [causeSearch, setCauseSearch] = useState("");
-  const [finalidadSearch, setFinalidadSearch] = useState("");
   const [selectedSiteId, setSelectedSiteId] = useState(
     initialValues?.siteId ?? ""
   );
@@ -257,35 +250,26 @@ function EncounterForm({
     })
   );
 
-  const { data: admissionData, isLoading: admissionLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "ViaIngresoUsuario",
-        limit: 20,
-        search: admissionSearch || undefined,
-      },
-    })
+  /*
+    De donde viene el paciente sale del vocabulario propio. Causa externa y
+    finalidad de consulta **desaparecen del formulario**: eran campos que solo
+    alimentaban el fichero RIPS, y pedirle al medico que los rellene cuando ya
+    nadie los lee es hacerle trabajar para un informe que no existe.
+  */
+  const { data: vocabularies, isLoading: admissionLoading } = useQuery(
+    orpc.masterData.listClinicalVocabularies.queryOptions({ input: {} })
   );
-
-  const { data: causeData, isLoading: causeLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "RIPSCausaExternaVersion2",
-        limit: 20,
-        search: causeSearch || undefined,
-      },
-    })
-  );
-
-  const { data: finalidadData, isLoading: finalidadLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
-      input: {
-        tableName: "RIPSFinalidadConsultaVersion2",
-        limit: 20,
-        search: finalidadSearch || undefined,
-      },
-    })
-  );
+  const admissionData = {
+    entries: (vocabularies?.admissionOrigins ?? [])
+      .filter((entry) =>
+        admissionSearch
+          ? entry.displayName
+              .toLowerCase()
+              .includes(admissionSearch.toLowerCase())
+          : true
+      )
+      .map((entry) => ({ code: entry.code, name: entry.displayName })),
+  };
 
   const createMutation = useMutation({
     ...orpc.encounters.create.mutationOptions(),
@@ -330,8 +314,6 @@ function EncounterForm({
         ? new Date(initialValues.startedAt).toISOString().slice(0, 16)
         : new Date().toISOString().slice(0, 16),
       admissionSource: initialValues?.admissionSource ?? "",
-      causeExternalCode: initialValues?.causeExternalCode ?? "",
-      finalidadConsultaCode: initialValues?.finalidadConsultaCode ?? "",
     },
     onSubmit: async ({ value }) => {
       if (editingId) {
@@ -345,8 +327,6 @@ function EncounterForm({
           reasonForVisit: value.reasonForVisit,
           startedAt: new Date(value.startedAt),
           admissionSource: value.admissionSource || null,
-          causeExternalCode: value.causeExternalCode || null,
-          finalidadConsultaCode: value.finalidadConsultaCode || null,
         });
       } else {
         await createMutation.mutateAsync({
@@ -359,10 +339,7 @@ function EncounterForm({
           startedAt: new Date(value.startedAt),
           status: "in-progress",
           admissionSource: value.admissionSource || null,
-          causeExternalCode: value.causeExternalCode || null,
-          finalidadConsultaCode: value.finalidadConsultaCode || null,
           vidaCode: null,
-          condicionDestinoCode: null,
         });
       }
     },
@@ -658,68 +635,6 @@ function EncounterForm({
                       }
                       placeholder="Buscar vía de ingreso..."
                       search={admissionSearch}
-                      value={field.state.value}
-                    />
-                  </div>
-                )}
-              </form.Field>
-            )}
-
-            {!isDocumentary && (
-              <form.Field name="causeExternalCode">
-                {(field) => (
-                  <div className={fieldGrid}>
-                    <Label htmlFor={field.name}>Causa externa (RIPS)</Label>
-                    <SearchSelect
-                      clearable
-                      emptyMessage="Escribe para buscar"
-                      id={field.name}
-                      loading={causeLoading}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(v) => field.handleChange(v)}
-                      onSearchChange={setCauseSearch}
-                      options={
-                        causeData?.entries.map((e) => ({
-                          value: e.code,
-                          label: e.name,
-                          description: e.code,
-                        })) ?? []
-                      }
-                      placeholder="Buscar causa externa..."
-                      search={causeSearch}
-                      value={field.state.value}
-                    />
-                  </div>
-                )}
-              </form.Field>
-            )}
-
-            {!isDocumentary && (
-              <form.Field name="finalidadConsultaCode">
-                {(field) => (
-                  <div className={fieldGrid}>
-                    <Label htmlFor={field.name}>
-                      Finalidad consulta (RIPS)
-                    </Label>
-                    <SearchSelect
-                      clearable
-                      emptyMessage="Escribe para buscar"
-                      id={field.name}
-                      loading={finalidadLoading}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(v) => field.handleChange(v)}
-                      onSearchChange={setFinalidadSearch}
-                      options={
-                        finalidadData?.entries.map((e) => ({
-                          value: e.code,
-                          label: e.name,
-                          description: e.code,
-                        })) ?? []
-                      }
-                      placeholder="Buscar finalidad..."
-                      search={finalidadSearch}
                       value={field.state.value}
                     />
                   </div>

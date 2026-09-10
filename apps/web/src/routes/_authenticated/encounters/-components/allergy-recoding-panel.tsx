@@ -75,7 +75,7 @@ export function AllergyRecodingPanel({ patientId }: { patientId: string }) {
   );
 
   const { data: allergenData, isLoading: allergenLoading } = useQuery({
-    ...orpc.ripsReference.listAllergenGroups.queryOptions({
+    ...orpc.peruReference.listAllergenGroups.queryOptions({
       input: { limit: 30, search: manualSearch || undefined },
     }),
     enabled: showManual,

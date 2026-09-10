@@ -371,7 +371,10 @@ export async function ensureSeedUserExists(
       intento de sesion. El seed es la fuente de verdad de esta cuenta, asi que
       reconcilia lo que haya derivado.
     */
-    if (existing.email !== SEED_USER.email || existing.name !== SEED_USER.name) {
+    if (
+      existing.email !== SEED_USER.email ||
+      existing.name !== SEED_USER.name
+    ) {
       await database
         .update(user)
         .set({ email: SEED_USER.email, name: SEED_USER.name })

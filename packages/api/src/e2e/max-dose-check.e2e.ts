@@ -87,7 +87,7 @@ export async function runMaxDoseCheckScenario(): Promise<Scenario> {
     encounterId: encounter.id,
     patientId: encounter.patientId,
     prescriberId,
-    routeCode: "oral",
+    routeCode: "ORAL",
     signedAt: new Date().toISOString(),
   };
 

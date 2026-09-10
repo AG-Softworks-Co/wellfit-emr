@@ -26,6 +26,10 @@ import {
 } from "../security/authorize";
 import { PERMISSIONS } from "../security/permissions";
 import { permissionProcedure } from "../security/procedures";
+import {
+  PERU_CATALOG_CODES,
+  validatePeruCode,
+} from "../services/peru-catalog-validation";
 
 const nonEmptyStringSchema = z.string().min(1);
 const moneySchema = z.string().regex(/^\d+(\.\d{1,2})?$/, {
@@ -109,10 +113,59 @@ function mapBillingRow(row: {
   };
 }
 
-/** Codigos CUPS de consulta: distinguen consulta de procedimiento. */
+/**
+ * Que un acto sea una consulta, y no un procedimiento.
+ *
+ * El CPMS agrupa las consultas ambulatorias en el rango `992xx` —consulta de
+ * paciente nuevo, continuador, prolongada, por nivel de atencion—. Antes esto
+ * miraba el prefijo `890`, que es el de las consultas en **CUPS**: retirado el
+ * catalogo colombiano, ninguna consulta peruana lo cumple y todas se habrian
+ * facturado como procedimiento.
+ *
+ * Se compara por prefijo y no contra una lista cerrada porque el rango crece:
+ * la RM que actualiza el CPMS anade codigos dentro de el, y una lista fija
+ * clasificaria mal los nuevos sin fallar.
+ */
+const CPMS_CONSULTATION_PREFIX = "992";
+
 function isConsultationCode(code: string): boolean {
-  return code.startsWith("890");
+  return code.startsWith(CPMS_CONSULTATION_PREFIX);
 }
+
+/**
+ * De los cuatro tipos de linea, solo dos llevan un codigo CPMS.
+ *
+ * `billing_item.service_code` NO significa lo mismo en todas las lineas, y esto
+ * se comprobo contra la base antes de imponer nada:
+ *
+ *   procedimiento    37 filas · **todas** en CPMS
+ *   otro_servicio    17 filas · todas en CPMS, pero «otro» no promete catalogo
+ *   medicamento      20 filas · todas `000000`, que no es CPMS **ni ATC**
+ *   consulta          0 filas
+ *
+ * Por eso la validacion se acota en vez de aplicarse al campo entero:
+ *
+ * - `procedimiento` y `consulta` SI son CPMS. El propio modulo ya lo daba por
+ *   hecho con `CPMS_CONSULTATION_PREFIX`, que clasifica consultas por el rango
+ *   `992xx` del catalogo peruano.
+ *
+ * - `medicamento` NO. Un medicamento no se codifica con un procedimiento, y
+ *   **cual es su catalogo esta sin decidir**: no es ATC —el `000000` que hay no
+ *   lo es— y el petitorio de DIGEMID no esta ingerido (GAP-MED-001). Exigirle
+ *   CPMS seria obligar a codificar un farmaco con el codigo de un acto.
+ *
+ * - `otro_servicio` tampoco. Lo que hoy contiene son codigos CPMS, pero el tipo
+ *   existe precisamente para lo que no encaja en los otros tres; cerrarlo sobre
+ *   CPMS por lo que hay hoy en la base es deducir una regla de una muestra.
+ *
+ * Los dos huecos quedan declarados en GAP-BILL-001. Es lo que pedia la
+ * instruccion: donde la semantica es inequivoca se valida, y donde no, se
+ * documenta en vez de inventar.
+ */
+const CPMS_CODED_SERVICE_TYPES = new Set<BillingServiceType>([
+  "consulta",
+  "procedimiento",
+]);
 
 /**
  * Actos clinicos del episodio que pueden respaldar una linea de factura.
@@ -128,7 +181,7 @@ async function encounterActs(
   const [procedures, medications, requests] = await Promise.all([
     context.db
       .select({
-        code: procedureRecord.cupsCode,
+        code: procedureRecord.procedureCode,
         description: procedureRecord.description,
         id: procedureRecord.id,
       })
@@ -259,6 +312,22 @@ const createBillingItemProcedure = permissionProcedure(
         message:
           "Los encuentros documentales no pueden tener items de facturacion.",
       });
+    }
+
+    /*
+      El codigo se comprueba contra el CPMS antes de escribir, y solo para los
+      tipos que de verdad llevan un codigo CPMS.
+
+      Sin esto, `000000` entraba como si fuera un procedimiento facturable: no
+      existe en el catalogo del MINSA, no lo detecta ninguna barrera y llega a
+      la factura como un acto que nadie presto.
+    */
+    if (CPMS_CODED_SERVICE_TYPES.has(input.serviceType)) {
+      await validatePeruCode(
+        context.db,
+        PERU_CATALOG_CODES.cpms,
+        input.serviceCode
+      );
     }
 
     await assertActLink(context, {

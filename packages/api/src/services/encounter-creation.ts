@@ -45,13 +45,14 @@ import {
   isEncounterClass,
 } from "../clinical/encounter-transfer";
 import type { Db } from "../context";
-import { RIPS_TABLE_NAMES, validateRipsCode } from "./rips-validation";
+import {
+  isKnownAdmissionOrigin,
+  listAdmissionOrigins,
+} from "../master-data/clinical-vocabularies";
 
 /** Lo que hay que saber para abrir un episodio. */
 export interface NewEncounterInput {
   admissionSource?: string | null;
-  causeExternalCode?: string | null;
-  condicionDestinoCode?: string | null;
   /**
    * Financiador, si ya se conoce al abrir.
    *
@@ -62,10 +63,8 @@ export interface NewEncounterInput {
   coverageId?: string | null;
   encounterClass: string;
   encounterType?: "clinical" | "documentary";
-  finalidadConsultaCode?: string | null;
   patientId: string;
   reasonForVisit: string;
-  serviceGroupCode?: string | null;
   serviceUnitId: string;
   siteId: string;
   startedAt: Date;
@@ -76,32 +75,31 @@ export interface NewEncounterInput {
 /**
  * Comprueba que cada código dice algo que su catálogo reconoce.
  *
- * La clase es FHIR y el resto es RIPS: cada uno se comprueba contra lo suyo.
- * Validar la clase contra el catálogo RIPS —como se hacía— obligaba a escribir
- * «01» en el campo que el traslado y el censo leen como nivel de atención.
+ * La clase es FHIR y el origen de admisión es vocabulario propio: cada uno se
+ * comprueba contra lo suyo. Validar la clase contra el catálogo RIPS —como se
+ * hacía— obligaba a escribir «01» en el campo que el traslado y el censo leen
+ * como nivel de atención.
+ *
+ * Los otros cuatro campos que aquí se validaban —grupo de servicio, causa
+ * externa, finalidad de consulta y condición de destino— existían solo para el
+ * RIPS y se retiraron con él a `legacy_rips_encounter_reporting`. No se les
+ * busca sustituto peruano porque nadie los pedía: los pedía el fichero.
  */
-export async function validateEncounterVocabularies(
-  db: Parameters<typeof validateRipsCode>[0],
+export function validateEncounterVocabularies(
   input: Partial<NewEncounterInput>
-): Promise<void> {
+): void {
   if (input.encounterClass && !isEncounterClass(input.encounterClass)) {
     throw new ORPCError("BAD_REQUEST", {
       message: `Clase de atención no válida: use ${ENCOUNTER_CLASSES.join(", ")}.`,
     });
   }
 
-  const ripsFields = [
-    [input.serviceGroupCode, RIPS_TABLE_NAMES.grupoServicios],
-    [input.admissionSource, RIPS_TABLE_NAMES.viaIngreso],
-    [input.causeExternalCode, RIPS_TABLE_NAMES.causaExterna],
-    [input.finalidadConsultaCode, RIPS_TABLE_NAMES.finalidadConsulta],
-    [input.condicionDestinoCode, RIPS_TABLE_NAMES.condicionDestino],
-  ] as const;
-
-  for (const [value, table] of ripsFields) {
-    if (value) {
-      await validateRipsCode(db, table, value, { requireEnabled: true });
-    }
+  if (input.admissionSource && !isKnownAdmissionOrigin(input.admissionSource)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Origen de admisión no válido: «${input.admissionSource}». Los declarados son ${listAdmissionOrigins()
+        .map((origin) => origin.code)
+        .join(", ")}.`,
+    });
   }
 }
 
@@ -189,7 +187,7 @@ export async function createEncounterRecord(params: {
     validos.
   */
   if ((input.encounterType ?? "clinical") === "clinical") {
-    await validateEncounterVocabularies(db, input);
+    validateEncounterVocabularies(input);
   }
 
   if (input.coverageId) {

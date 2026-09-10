@@ -25,15 +25,16 @@
 | MFA en acciones privilegiadas | **Implementado** | RIPS export, impersonación, IHCE condicional |
 | UI (nav, rutas, acciones) | **Implementado** | Ocultación; no sustituye servidor |
 | Seed DB desde matriz | **Implementado** | `bun run sync-rbac`; también al inicio de `bun run seed` |
+| Padrones oficiales peruanos | **Implementado** | `bun run sync-peru-catalogs` desde ficheros versionados; el router es de **solo lectura** |
 | Alcance paciente por sede/org | **Implementado** | `requirePatientAccess` + `patients.list` vía `patient-horizontal-scope.ts` (encuentro/cita → sede/org); `organization-wide` queda limitado a `actor.organizationId`; `patient_portal` denegado sin titular |
 
 ### Routers oRPC con enforcement Issue #2 (P0)
 
-`patients`, `encounters`, `clinical-records`, `clinical-documents`, `attachments`, `patient-documents`, `admin`, `audit-events`, `rips-exports`, `ihce-bundles`, `service-requests`, `medication-orders`, `consents`, `security` (`getMyAccess`).
+`patients`, `encounters`, `clinical-records`, `clinical-documents`, `attachments`, `patient-documents`, `admin`, `audit-events`, `ihce-bundles`, `service-requests`, `medication-orders`, `medication-dispenses`, `consents`, `security` (`getMyAccess`).
 
 ### Routers oRPC aún en `protectedProcedure` (solo autenticación)
 
-`facilities`, `payers`, `practitioner-roles`, `rips-reference`.
+`facilities`, `payers`, `practitioner-roles`, `peru-reference`.
 
 ### Routers no-P0 con RBAC (PR #19 punto 2)
 
@@ -61,6 +62,8 @@ Nuevos endpoints PHI deben usar `permissionProcedure` / `patientScopedProcedure`
 | `security_admin` | Administración de seguridad — usuarios IAM y auditoría operativa |
 | `patient_portal` | Portal del paciente — lectura acotada; `requirePatientAccess` deniega hasta endpoints titular / vínculo user↔paciente |
 | `support` | Soporte técnico — lectura de usuarios, auditoría e impersonación controlada |
+| `scheduling_admin` | Maestro de Agenda — parrillas, cupos y bloqueos institucionales; sin pacientes |
+| `pharmacy` | Farmacia — dispensa lo prescrito y registra devoluciones; lee la receta y las alergias **para poder frenar**, sin escritura clínica |
 
 ## Permisos (catálogo mínimo)
 
@@ -72,15 +75,25 @@ Nuevos endpoints PHI deben usar `permissionProcedure` / `patientScopedProcedure`
 | `clinical_documents.read` / `clinical_documents.write` / `clinical_documents.sign` | Documentos clínicos |
 | `attachments.read` / `attachments.write` / `attachments.download` | Anexos (metadatos, mutación y descarga binaria) |
 | `billing.read` / `billing.write` | Ítems de facturación por atención |
-| `rips.read` / `rips.sync` / `rips.export` | Catálogos SISPRO (consulta / sincronización / exportación RIPS) |
 | `ihce.read` / `ihce.export` | Bundles IHCE/RDA |
 | `audit.read` / `audit.write_internal` | Bitácora de auditoría |
 | `admin.users.read` / `admin.users.manage` | Usuarios (Better Auth admin) |
 | `support.impersonate` | Impersonación de soporte |
+| `facilities.read` / `facilities.write` | Maestro institucional (catálogo / administración) |
+| `scheduling.read` / `scheduling.manage` / `scheduling.overbook` / `scheduling.view_any_agenda` | Agenda: leer, administrar oferta, sobrecupo y **ver la agenda de cualquiera** |
+| `pharmacy.dispense` | Dispensar lo prescrito y registrar su devolución |
 
 ## Matriz roles × permisos
 
 Leyenda: **✓** = concedido por defecto en la matriz estática (`ROLE_PERMISSION_MATRIX`).
+
+> **Esta tabla no lleva todas las columnas ni todas las filas.** Le faltan
+> `scheduling_admin` y `pharmacy`, y los permisos de sedes y agenda. Se deja
+> dicho en vez de completarse a ojo: **la fuente de verdad es
+> `packages/api/src/security/permissions.ts`**, y una tabla copiada a mano que
+> parece completa engaña más que una que declara su recorte. Lo que sí está
+> completo aquí son los criterios de diseño de abajo, que es lo que no se puede
+> leer del código.
 
 | Permiso | physician | nurse | reception | billing | auditor | security_admin | patient_portal | support |
 |---------|:---------:|:-----:|:---------:|:-------:|:-------:|:--------------:|:--------------:|:-------:|
@@ -98,9 +111,6 @@ Leyenda: **✓** = concedido por defecto en la matriz estática (`ROLE_PERMISSIO
 | `attachments.download` | ✓ | ✓ | | | ✓ | | ✓ | |
 | `billing.read` | ✓ | | | ✓ | ✓ | | | |
 | `billing.write` | | | | ✓ | | | | |
-| `rips.read` | | | | ✓ | ✓ | ✓ | | |
-| `rips.sync` | | | | ✓ | | ✓ | | |
-| `rips.export` | | | | ✓ | | | | |
 | `ihce.read` | ✓ | | | | ✓ | | | |
 | `ihce.export` | ✓ | | | | | | | |
 | `audit.read` | | | | | ✓ | ✓ | | ✓ |
@@ -121,6 +131,9 @@ Leyenda: **✓** = concedido por defecto en la matriz estática (`ROLE_PERMISSIO
 - **Alcance por sede:** Techo en matriz; estrechamiento con `user_clinical_role.site_id` y vigencia. `encounters.list` y `requireEncounterAccess` aplican sede; paciente aún sin filtro de sede en `requirePatientAccess`.
 - **Portal:** sin `clinical_records.*`; exposición titular vía endpoints dedicados — pendiente.
 - **Soporte:** sin permisos clínicos por defecto.
+- **Los permisos `rips.*` se retiraron** el 9 de septiembre de 2026 con el módulo que los justificaba. Con ellos se fue el único permiso que exigía segundo factor a cualquiera que lo tuviera: hoy solo lo exige `support.impersonate`. **No lo sustituye `ihce.export`** —lo tiene el médico tratante, y pedirle 2FA para entregarle a un paciente su propia historia convertiría un derecho en un trámite—; sigue siendo condicional por rol.
+- **Dispensar es un acto con responsable.** `pharmacy.dispense` no lo tienen ni `physician` ni `nurse`: quien receta no despacha lo recetado. Y quien dispensa **no se elige**: sale del vínculo usuario→profesional, igual que el alcance de agenda. Una cuenta con el permiso pero sin vínculo no puede registrar una entrega, y así debe ser — una dispensación sin responsable cierto no se puede auditar.
+- **Alcance de la dispensación:** `medicationDispenses.dispense` exige acceso de *lectura* al episodio, no de escritura. Entregar lo prescrito no es documentar la atención, así que no reclama `encounters.write`; exigirlo obligaría a darle a farmacia permiso para corregir el expediente de otro. Misma lógica que las escrituras de facturación, arriba.
 
 ## Rutas Hono con autorización clínica
 
@@ -150,7 +163,7 @@ Implementación: `packages/api/src/security/audit.ts`, tabla `audit_event`.
 
 **Resiliencia:** `recordAuditEventSafe`, `recordAuthorizationDenied` y `recordAuthorizationSuccess` no bloquean la respuesta si falla el insert; el `FORBIDDEN` se emite igual.
 
-**Permisos con auditoría de éxito automática (muestra):** lecturas PHI, escrituras/sign clínicas, `rips.export`, `ihce.export` (no todos los `admin.users.manage`). **Impersonación:** inicio/fin vía `support.impersonate.start` / `support.impersonate.end` en `impersonation.ts` (no el permiso genérico en `stop`).
+**Permisos con auditoría de éxito automática (muestra):** lecturas PHI, escrituras/sign clínicas, `ihce.export` (no todos los `admin.users.manage`). **Impersonación:** inicio/fin vía `support.impersonate.start` / `support.impersonate.end` en `impersonation.ts` (no el permiso genérico en `stop`).
 
 **Canales registrados:** `orpc`, `hono`, `ai-chat`, `upload`, `download`, `pdf-autofill`, `openapi`.
 
@@ -160,7 +173,6 @@ Implementación: Better Auth `twoFactor()` + `mfa-policy.ts` (`requireMfaForPriv
 
 | Acción / permiso | ¿Exige 2FA? | Criterio |
 |------------------|-------------|----------|
-| `rips.export` (`generatePayload`) | **Sí** | Cualquier actor con el permiso (p. ej. `billing`) debe tener `twoFactorEnabled` |
 | `support.impersonate` (inicio, `admin.impersonateUser`) | **Sí** | Permiso + política MFA; auditoría `support.impersonate.start` |
 | Salir de impersonación (`admin.stopImpersonating`) | **No** (permiso clínico) | Sesión activa con `session.impersonatedBy`; auditoría `support.impersonate.end` |
 | `ihce.export` (`ihceBundles.create`) | **Condicional** | Solo si el actor es Better Auth `admin` o rol activo `security_admin`, `auditor`, `support`. **`physician` puede exportar IHCE sin 2FA** |
@@ -174,5 +186,5 @@ Denegación: `FORBIDDEN` + mensaje `Access denied.` + auditoría `reasonCode: mf
 
 ## Próximo trabajo (post Issue #2)
 
-- Completar enforcement en routers no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, `rips-reference`).
+- Completar enforcement en routers no-P0 restantes (`facilities`, `payers`, `practitioner-roles`, `peru-reference`).
 - Endpoints portal paciente con filtro titular.

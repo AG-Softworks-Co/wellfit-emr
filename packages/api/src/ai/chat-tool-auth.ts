@@ -86,13 +86,18 @@ function scopeFromSelectedPatient(
 
 /** Per-tool RBAC for AI chat (`POST /api/chat`). */
 export const CHAT_TOOL_AUTH_RULES: Record<string, ChatToolAuthRule> = {
-  search_rips_reference: {
+  /*
+    Consultar un padron no es leer PHI: son codigos publicos del MINSA y del
+    INEI. Pero tampoco es para cualquiera —quien no documenta no necesita el
+    CIE-10— asi que se pide el mismo permiso que para leer lo clinico.
+  */
+  search_peru_catalog: {
     kind: "permission",
-    permission: PERMISSIONS.RIPS_READ,
+    permission: PERMISSIONS.CLINICAL_RECORDS_READ,
   },
-  list_rips_tables: {
+  list_peru_catalogs: {
     kind: "permission",
-    permission: PERMISSIONS.RIPS_READ,
+    permission: PERMISSIONS.CLINICAL_RECORDS_READ,
   },
   search_patients: {
     kind: "patient_list",

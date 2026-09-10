@@ -68,16 +68,12 @@ const encounterTypeSchema = z.enum(["clinical", "documentary"]);
 
 const encounterSchema = z.object({
   admissionSource: z.string().nullable(),
-  causeExternalCode: z.string().nullable(),
-  condicionDestinoCode: z.string().nullable(),
   /** Financiador del episodio. Nulo mientras no se ha verificado. */
   coverageId: z.string().nullable(),
   createdAt: z.date(),
   encounterClass: z.string(),
-  serviceGroupCode: z.string().nullable(),
   encounterType: encounterTypeSchema,
   endedAt: z.date().nullable(),
-  finalidadConsultaCode: z.string().nullable(),
   id: z.string(),
   patientId: z.string(),
   reasonForVisit: z.string(),
@@ -91,8 +87,6 @@ const encounterSchema = z.object({
 
 const createEncounterSchema = z.object({
   admissionSource: optionalNullableStringSchema,
-  causeExternalCode: optionalNullableStringSchema,
-  condicionDestinoCode: optionalNullableStringSchema,
   /**
    * Financiador, si ya se conoce al abrir.
    *
@@ -103,9 +97,7 @@ const createEncounterSchema = z.object({
    */
   coverageId: optionalNullableStringSchema,
   encounterClass: nonEmptyStringSchema,
-  serviceGroupCode: z.string().min(1).nullable().optional(),
   encounterType: encounterTypeSchema.default("clinical"),
-  finalidadConsultaCode: optionalNullableStringSchema,
   patientId: nonEmptyStringSchema,
   reasonForVisit: nonEmptyStringSchema,
   serviceUnitId: nonEmptyStringSchema,
@@ -446,15 +438,12 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
     const [encounters, totalRows] = await Promise.all([
       context.db
         .select({
-          causeExternalCode: encounter.causeExternalCode,
-          condicionDestinoCode: encounter.condicionDestinoCode,
           coverageId: encounter.coverageId,
           createdAt: encounter.createdAt,
           admissionSource: encounter.admissionSource,
           encounterClass: encounter.encounterClass,
           encounterType: encounter.encounterType,
           endedAt: encounter.endedAt,
-          finalidadConsultaCode: encounter.finalidadConsultaCode,
           id: encounter.id,
           patientBirthDate: patient.birthDate,
           patientDocumentNumber: patient.primaryDocumentNumber,
@@ -466,7 +455,6 @@ const listEncountersProcedure = permissionProcedure(PERMISSIONS.ENCOUNTERS_READ)
           patientSexAtBirth: patient.sexAtBirth,
           practitionerName: practitioner.fullName,
           reasonForVisit: encounter.reasonForVisit,
-          serviceGroupCode: encounter.serviceGroupCode,
           serviceUnitId: encounter.serviceUnitId,
           serviceUnitName: serviceUnit.name,
           siteId: encounter.siteId,
@@ -545,7 +533,7 @@ const updateEncounterProcedure = permissionProcedure(
     const nextEncounterType =
       data.encounterType ?? existingEncounter.encounterType;
     if (nextEncounterType === "clinical") {
-      await validateEncounterVocabularies(context.db, data);
+      validateEncounterVocabularies(data);
     }
 
     const [updatedEncounter] = await context.db

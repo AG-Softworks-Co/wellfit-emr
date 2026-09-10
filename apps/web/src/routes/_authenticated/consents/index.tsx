@@ -95,9 +95,10 @@ function CreateConsentForm({
   );
 
   const { data: cupsData, isLoading: cupsLoading } = useQuery(
-    orpc.ripsReference.listEntries.queryOptions({
+    orpc.peruReference.listEntries.queryOptions({
       input: {
-        tableName: "CUPSRips",
+        catalogCode: "CPMS",
+        levels: ["procedure"],
         limit: 20,
         search: cupsSearch || undefined,
       },

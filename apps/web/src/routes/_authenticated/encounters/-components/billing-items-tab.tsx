@@ -245,16 +245,16 @@ export function BillingItemsTab({ encounterId }: { encounterId: string }) {
   const sourceOptions = useMemo<BillingSourceOption[]>(() => {
     const procedureOptions =
       procedures?.map((proc) => {
-        const serviceType = isConsultationCups(proc.cupsCode)
+        const serviceType = isConsultationCups(proc.procedureCode)
           ? "consulta"
           : "procedimiento";
         return {
           value: `${serviceType}:${proc.id}`,
           serviceType,
           serviceId: proc.id,
-          serviceCode: proc.cupsCode,
-          label: `${SERVICE_TYPE_LABELS[serviceType]} · ${proc.cupsCode}`,
-          description: proc.ripsReferenceName ?? proc.description,
+          serviceCode: proc.procedureCode,
+          label: `${SERVICE_TYPE_LABELS[serviceType]} · ${proc.procedureCode}`,
+          description: proc.catalogReferenceName ?? proc.description,
         } satisfies BillingSourceOption;
       }) ?? [];
 
@@ -766,11 +766,11 @@ export function BillingItemsTab({ encounterId }: { encounterId: string }) {
       <DataTable
         columns={columns}
         data={data?.items ?? []}
-        emptyDescription="No hay items de facturación registrados para esta atención. RIPS requiere un item por servicio y pagador."
+        emptyDescription="No hay items de facturación registrados para esta atención. Se espera un item por servicio y pagador."
         emptyTitle="Sin facturación"
         isLoading={isLoading}
         keyExtractor={(row) => row.id}
-        rowIdExtractor={(row) => `rips-billing-item-${row.id}`}
+        rowIdExtractor={(row) => `billing-item-${row.id}`}
       />
     </div>
   );

@@ -309,6 +309,7 @@ export function ObservationsTab({
                   name={field.name}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
+                  step="any"
                   type="number"
                   value={field.state.value}
                 />

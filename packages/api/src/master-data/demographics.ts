@@ -15,6 +15,8 @@ import { join } from "node:path";
 import { YAML } from "bun";
 import { z } from "zod";
 
+import { getPeruCatalog, parsePeruCatalog } from "./peru-catalogs";
+
 const nonEmpty = z.string().min(1);
 
 /** Izada a modulo: crear la expresion por entrada es trabajo repetido. */
@@ -67,68 +69,58 @@ export const demographicsCatalogSchema = z.object({
   version: nonEmpty,
 });
 
-const ubigeoEntrySchema = z.object({
-  code: nonEmpty,
-  name: nonEmpty,
-  note: nonEmpty.nullish(),
-});
-
 const ubigeoLevelSchema = z.object({
   gap: nonEmpty.nullish(),
   source: nonEmpty.nullish(),
   status: z.enum(["COMPLETE", "PENDING_INEI_INGESTION"]),
 });
 
+/** Una entrada del padron, ya resuelta a la forma que consume la aplicacion. */
+export interface UbigeoDepartment {
+  code: string;
+  name: string;
+}
+export interface UbigeoProvince {
+  code: string;
+  department_code: string;
+  name: string;
+}
+export interface UbigeoDistrict {
+  /** Capital legal del distrito, tal como la publica el INEI. */
+  capital: string | null;
+  code: string;
+  name: string;
+  province_code: string;
+}
+
+/**
+ * El YAML declara **quien manda y como se escribe**, no las filas.
+ *
+ * Las 2.112 entradas viven en `resources/peru/ubigeo-inei-2022.csv`, que es el
+ * fichero del INEI. Tenerlas ademas aqui daria dos copias del mismo padron que
+ * podrian discrepar, y la que se editara a mano ganaria sin que nadie lo note.
+ */
 export const ubigeoCatalogSchema = z.object({
   authority: nonEmpty,
   code_format: nonEmpty,
   country: z.literal("PE"),
-  departments: z
-    .array(
-      ubigeoEntrySchema.extend({
-        code: z
-          .string()
-          .regex(/^\d{2}$/, "El codigo de departamento tiene dos digitos"),
-      })
-    )
-    .min(1),
-  districts: z
-    .array(
-      ubigeoEntrySchema.extend({
-        code: z
-          .string()
-          .regex(/^\d{6}$/, "El codigo de distrito tiene seis digitos"),
-        province_code: z.string().regex(/^\d{4}$/),
-      })
-    )
-    .default([]),
+  /** Nombres con tilde para pantalla. Editorial, no padron. Ver el YAML. */
+  display_names: z.record(z.string().regex(/^\d{2}$/), nonEmpty).default({}),
   legal_validity_note: nonEmpty,
   levels: z.object({
     department: ubigeoLevelSchema,
     district: ubigeoLevelSchema,
     province: ubigeoLevelSchema,
   }),
-  provinces: z
-    .array(
-      ubigeoEntrySchema.extend({
-        code: z
-          .string()
-          .regex(/^\d{4}$/, "El codigo de provincia tiene cuatro digitos"),
-        department_code: z.string().regex(/^\d{2}$/),
-      })
-    )
-    .default([]),
   version: nonEmpty,
 });
 
 export type FinancingScheme = z.infer<typeof financingSchemeSchema>;
 export type DemographicsCatalog = z.infer<typeof demographicsCatalogSchema>;
 export type UbigeoCatalog = z.infer<typeof ubigeoCatalogSchema>;
-export type UbigeoDepartment = UbigeoCatalog["departments"][number];
-export type UbigeoProvince = UbigeoCatalog["provinces"][number];
-export type UbigeoDistrict = UbigeoCatalog["districts"][number];
 
 const CONFIG_DIR = join(import.meta.dir, "../../../../config/master-data");
+const REPO_ROOT = join(import.meta.dir, "../../../..");
 
 let demographicsCache: DemographicsCatalog | null = null;
 let ubigeoCache: UbigeoCatalog | null = null;
@@ -192,6 +184,20 @@ export function listFinancingSchemes(): FinancingScheme[] {
   return loadDemographicsCatalog().financing_schemes.filter((s) => s.active);
 }
 
+/**
+ * `true` si el codigo es un esquema de financiamiento peruano declarado.
+ *
+ * Sustituye al cotejo contra el catalogo EAPB de SISPRO, que exigia que la
+ * aseguradora existiera en el registro colombiano. Lo que se comprueba es el
+ * **esquema** —SIS, EsSalud, EPS— y no la entidad: el padron de IAFAS de
+ * SUSALUD, que enumeraria a cada aseguradora, sigue sin estar disponible
+ * (GAP-FIN-001).
+ */
+export function isKnownFinancingScheme(code: string): boolean {
+  const value = code.trim().toUpperCase();
+  return listFinancingSchemes().some((s) => s.code.toUpperCase() === value);
+}
+
 export function defaultFinancingScheme(): FinancingScheme {
   const found = listFinancingSchemes().find((s) => s.default_for_new_patient);
   if (!found) {
@@ -210,29 +216,86 @@ export function isKnownResidenceZone(code: string): boolean {
   return listResidenceZones().some((z) => z.code === code.trim().toUpperCase());
 }
 
+/**
+ * El padron leido del fichero del INEI, indexado por nivel.
+ *
+ * Se lee una vez: son 2.112 filas que no cambian mientras el proceso vive, y
+ * releerlas en cada busqueda de distrito seria pagar por un dato inmovil.
+ */
+let ubigeoEntriesCache: {
+  departments: UbigeoDepartment[];
+  districts: UbigeoDistrict[];
+  provinces: UbigeoProvince[];
+} | null = null;
+
+function loadUbigeoEntries() {
+  if (ubigeoEntriesCache) {
+    return ubigeoEntriesCache;
+  }
+
+  const spec = getPeruCatalog("UBIGEO");
+  if (!spec) {
+    throw new Error("El padron UBIGEO no esta declarado en PERU_CATALOGS.");
+  }
+  const entries = parsePeruCatalog(
+    spec,
+    readFileSync(join(REPO_ROOT, spec.sourceFile), "utf8")
+  );
+
+  // El nombre con tilde solo se aplica al departamento, y solo si esta
+  // declarado: es una capa de presentacion sobre el padron, nunca al reves.
+  const display = loadUbigeoCatalog().display_names;
+
+  ubigeoEntriesCache = {
+    departments: entries
+      .filter((entry) => entry.level === "department")
+      .map((entry) => ({
+        code: entry.code,
+        name: display[entry.code] ?? entry.name,
+      })),
+    districts: entries
+      .filter((entry) => entry.level === "district")
+      .map((entry) => ({
+        capital: entry.extra,
+        code: entry.code,
+        name: entry.name,
+        province_code: entry.parentCode ?? entry.code.slice(0, 4),
+      })),
+    provinces: entries
+      .filter((entry) => entry.level === "province")
+      .map((entry) => ({
+        code: entry.code,
+        department_code: entry.parentCode ?? entry.code.slice(0, 2),
+        name: entry.name,
+      })),
+  };
+  return ubigeoEntriesCache;
+}
+
 export function listUbigeoDepartments(): UbigeoDepartment[] {
-  return loadUbigeoCatalog().departments;
+  return loadUbigeoEntries().departments;
 }
 
 export function listUbigeoProvinces(departmentCode?: string): UbigeoProvince[] {
-  const provinces = loadUbigeoCatalog().provinces;
+  const provinces = loadUbigeoEntries().provinces;
   return departmentCode
     ? provinces.filter((p) => p.department_code === departmentCode)
     : provinces;
 }
 
 export function listUbigeoDistricts(provinceCode?: string): UbigeoDistrict[] {
-  const districts = loadUbigeoCatalog().districts;
+  const districts = loadUbigeoEntries().districts;
   return provinceCode
     ? districts.filter((d) => d.province_code === provinceCode)
     : districts;
 }
 
 /**
- * Un UBIGEO valido es de 2, 4 o 6 digitos y su prefijo debe existir en el nivel
- * anterior. Mientras provincias y distritos no esten ingeridos, solo el nivel de
- * departamento puede comprobarse; no se acepta un codigo largo cuyo padre no
- * existe, porque eso guardaria una ubicacion que nadie puede resolver.
+ * Un UBIGEO valido es de 2, 4 o 6 digitos y existe en su nivel.
+ *
+ * Con el padron del INEI ingerido, los tres niveles se comprueban de verdad: un
+ * codigo largo cuyo padre no existe guardaria una ubicacion que nadie puede
+ * resolver.
  */
 export function isKnownUbigeo(code: string): boolean {
   const value = code.trim();
@@ -258,6 +321,7 @@ export function ubigeoIngestionStatus(): {
   resolvableLevel: "department" | "province" | "district";
 } {
   const catalog = loadUbigeoCatalog();
+  const entries = loadUbigeoEntries();
   let resolvableLevel: "department" | "province" | "district" = "department";
   if (catalog.levels.district.status === "COMPLETE") {
     resolvableLevel = "district";
@@ -265,9 +329,9 @@ export function ubigeoIngestionStatus(): {
     resolvableLevel = "province";
   }
   return {
-    departments: catalog.departments.length,
-    districts: catalog.districts.length,
-    provinces: catalog.provinces.length,
+    departments: entries.departments.length,
+    districts: entries.districts.length,
+    provinces: entries.provinces.length,
     resolvableLevel,
   };
 }

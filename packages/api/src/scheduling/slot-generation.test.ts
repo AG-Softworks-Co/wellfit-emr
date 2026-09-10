@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
+import { specialtyNameForCode } from "../master-data/specialties";
 import {
   buildSlotPlan,
   parseWeekdays,
@@ -7,7 +7,6 @@ import {
   SlotPlanError,
   serializeWeekdays,
   slotsPerDay,
-  specialtyNameForCode,
   timeBlocksEnvelope,
 } from "./slot-generation";
 
@@ -194,6 +193,8 @@ describe("rangesOverlap", () => {
 
 describe("specialtyNameForCode", () => {
   test("resolves known codes and ignores unknown ones", () => {
+    // El nombre sale ahora de `specialties.v0.yaml`, no de un array de este
+    // modulo: la prueba comprueba que el codigo resuelve contra el catalogo.
     expect(specialtyNameForCode("PEDIAT")).toBe("Pediatría");
     expect(specialtyNameForCode("NOPE")).toBeNull();
     expect(specialtyNameForCode(null)).toBeNull();

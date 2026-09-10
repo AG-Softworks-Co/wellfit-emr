@@ -51,6 +51,16 @@ demo_users:
     facility_scope: primary_seed_site
     platform_role_codes: [scheduling_admin]
 
+  - demo_user_id: pharmacy
+    email: pharmacy@ibt-his.local
+    login_label: Farmacia
+    auth_role_ids: [PHARMACY]
+    ux_profile_id: PHARMACY
+    professional_type_id: pharmacist
+    facility_scope: primary_seed_site
+    platform_role_codes: [pharmacy]
+    notes: Ligada a un quimico farmaceutico real de la siembra — sin vinculo profesional no puede dispensar, y asi debe ser.
+
   - demo_user_id: billing
     email: billing@ibt-his.local
     login_label: Facturación
@@ -95,3 +105,45 @@ demo_users:
     professional_type_id: null
     facility_scope: patient_self
     platform_role_codes: [patient_portal]
+
+  # Los cuatro roles que cerraron la parte estructural de GAP-ROL-001.
+  #
+  # `professional_type_id` se declara donde existe la profesión correspondiente
+  # en professional-types.v0.yaml. `laboratory` e `imaging` lo dejan en null a
+  # propósito: son roles del SERVICIO (personal técnico), no profesiones — el
+  # patólogo y el radiólogo son médicos y llevan el rol `physician`.
+  - demo_user_id: psychology
+    email: psychology@ibt-his.local
+    login_label: Psicología
+    auth_role_ids: [PSYCHOLOGY]
+    ux_profile_id: CLINICAL
+    professional_type_id: psychologist
+    facility_scope: primary_seed_site
+    platform_role_codes: [psychology]
+
+  - demo_user_id: nutrition
+    email: nutrition@ibt-his.local
+    login_label: Nutrición
+    auth_role_ids: [NUTRITION]
+    ux_profile_id: CLINICAL
+    professional_type_id: nutritionist
+    facility_scope: primary_seed_site
+    platform_role_codes: [nutrition]
+
+  - demo_user_id: laboratory
+    email: laboratory@ibt-his.local
+    login_label: Laboratorio
+    auth_role_ids: [LABORATORY]
+    ux_profile_id: CLINICAL
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [laboratory]
+
+  - demo_user_id: imaging
+    email: imaging@ibt-his.local
+    login_label: Imagenología
+    auth_role_ids: [IMAGING]
+    ux_profile_id: CLINICAL
+    professional_type_id: null
+    facility_scope: primary_seed_site
+    platform_role_codes: [imaging]

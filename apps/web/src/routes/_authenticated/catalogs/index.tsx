@@ -1,13 +1,9 @@
-import { Button } from "@ibt-his-platform/ui/components/button";
 import { Skeleton } from "@ibt-his-platform/ui/components/skeleton";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { RefreshCw, Table } from "lucide-react";
+import { FileCheck2, Table } from "lucide-react";
 import { useEffect } from "react";
-import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { useMyAccess } from "@/hooks/use-my-access";
-import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc } from "@/utils/orpc";
 
@@ -16,159 +12,103 @@ export const Route = createFileRoute("/_authenticated/catalogs/")({
   component: CatalogsPage,
 });
 
+/**
+ * Los padrones oficiales, y de quién es cada uno.
+ *
+ * Antes esta pantalla listaba 34 tablas de SISPRO con un botón de
+ * «Sincronizar». Ya no hay nada que sincronizar: los padrones se cargan de un
+ * fichero versionado, con `bun run sync-peru-catalogs`. **Que no haya botón es
+ * la mitad del punto**: un endpoint que dispara una descarga desde un portal
+ * del Estado convierte la disponibilidad de ese portal en disponibilidad del
+ * hospital, y mientras se escribía esto el de SUSALUD no respondía.
+ *
+ * Lo que sí enseña, y antes no, es **quién firma cada padrón**: la autoridad y
+ * la norma. Quien elige un código merece saber si lo respalda una resolución
+ * ministerial o es un puente declarado.
+ */
 function CatalogsPage() {
-  const { hasPermission } = useMyAccess();
-  const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
-
   useEffect(() => {
-    document.title = "Catálogos RIPS | IBT HIS Platform";
+    document.title = "Padrones oficiales | IBT HIS Platform";
     return () => {
       document.title = "IBT HIS Platform";
     };
   }, []);
 
-  const { data, isLoading, refetch } = useQuery(
-    orpc.ripsReference.listTables.queryOptions({
-      input: {
-        limit: 100,
-        offset: 0,
-        onlyActive: false,
-      },
-    })
+  const { data, isLoading } = useQuery(
+    orpc.peruReference.listCatalogs.queryOptions({ input: {} })
   );
 
-  const syncAllMutation = useMutation({
-    ...orpc.ripsReference.syncAll.mutationOptions(),
-    onSuccess: (result: { synced: number; errors: string[] }) => {
-      toast.success(`Sincronizacion completada: ${result.synced} tablas`);
-      if (result.errors.length > 0) {
-        toast.error(`Errores: ${result.errors.join(", ")}`);
-      }
-      refetch();
-    },
-    onError: (error: Error) => {
-      toast.error(`Error al sincronizar: ${error.message}`);
-    },
-  });
-
-  type TableItem = NonNullable<typeof data>["tables"][0];
-
-  const syncAllButton = canSyncRips ? (
-    <Button
-      disabled={syncAllMutation.isPending}
-      onClick={() => syncAllMutation.mutate()}
-      size="sm"
-      variant="outline"
-    >
-      <RefreshCw
-        className={syncAllMutation.isPending ? "animate-spin" : ""}
-        size={14}
-      />
-      <span className="ml-1.5">Sincronizar todo</span>
-    </Button>
-  ) : null;
+  const catalogs = data?.catalogs ?? [];
 
   return (
-    <div className="flex flex-col">
+    <div className="space-y-4">
       <PageHeader
-        actions={syncAllButton}
-        description="Tablas de referencia RIPS — regulación colombiana, sincronizadas desde SISPRO"
+        description="Los padrones que rigen lo que se puede escribir: INEI para la geografía, MINSA para diagnósticos y procedimientos"
         icon={Table}
-        iconBgClass="bg-violet-100 text-violet-600"
-        title="Catalogos RIPS"
+        iconBgClass="bg-sky-50 text-sky-600"
+        title="Padrones oficiales"
       />
 
-      <div className="p-6">
-        {isLoading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div className="border p-4" key={i}>
-                <Skeleton className="mb-2 h-4 w-32" />
-                <Skeleton className="h-3 w-full" />
+      {isLoading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : null}
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {catalogs.map((catalog) => (
+          <Link
+            className="block rounded-sm border p-4 transition-colors hover:border-foreground/30"
+            key={catalog.code}
+            params={{ catalogCode: catalog.code }}
+            to="/catalogs/$catalogCode"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-sm">{catalog.name}</h3>
+                <p className="mt-0.5 text-muted-foreground text-xs">
+                  {catalog.authority}
+                  {catalog.legalBasis ? ` · ${catalog.legalBasis}` : ""}
+                </p>
               </div>
-            ))}
-          </div>
-        ) : data && data.tables.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {data.tables.map((table: TableItem) => (
-              <Link
-                className="group flex flex-col gap-2 border bg-card p-4 transition-colors hover:bg-muted/50"
-                key={table.id}
-                params={{ tableName: table.name }}
-                to="/catalogs/$tableName"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="flex size-7 items-center justify-center bg-muted">
-                      <Table className="text-muted-foreground" size={14} />
-                    </div>
-                    <h3 className="font-medium text-sm">{table.name}</h3>
-                  </div>
-                  {table.isActive ? (
-                    <span className="inline-flex items-center border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-medium text-[10px] text-emerald-700">
-                      Activa
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-medium text-[10px] text-amber-700">
-                      Inactiva
-                    </span>
-                  )}
-                </div>
-                {table.description && (
-                  <p className="line-clamp-2 text-muted-foreground text-xs">
-                    {table.description}
-                  </p>
-                )}
-                <div className="mt-1 flex items-center gap-3 text-[10px] text-muted-foreground">
-                  <span>{table.entryCount} entradas</span>
-                  {table.lastSyncedAt && (
-                    <span>
-                      Sincronizado{" "}
-                      {new Date(table.lastSyncedAt).toLocaleDateString(
-                        "es-PE",
-                        {
-                          day: "2-digit",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }
-                      )}
-                    </span>
-                  )}
-                </div>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <div className="mb-3 inline-flex size-10 items-center justify-center bg-muted">
-              <Table className="text-muted-foreground" size={20} />
+              <span className="whitespace-nowrap text-muted-foreground text-xs">
+                {catalog.entryCount.toLocaleString("es-PE")} entradas
+              </span>
             </div>
-            <p className="font-medium text-sm">Sin catálogos sincronizados</p>
-            <p className="mt-1 max-w-md text-muted-foreground text-xs">
-              {canSyncRips
-                ? "Las tablas de referencia RIPS aún no se han descargado desde SISPRO. Son catálogos de la regulación colombiana: el sistema los mantiene identificados como tales mientras no exista el equivalente peruano (GAP-REP-001). Sincronice para habilitar CUPS, CIE-10 y demás códigos."
-                : "No se encontraron tablas de referencia RIPS. Solicite a un usuario con permiso de sincronización que actualice los catálogos."}
-            </p>
-            {canSyncRips ? (
-              <Button
-                className="mt-4"
-                disabled={syncAllMutation.isPending}
-                onClick={() => syncAllMutation.mutate()}
-                size="sm"
-              >
-                <RefreshCw
-                  className={syncAllMutation.isPending ? "animate-spin" : ""}
-                  size={14}
-                />
-                <span className="ml-1.5">
-                  Sincronizar desde SISPRO (Colombia)
-                </span>
-              </Button>
+
+            {catalog.description ? (
+              <p className="mt-2 text-muted-foreground text-xs leading-relaxed">
+                {catalog.description}
+              </p>
             ) : null}
-          </div>
-        )}
+
+            {/* Un puente que se presenta como padrón es peor que un hueco. */}
+            {catalog.status === "provisional" ? (
+              <p className="mt-2 rounded-sm border border-amber-300 bg-amber-50/80 px-2 py-1.5 text-amber-950 text-xs dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                <span className="font-medium">Provisional. </span>
+                {catalog.statusReason}
+              </p>
+            ) : (
+              <p className="mt-2 flex items-center gap-1.5 text-emerald-700 text-xs dark:text-emerald-400">
+                <FileCheck2 size={13} />
+                Oficial, verificable contra el fichero publicado por la
+                autoridad
+              </p>
+            )}
+          </Link>
+        ))}
       </div>
+
+      {!isLoading && catalogs.length === 0 ? (
+        <div className="rounded-sm border border-dashed p-6 text-center">
+          <p className="font-medium text-sm">No hay padrones cargados</p>
+          <p className="mt-1 text-muted-foreground text-xs">
+            Ejecute <code>bun run sync-peru-catalogs</code>. Sin ellos no se
+            puede codificar un diagnóstico ni resolver un distrito.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

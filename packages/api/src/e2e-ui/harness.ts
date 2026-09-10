@@ -31,7 +31,7 @@
  * es un navegador menos que mantener, y el que de verdad usan los usuarios.
  */
 
-import { chromium, type Browser, type Page } from "playwright";
+import { type Browser, chromium, type Page } from "playwright";
 
 const WEB_URL = process.env.E2E_UI_URL ?? "http://localhost:3001";
 const PASSWORD = process.env.E2E_UI_PASSWORD ?? "IbtHis2026!";
@@ -146,7 +146,10 @@ export async function optionsOfField(
   */
   const items = popupId
     ? page.locator(`#${popupId} [role="option"]`)
-    : page.locator('[role="listbox"]:visible').last().locator('[role="option"]');
+    : page
+        .locator('[role="listbox"]:visible')
+        .last()
+        .locator('[role="option"]');
 
   await items.first().waitFor();
   return (await items.allInnerTexts()).map((text) => text.trim());
@@ -186,7 +189,8 @@ export async function searchAndPick(
   const option = page.locator(`#${field}-listbox [role="option"]`).first();
   await option.waitFor();
   // La fila trae nombre y documento en dos lineas; el nombre es la primera.
-  const label = (await option.innerText()).trim().split(String.fromCharCode(10))[0] ?? "";
+  const label =
+    (await option.innerText()).trim().split(String.fromCharCode(10))[0] ?? "";
   await option.click();
   return label;
 }

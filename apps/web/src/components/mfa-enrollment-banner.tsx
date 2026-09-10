@@ -22,7 +22,7 @@ export function MfaEnrollmentBanner() {
         <ShieldAlert aria-hidden size={16} />
         <span>
           Su rol requiere autenticación en dos pasos (2FA). Actívela para
-          exportar RIPS, impersonar usuarios y otras acciones privilegiadas.
+          impersonar usuarios y otras acciones privilegiadas.
         </span>
       </div>
       <Link

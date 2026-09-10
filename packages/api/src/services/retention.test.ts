@@ -16,7 +16,7 @@ describe("retention classes", () => {
   it("has defined classes with durations", () => {
     expect(RETENTION_CLASSES.clinical_record.durationYears).toBe(15);
     expect(RETENTION_CLASSES.accounting.durationYears).toBe(10);
-    expect(RETENTION_CLASSES.rips_export.durationYears).toBe(5);
+    expect(RETENTION_CLASSES.imaging.durationYears).toBe(5);
     expect(RETENTION_CLASSES.legal_hold.durationYears).toBe(
       Number.POSITIVE_INFINITY
     );
@@ -113,7 +113,9 @@ describe("default retention classes", () => {
     expect(getDefaultRetentionClass("clinical_document")).toBe(
       "clinical_record"
     );
-    expect(getDefaultRetentionClass("rips_export")).toBe("rips_export");
+    // `rips_export` se fue con el modulo: hoy cae en el defecto, que es lo
+    // que debe pasar con una entidad que ya no existe.
+    expect(getDefaultRetentionClass("rips_export")).toBe("clinical_record");
     expect(getDefaultRetentionClass("audit_event")).toBe("audit_trail");
   });
 
@@ -126,7 +128,6 @@ describe("default retention classes", () => {
       "clinical_document",
       "encounter",
       "patient",
-      "rips_export",
       "audit_event",
       "consent_record",
       "data_disclosure_authorization",

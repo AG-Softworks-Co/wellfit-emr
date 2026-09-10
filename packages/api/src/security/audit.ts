@@ -14,7 +14,6 @@ const PHI_READ_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.ATTACHMENTS_READ,
   PERMISSIONS.ATTACHMENTS_DOWNLOAD,
   PERMISSIONS.BILLING_READ,
-  PERMISSIONS.RIPS_READ,
   PERMISSIONS.IHCE_READ,
 ]);
 
@@ -45,8 +44,6 @@ const AUTO_AUDIT_SUCCESS_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.CLINICAL_DOCUMENTS_SIGN,
   PERMISSIONS.ATTACHMENTS_WRITE,
   PERMISSIONS.BILLING_WRITE,
-  PERMISSIONS.RIPS_SYNC,
-  PERMISSIONS.RIPS_EXPORT,
   PERMISSIONS.IHCE_EXPORT,
   PERMISSIONS.SUPPORT_IMPERSONATE,
   PERMISSIONS.ADMIN_USERS_MANAGE,
@@ -72,7 +69,6 @@ export function entityTypeFromPermission(permission: string): string {
     clinical_documents: "clinical_document",
     attachments: "attachment",
     billing: "billing_item",
-    rips: "rips_export",
     ihce: "ihce_bundle",
     audit: "audit_event",
     admin: "user",
@@ -120,15 +116,6 @@ export function inferAuditScopeFromInput(
       entityId: id ?? resolvedEncounterId ?? null,
       patientId: patientId ?? null,
       encounterId: resolvedEncounterId ?? null,
-    };
-  }
-
-  if (permission.startsWith("rips.")) {
-    return {
-      entityType,
-      entityId: exportId ?? id ?? null,
-      patientId: patientId ?? null,
-      encounterId: encounterId ?? null,
     };
   }
 

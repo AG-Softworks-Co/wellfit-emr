@@ -16,8 +16,6 @@ import {
   patientDocument,
   procedureRecord,
   retentionRecord,
-  ripsExport,
-  ripsExportEncounter,
   serviceRequest,
 } from "@ibt-his-platform/db/schema/clinical";
 import { ORPCError } from "@orpc/server";
@@ -203,7 +201,7 @@ async function collectDiagnoses(
       code: diagnosis.code,
       codeSystem: diagnosis.codeSystem,
       description: diagnosis.description,
-      diagnosisType: diagnosis.diagnosisType,
+      diagnosisCertainty: diagnosis.diagnosisCertainty,
       encounterId: diagnosis.encounterId,
       encounterStartedAt: encounter.startedAt,
       id: diagnosis.id,
@@ -218,7 +216,7 @@ async function collectDiagnoses(
       dx.id,
       dx.onsetAt ?? dx.encounterStartedAt,
       `Diagnóstico: ${dx.code}`,
-      dx.diagnosisType,
+      dx.diagnosisCertainty,
       {
         code: dx.code,
         codeSystem: dx.codeSystem,
@@ -270,10 +268,10 @@ async function collectProcedures(
       "procedure",
       proc.id,
       proc.performedAt ? new Date(proc.performedAt) : new Date(),
-      `Procedimiento: ${proc.cupsCode}`,
+      `Procedimiento: ${proc.procedureCode}`,
       proc.status,
       {
-        cupsCode: proc.cupsCode,
+        procedureCode: proc.procedureCode,
         description: proc.description,
         encounterId: proc.encounterId,
       }
@@ -524,37 +522,6 @@ async function collectAttachments(
   }
 }
 
-async function collectRipsExports(
-  db: Db,
-  patientId: string,
-  addEntry: AddEntryFn
-): Promise<void> {
-  const rows = await db
-    .select({
-      export: ripsExport,
-      link: ripsExportEncounter,
-    })
-    .from(ripsExportEncounter)
-    .innerJoin(ripsExport, eq(ripsExportEncounter.ripsExportId, ripsExport.id))
-    .where(eq(ripsExportEncounter.patientId, patientId));
-
-  for (const re of rows) {
-    addEntry(
-      "rips_export",
-      re.link.id,
-      re.link.includedAt,
-      "Exportación RIPS",
-      re.export.status,
-      {
-        exportId: re.export.id,
-        operationType: re.export.operationType,
-        periodFrom: re.export.periodFrom,
-        periodTo: re.export.periodTo,
-      }
-    );
-  }
-}
-
 async function collectRetentions(
   db: Db,
   patientId: string,
@@ -647,7 +614,6 @@ export async function buildClinicalRecordIndex(
     collectDisclosures(db, patientId, addEntry),
     collectPatientDocuments(db, patientId, addEntry),
     collectAttachments(db, patientId, addEntry, linkedEntityIds),
-    collectRipsExports(db, patientId, addEntry),
     collectRetentions(db, patientId, addEntry),
   ]);
 

@@ -33,11 +33,10 @@ import { patientDocumentsRouter } from "./patient-documents";
 import { patientIdentifiersRouter } from "./patient-identifiers";
 import { patientsRouter } from "./patients";
 import { payersRouter } from "./payers";
+import { peruReferenceRouter } from "./peru-reference";
 import { practitionerRolesRouter } from "./practitioner-roles";
 import { referralsRouter } from "./referrals";
 import { retentionRecordsRouter } from "./retention-records";
-import { ripsExportsRouter } from "./rips-exports";
-import { ripsReferenceRouter } from "./rips-reference";
 import { schedulingRouter } from "./scheduling";
 import { securityRouter } from "./security";
 import { serviceRequestsRouter } from "./service-requests";
@@ -85,12 +84,11 @@ export interface AppRouter extends Record<string, AnyRouter> {
   patientIdentifiers: typeof patientIdentifiersRouter;
   patients: typeof patientsRouter;
   payers: typeof payersRouter;
+  peruReference: typeof peruReferenceRouter;
   practitionerRoles: typeof practitionerRolesRouter;
   privateData: typeof privateDataProcedure;
   referrals: typeof referralsRouter;
   retentionRecords: typeof retentionRecordsRouter;
-  ripsExports: typeof ripsExportsRouter;
-  ripsReference: typeof ripsReferenceRouter;
   scheduling: typeof schedulingRouter;
   security: typeof securityRouter;
   serviceRequests: typeof serviceRequestsRouter;
@@ -124,6 +122,7 @@ export const appRouter: AppRouter = {
   interconsultations: interconsultationsRouter,
   masterData: masterDataRouter,
   medicationDispenses: medicationDispensesRouter,
+  peruReference: peruReferenceRouter,
   medicationOrders: medicationOrdersRouter,
   patientContacts: patientContactsRouter,
   patientCopyRequests: patientCopyRequestsRouter,
@@ -136,8 +135,6 @@ export const appRouter: AppRouter = {
   privateData: privateDataProcedure,
   referrals: referralsRouter,
   retentionRecords: retentionRecordsRouter,
-  ripsExports: ripsExportsRouter,
-  ripsReference: ripsReferenceRouter,
   scheduling: schedulingRouter,
   waitlist: waitlistRouter,
   security: securityRouter,

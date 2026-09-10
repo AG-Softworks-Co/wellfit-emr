@@ -48,18 +48,14 @@ const encounterRowExtras = {
 
 const encounterRecord = {
   admissionSource: null,
-  causeExternalCode: null,
-  condicionDestinoCode: null,
   coverageId: null,
   createdAt: new Date("2026-04-23T00:00:00.000Z"),
   encounterClass: "AMB",
   encounterType: "clinical",
   endedAt: null,
-  finalidadConsultaCode: null,
   id: "encounter-id",
   patientId: "patient-id",
   reasonForVisit: "Consulta de control",
-  serviceGroupCode: null,
   serviceUnitId: "service-unit-id",
   siteId: "site-id",
   startedAt: new Date("2026-04-23T15:00:00.000Z"),

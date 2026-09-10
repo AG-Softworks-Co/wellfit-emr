@@ -32,7 +32,6 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate, ReadOnlyNotice } from "@/components/permission-gate";
-import { useMyAccess } from "@/hooks/use-my-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { routeAccessBeforeLoad } from "@/lib/require-route-access";
 import { orpc, queryClient } from "@/utils/orpc";
@@ -46,8 +45,6 @@ const LIMIT = 50;
 
 function SitesPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useMyAccess();
-  const canSyncRips = hasPermission(PERMISSIONS.RIPS_SYNC);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [querySearch, setQuerySearch] = useState("");
@@ -58,8 +55,9 @@ function SitesPage() {
   const [siteCode, setSiteCode] = useState("");
   const [organizationId, setOrganizationId] = useState("");
   const [orgSearch, setOrgSearch] = useState("");
-  const [municipalityCode, setMunicipalityCode] = useState("");
-  const [municipalitySearch, setMunicipalitySearch] = useState("");
+  const [ipressCode, setIpressCode] = useState("");
+  const [ubigeoCode, setUbigeoCode] = useState("");
+  const [ubigeoSearch, setUbigeoSearch] = useState("");
   const [address, setAddress] = useState("");
 
   useEffect(() => {
@@ -118,7 +116,7 @@ function SitesPage() {
   const { data: municipalitiesData, isLoading: municipalitiesLoading } =
     useQuery({
       ...orpc.masterData.searchUbigeo.queryOptions({
-        input: { limit: 20, search: municipalitySearch },
+        input: { limit: 20, search: ubigeoSearch },
       }),
       enabled: showForm,
     });
@@ -128,7 +126,7 @@ function SitesPage() {
       formOrgsData?.organizations.map((org) => ({
         value: org.id,
         label: org.name,
-        description: org.taxId ?? org.repsCode ?? undefined,
+        description: org.ruc ?? undefined,
       })) ?? [];
 
     if (
@@ -138,10 +136,7 @@ function SitesPage() {
       options.unshift({
         value: selectedOrganization.id,
         label: selectedOrganization.name,
-        description:
-          selectedOrganization.taxId ??
-          selectedOrganization.repsCode ??
-          undefined,
+        description: selectedOrganization.ruc ?? undefined,
       });
     }
 
@@ -166,8 +161,9 @@ function SitesPage() {
       setSiteCode("");
       setOrganizationId("");
       setOrgSearch("");
-      setMunicipalityCode("");
-      setMunicipalitySearch("");
+      setIpressCode("");
+      setUbigeoCode("");
+      setUbigeoSearch("");
       setAddress("");
       setShowForm(false);
       refetch();
@@ -199,8 +195,9 @@ function SitesPage() {
       setSiteCode("");
       setOrganizationId("");
       setOrgSearch("");
-      setMunicipalityCode("");
-      setMunicipalitySearch("");
+      setIpressCode("");
+      setUbigeoCode("");
+      setUbigeoSearch("");
       setAddress("");
       setShowForm(false);
       queryClient.invalidateQueries({
@@ -218,8 +215,9 @@ function SitesPage() {
     setSiteCode("");
     setOrganizationId("");
     setOrgSearch("");
-    setMunicipalityCode("");
-    setMunicipalitySearch("");
+    setIpressCode("");
+    setUbigeoCode("");
+    setUbigeoSearch("");
     setAddress("");
   }
 
@@ -229,8 +227,9 @@ function SitesPage() {
     setSiteCode(row.siteCode);
     setOrganizationId(row.organizationId);
     setOrgSearch("");
-    setMunicipalityCode(row.municipalityCode ?? "");
-    setMunicipalitySearch("");
+    setIpressCode(row.ipressCode ?? "");
+    setUbigeoCode(row.ubigeoCode ?? "");
+    setUbigeoSearch("");
     setAddress(row.address ?? "");
     setShowForm(true);
   }
@@ -247,7 +246,8 @@ function SitesPage() {
         name: name.trim(),
         siteCode: siteCode.trim(),
         organizationId,
-        municipalityCode: municipalityCode.trim() || null,
+        ipressCode: ipressCode.trim() || null,
+        ubigeoCode: ubigeoCode.trim() || null,
         address: address.trim() || null,
       });
     } else {
@@ -255,7 +255,8 @@ function SitesPage() {
         name: name.trim(),
         siteCode: siteCode.trim(),
         organizationId,
-        municipalityCode: municipalityCode.trim() || null,
+        ipressCode: ipressCode.trim() || null,
+        ubigeoCode: ubigeoCode.trim() || null,
         address: address.trim() || null,
       });
     }
@@ -329,7 +330,7 @@ function SitesPage() {
                   <Input
                     id="site-code"
                     onChange={(e) => setSiteCode(e.target.value)}
-                    placeholder="Código REPS o interno"
+                    placeholder="Código interno de la sede"
                     required
                     value={siteCode}
                   />
@@ -349,6 +350,21 @@ function SitesPage() {
                     value={organizationId}
                   />
                 </div>
+                <div className="space-y-1">
+                  <Label htmlFor="site-ipress">Código IPRESS (RENIPRESS)</Label>
+                  <Input
+                    id="site-ipress"
+                    inputMode="numeric"
+                    maxLength={8}
+                    onChange={(e) => setIpressCode(e.target.value)}
+                    placeholder="8 dígitos"
+                    value={ipressCode}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Identifica el establecimiento ante SUSALUD. No se comprueba
+                    contra el padrón: RENIPRESS no está disponible todavía.
+                  </p>
+                </div>
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor="site-muni">Ubicación (UBIGEO)</Label>
                   <SearchSelect
@@ -356,12 +372,12 @@ function SitesPage() {
                     emptyMessage="Escribe para buscar la ubicación"
                     id="site-muni"
                     loading={municipalitiesLoading}
-                    onChange={setMunicipalityCode}
-                    onSearchChange={setMunicipalitySearch}
+                    onChange={setUbigeoCode}
+                    onSearchChange={setUbigeoSearch}
                     options={municipalityOptions}
                     placeholder="Buscar ubicación..."
-                    search={municipalitySearch}
-                    value={municipalityCode}
+                    search={ubigeoSearch}
+                    value={ubigeoCode}
                   />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
@@ -469,8 +485,12 @@ function SitesPage() {
               accessor: (row: Site) => orgMap.get(row.organizationId) ?? "—",
             },
             {
+              header: "IPRESS",
+              accessor: (row: Site) => row.ipressCode ?? "—",
+            },
+            {
               header: "Distrito",
-              accessor: (row: Site) => row.municipalityCode ?? "—",
+              accessor: (row: Site) => row.ubigeoCode ?? "—",
             },
             {
               header: "Dirección",

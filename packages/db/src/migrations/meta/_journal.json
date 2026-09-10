@@ -190,6 +190,90 @@
       "when": 1788911475828,
       "tag": "0026_strong_union_jack",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1788924994774,
+      "tag": "0027_last_peter_quill",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1788926324759,
+      "tag": "0028_peru_canon",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1788983606976,
+      "tag": "0029_peru_canon_identificadores",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1788986100122,
+      "tag": "0030_ejes_profesional_y_upss",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1788990046228,
+      "tag": "0031_canoniza_datos_heredados",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1788996077692,
+      "tag": "0032_observacion_valor_decimal",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1788996723851,
+      "tag": "0033_certeza_diagnostica_un_solo_eje",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1788998667733,
+      "tag": "0034_la_auditoria_sobrevive_a_lo_auditado",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1788998705624,
+      "tag": "0035_hba1c_el_punto_decimal_caido",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1788998898003,
+      "tag": "0036_via_de_administracion_canonica",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1788999224769,
+      "tag": "0037_observaciones_tipo_y_unidad",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1789000009200,
+      "tag": "0038_roles_propios_psicologia_y_nutricion",
+      "breakpoints": true
     }
   ]
 }

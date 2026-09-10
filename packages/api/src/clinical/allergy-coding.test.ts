@@ -13,7 +13,7 @@ function group(
   label: string | null,
   substances: string[]
 ): AllergenGroup {
-  return { code, label, medicationCount: substances.length, substances };
+  return { code, label, substanceCount: substances.length, substances };
 }
 
 const CATALOG: AllergenGroup[] = [
@@ -188,13 +188,13 @@ describe("suggestGroups", () => {
       {
         code: "J01M",
         label: null,
-        medicationCount: 859,
+        substanceCount: 859,
         substances: ["CIPROFLOXACINA"],
       },
       {
         code: "S01A",
         label: null,
-        medicationCount: 62,
+        substanceCount: 62,
         substances: ["CIPROFLOXACINO"],
       },
     ];
@@ -210,13 +210,13 @@ describe("suggestGroups", () => {
       {
         code: "S02A",
         label: null,
-        medicationCount: 2,
+        substanceCount: 2,
         substances: ["CIPROFLOXACINA"],
       },
       {
         code: "J01M",
         label: null,
-        medicationCount: 859,
+        substanceCount: 859,
         substances: ["CIPROFLOXACINA"],
       },
     ];

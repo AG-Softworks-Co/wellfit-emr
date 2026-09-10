@@ -3,10 +3,12 @@ import {
   clinicalDocumentVersion,
   encounter,
   encounterParticipant,
+  medicationDispense,
+  medicationOrder,
 } from "@ibt-his-platform/db/schema/clinical";
 import { ORPCError } from "@orpc/server";
 import type { SQL } from "drizzle-orm";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq, exists, inArray, not } from "drizzle-orm";
 
 import type { Context } from "../context";
 import { requireActor } from "../security/authorize";
@@ -90,6 +92,58 @@ export function encounterAttendedByCondition(
           eq(encounterParticipant.practitionerId, practitionerId)
         )
       )
+  );
+}
+
+/**
+ * Lo que farmacia tiene pendiente de entregar.
+ *
+ * Para el clinico «lo mio» es lo que **hizo**: lo firmo, lo pidio, lo receto.
+ * Para farmacia no existe esa huella —no receta ni atiende— y aplicarle la
+ * misma regla le dejaba la bandeja vacia, que es la version silenciosa del
+ * defecto que este alcance vino a arreglar: una pantalla que se abre sin nada y
+ * parece que no hay trabajo.
+ *
+ * Su bandeja es la cola: **recetas que nadie ha despachado todavia**, en las
+ * sedes a las que alcanza. Pendiente es no tener ninguna dispensacion; una
+ * receta a medias sigue teniendo responsable y no se pierde de vista, se
+ * consulta desde el episodio.
+ *
+ * El alcance por sede no es cosmetico: sin el, la cola seria la de la
+ * institucion entera y un mostrador veria el trabajo de otro.
+ */
+export function pendingDispenseCondition(
+  db: Context["db"],
+  siteIds: readonly string[] | null
+): SQL | undefined {
+  const notDispensed = not(
+    exists(
+      db
+        .select({ id: medicationDispense.id })
+        .from(medicationDispense)
+        .where(eq(medicationDispense.medicationOrderId, medicationOrder.id))
+    )
+  );
+
+  // `null` es alcance a toda la organizacion, no «ninguna sede»: confundirlos
+  // vaciaria la bandeja de quien mas alcance tiene.
+  if (siteIds === null) {
+    return notDispensed;
+  }
+
+  return and(
+    notDispensed,
+    exists(
+      db
+        .select({ id: encounter.id })
+        .from(encounter)
+        .where(
+          and(
+            eq(encounter.id, medicationOrder.encounterId),
+            inArray(encounter.siteId, siteIds.length > 0 ? siteIds : [""])
+          )
+        )
+    )
   );
 }
 

@@ -42,14 +42,13 @@ import {
 } from "../security/procedures";
 import { buildClinicalRecordIndex } from "../services/clinical-record-index";
 import {
-  RIPS_TABLE_NAMES,
-  validateRipsCode,
-} from "../services/rips-validation";
+  PERU_CATALOG_CODES,
+  validatePeruCode,
+} from "../services/peru-catalog-validation";
 
 const nonEmptyStringSchema = z.string().min(1);
 const optionalNullableStringSchema = z.string().min(1).nullable().optional();
 
-/** Los municipios del feed SISPRO vienen en mayúsculas: «MEDELLÍN» → «Medellín». */
 const patientSchema = z.object({
   birthDate: z.date(),
   countryCode: z.string().nullable(),
@@ -61,7 +60,7 @@ const patientSchema = z.object({
   lastName1: z.string(),
   lastName2: z.string().nullable(),
   middleName: z.string().nullable(),
-  municipalityCode: z.string().nullable(),
+  ubigeoCode: z.string().nullable(),
   primaryDocumentNumber: z.string(),
   primaryDocumentType: z.string(),
   sexAtBirth: z.string(),
@@ -78,7 +77,7 @@ const createPatientSchema = z.object({
   lastName1: nonEmptyStringSchema,
   lastName2: optionalNullableStringSchema,
   middleName: optionalNullableStringSchema,
-  municipalityCode: optionalNullableStringSchema,
+  ubigeoCode: optionalNullableStringSchema,
   primaryDocumentNumber: nonEmptyStringSchema,
   primaryDocumentType: nonEmptyStringSchema,
   sexAtBirth: nonEmptyStringSchema,
@@ -123,11 +122,11 @@ const listPatientsResponseSchema = z.object({
  * Demografia del paciente contra los catalogos canonicos peruanos.
  *
  * Sustituye la validacion contra `Sexo`, `ZonaVersion2` y `Municipio` de SISPRO
- * Colombia. `Pais` se mantiene en SISPRO porque su tabla es la lista de paises
- * y no es especifica de Colombia.
+ * Colombia. El pais se valida contra ISO 3166-1, que es norma internacional y
+ * no de ningun pais en particular.
  */
 function assertValidPatientDemographics(data: {
-  municipalityCode?: string | null;
+  ubigeoCode?: string | null;
   sexAtBirth?: string | null;
   zoneCode?: string | null;
 }): void {
@@ -141,9 +140,9 @@ function assertValidPatientDemographics(data: {
       message: `Zona de residencia no reconocida: ${data.zoneCode}.`,
     });
   }
-  if (data.municipalityCode && !isKnownUbigeo(data.municipalityCode)) {
+  if (data.ubigeoCode && !isKnownUbigeo(data.ubigeoCode)) {
     throw new ORPCError("BAD_REQUEST", {
-      message: `Ubicacion UBIGEO no reconocida: ${data.municipalityCode}.`,
+      message: `Ubicacion UBIGEO no reconocida: ${data.ubigeoCode}.`,
     });
   }
 }
@@ -179,9 +178,9 @@ const createPatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     assertValidPatientDemographics(input);
 
     if (input.countryCode) {
-      await validateRipsCode(
+      await validatePeruCode(
         context.db,
-        RIPS_TABLE_NAMES.pais,
+        PERU_CATALOG_CODES.pais,
         input.countryCode,
         { requireEnabled: true }
       );
@@ -442,9 +441,9 @@ const updatePatientProcedure = permissionProcedure(PERMISSIONS.PATIENTS_WRITE)
     }
     assertValidPatientDemographics(data);
     if (data.countryCode) {
-      await validateRipsCode(
+      await validatePeruCode(
         context.db,
-        RIPS_TABLE_NAMES.pais,
+        PERU_CATALOG_CODES.pais,
         data.countryCode,
         { requireEnabled: true }
       );
@@ -630,17 +629,19 @@ const checkDuplicatesProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
 // ─── Catálogo geográfico ────────────────────────────────────────────────────
 
 /**
- * Departamentos y municipios en una sola consulta, para que el formulario no
- * pida 1.124 municipios y luego los agrupe en el navegador. El feed SISPRO
- * publica el municipio con el código del departamento en `Extra_I`, pero no el
- * nombre del departamento: ese viene de `COLOMBIA_DEPARTMENTS` (DIVIPOLA DANE).
+ * Departamentos y distritos en una sola consulta, para que el formulario no
+ * pida 1.891 distritos y luego los agrupe en el navegador.
+ *
+ * El departamento sale de los dos primeros digitos del UBIGEO, que es como el
+ * INEI construye el codigo. Antes salia de una tabla `COLOMBIA_DEPARTMENTS`
+ * escrita a mano contra la DIVIPOLA del DANE.
  */
 const geographyProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
   .input(z.object({ departmentCode: z.string().min(1).optional() }))
   .output(
     z.object({
       departments: z.array(z.object({ code: z.string(), name: z.string() })),
-      municipalities: z.array(
+      districts: z.array(
         z.object({
           code: z.string(),
           departmentCode: z.string(),
@@ -655,11 +656,13 @@ const geographyProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     // Geografia peruana desde el catalogo UBIGEO, no desde la tabla `Municipio`
     // de SISPRO: sus 1.124 municipios son colombianos y no existen en Peru.
     //
-    // `municipalities` conserva el nombre del contrato para no romper a los
-    // consumidores; lo que devuelve son distritos UBIGEO. Mientras el padron
-    // INEI no este ingerido (GAP-GEO-001) la lista viene vacia a proposito: un
-    // selector vacio es honesto, uno con distritos inventados manda al paciente
-    // a un lugar que no existe.
+    // El contrato dice `districts` porque eso es lo que devuelve. Decia
+    // `municipalities` para no romper a los consumidores, y esa deuda se paga
+    // aqui: un nombre prestado sobrevive a la razon que lo justificaba.
+    //
+    // Si el padron INEI no estuviera ingerido la lista vendria vacia a
+    // proposito: un selector vacio es honesto, uno con distritos inventados
+    // manda al paciente a un lugar que no existe.
     const status = ubigeoIngestionStatus();
     const departments = listUbigeoDepartments().map((department) => ({
       code: department.code,
@@ -669,7 +672,7 @@ const geographyProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
     const provinceCodes = new Set(
       listUbigeoProvinces(input.departmentCode).map((province) => province.code)
     );
-    const municipalities = listUbigeoDistricts()
+    const districts = listUbigeoDistricts()
       .filter(
         (district) =>
           !input.departmentCode || provinceCodes.has(district.province_code)
@@ -683,7 +686,7 @@ const geographyProcedure = permissionProcedure(PERMISSIONS.PATIENTS_READ)
 
     return {
       departments,
-      municipalities,
+      districts,
       resolvableLevel: status.resolvableLevel,
     };
   });
